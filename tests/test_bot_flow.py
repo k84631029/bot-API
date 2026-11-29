@@ -867,3 +867,54 @@ async def test_support_button_opens_the_owner_account(h):
                      ("t.me/abcde/", "https://t.me/abcde"), ("", None), ("0501234567", None),
                      ("@ab", None)):
         assert support_url(raw) == url
+
+
+async def _customer_price_of_18(h):
+    key = await _pubg_key(h)
+    await h.press(CUSTOMER, f"k:{key}:0")
+    # The customer has no balance, so the button is locked (no callback data).
+    return next(b["text"] for b in h.tg.last_buttons(CUSTOMER) if "UC 60 —" in b["text"])
+
+
+async def test_product_margin_overrides_the_general_one(h):
+    key = await _pubg_key(h)
+    await h.text(CUSTOMER, "/start")
+    await h.text(OWNER, "/start")
+    assert "1.21" in await _customer_price_of_18(h)  # 1.094 + 10%
+
+    await h.press(OWNER, f"a:pk:{key}:0")
+    assert any(b.get("callback_data") == f"a:pm:{key}:0:18" for b in h.tg.last_buttons(OWNER))
+    await h.press(OWNER, f"a:pm:{key}:0:18")
+    assert "النسبة الحالية: 10% (النسبة العامة)" in h.tg.last_text(OWNER)
+    await h.press(OWNER, f"a:pp:{key}:0:18:20")
+    assert await h.svc.runtime.product_margin(18) == Decimal("20")
+    assert "20% (خاصة بهذا المنتج)" in h.tg.last_text(OWNER)
+    assert "1.32" in await _customer_price_of_18(h)  # 1.094 + 20%, rounded up
+
+    await h.press(OWNER, "a:ms:15")  # the general margin no longer moves this product
+    assert "1.32" in await _customer_price_of_18(h)
+
+    await h.press(OWNER, f"a:pp:{key}:0:18:999")  # not a preset: ignored
+    assert await h.svc.runtime.product_margin(18) == Decimal("20")
+    await h.press(OWNER, f"a:pc:{key}:0:18")
+    await h.text(OWNER, "abc")
+    assert "نسبة غير صالحة" in h.tg.last_text(OWNER)
+    await h.text(OWNER, "٣")
+    assert await h.svc.runtime.product_margin(18) == Decimal("3")
+    assert "1.13" in await _customer_price_of_18(h)
+
+    await h.press(OWNER, "a:mg")
+    assert "ما تشمل 1 منتج لها نسبة خاصة" in h.tg.last_text(OWNER)
+    await h.press(OWNER, f"a:pr:{key}:0:18")
+    assert await h.svc.runtime.product_margin(18) is None
+    assert "1.26" in await _customer_price_of_18(h)  # back on the general 15%
+    assert "product_margin" in [a for _, _, a, _ in await h.svc.repo.owner_logs()]
+
+
+async def test_customer_cannot_set_product_margin(h):
+    key = await _pubg_key(h)
+    await h.text(CUSTOMER, "/start")
+    await h.press(CUSTOMER, f"a:pp:{key}:0:18:30")
+    await h.press(CUSTOMER, f"a:pc:{key}:0:18")
+    await h.text(CUSTOMER, "50")
+    assert await h.svc.runtime.product_margin(18) is None

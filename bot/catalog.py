@@ -119,6 +119,18 @@ class RuntimeSettings:
         raw = (await self._get()).get("margin_percent")
         return to_decimal(raw) if raw is not None else self.default_margin
 
+    async def product_margin(self, product_id: int) -> Decimal | None:
+        """The owner's margin for this one product, or None (uses the general one)."""
+        raw = ((await self._get()).get("product_margins") or {}).get(str(product_id))
+        return to_decimal(raw) if raw is not None else None
+
+    async def margin_for(self, product: Product) -> Decimal:
+        own = await self.product_margin(product.id)
+        return own if own is not None else await self.margin()
+
+    async def custom_margins(self) -> int:
+        return len((await self._get()).get("product_margins") or {})
+
     async def category_name(self, cat: Category) -> str:
         """Owner's custom name for the category, else the provider's."""
         return ((await self._get()).get("category_names") or {}).get(cat.key) or cat.name
@@ -153,4 +165,4 @@ class RuntimeSettings:
         return product_id in await self.visible_products()
 
     async def price(self, product: Product, qty: int) -> Decimal:
-        return sell_total(product.price, qty, await self.margin())
+        return sell_total(product.price, qty, await self.margin_for(product))

@@ -101,7 +101,7 @@ async def panel_button(update: Update, context: ContextTypes.DEFAULT_TYPE) -> No
     await q.answer()
     parts = q.data.split(":")
     action = parts[1] if len(parts) > 1 else ""
-    if action in {"pv", "pk", "pt", "pa", "cn", "pn"}:
+    if action in {"pv", "pk", "pt", "pa", "cn", "pn", "pm", "pp", "pc", "pr"}:
         await _products_button(update, context, action, parts[2:])
         return
     arg = parts[2] if len(parts) > 2 else ""
@@ -430,6 +430,10 @@ async def _products_button(update: Update, context: ContextTypes.DEFAULT_TYPE,
       a:pa:<cat>:<page>:<1|0>           show/hide the whole category
       a:cn:<cat>:<page>                 rename the category
       a:pn:<cat>:<page>:<product_id>    rename a product
+      a:pm:<cat>:<page>:<product_id>    the product's margin screen
+      a:pp:<cat>:<page>:<product_id>:<v> set a preset margin
+      a:pc:<cat>:<page>:<product_id>    type a margin
+      a:pr:<cat>:<page>:<product_id>    back to the general margin
     """
     try:
         if action == "pv":
@@ -448,6 +452,16 @@ async def _products_button(update: Update, context: ContextTypes.DEFAULT_TYPE,
             await _ask_rename(update, context, "category", key, page, key)
         elif action == "pn":
             await _ask_rename(update, context, "product", key, page, str(int(args[2])))
+        elif action == "pm":
+            await _product_margin_menu(update, context, key, page, int(args[2]), edit=True)
+        elif action == "pp" and args[3] in MARGIN_PRESETS:
+            await _set_product_margin(update, context, key, page, int(args[2]), Decimal(args[3]))
+        elif action == "pr":
+            await _set_product_margin(update, context, key, page, int(args[2]), None)
+        elif action == "pc":
+            _set_step(context, "product_margin", key=key, page=page, product_id=int(args[2]))
+            await reply(update, "اكتب نسبة الربح لهذا المنتج (رقم من 0 إلى 500)، مثل <code>12</code>:",
+                        reply_markup=CANCEL_MARKUP)
     except (IndexError, ValueError):
         return
     except (G4SError, G4SUnavailable) as exc:
@@ -519,8 +533,11 @@ async def _pv_category(update: Update, context: ContextTypes.DEFAULT_TYPE, key: 
         price = await s.runtime.price(p, min_qty)
         na = " ⛔" if not p.available else ""
         name = await s.runtime.product_name(p)
-        rows.append([InlineKeyboardButton(f"{mark} {name[:32]} — {s.money(price)}{na}",
+        own = await s.runtime.product_margin(p.id)
+        tag = f" · {own}%" if own is not None else ""
+        rows.append([InlineKeyboardButton(f"{mark} {name[:28]} — {s.money(price)}{tag}{na}",
                                           callback_data=f"a:pt:{key}:{page}:{p.id}"),
+                     InlineKeyboardButton("📈", callback_data=f"a:pm:{key}:{page}:{p.id}"),
                      InlineKeyboardButton("✏️", callback_data=f"a:pn:{key}:{page}:{p.id}")])
     rows.append([InlineKeyboardButton("✅ إظهار الكل", callback_data=f"a:pa:{key}:{page}:1"),
                  InlineKeyboardButton("⬜ إخفاء الكل", callback_data=f"a:pa:{key}:{page}:0")])
@@ -533,7 +550,7 @@ async def _pv_category(update: Update, context: ContextTypes.DEFAULT_TYPE, key: 
     if shown_name != cat.name:
         text += f"(اسمه عند المزود: {esc(cat.name)})\n"
     text += ("اضغط على المنتج عشان تظهره للعملاء أو تخفيه.\n✅ ظاهر  ⬜ مخفي\n"
-             "✏️ لتغيير اسم المنتج")
+             "📈 نسبة ربح خاصة بالمنتج · ✏️ لتغيير اسم المنتج")
     if any(not p.available for p in cat.products):
         text += "\n⛔ غير متوفر عند المزود (ما يظهر للعملاء لين يتوفر)"
     await _edit_or_reply(update, text, InlineKeyboardMarkup(rows))
@@ -656,6 +673,17 @@ async def handle_text(update: Update, context: ContextTypes.DEFAULT_TYPE) -> boo
             return True
         _clear_step(context)
         await _set_margin(update, context, value)
+        return True
+
+    if kind == "product_margin":
+        try:
+            value = _parse_margin(text)
+        except InvalidAmount:
+            await reply(update, "نسبة غير صالحة. اكتب رقم من 0 إلى 500، مثل <code>12</code>:",
+                        reply_markup=CANCEL_MARKUP)
+            return True
+        _clear_step(context)
+        await _set_product_margin(update, context, step["key"], step["page"], step["product_id"], value)
         return True
 
     if kind == "rename":
@@ -835,7 +863,11 @@ async def _margin_menu(update: Update, context: ContextTypes.DEFAULT_TYPE, edit:
     rows = [buttons[i:i + 4] for i in range(0, len(buttons), 4)]
     rows.append([InlineKeyboardButton("✏️ اكتب نسبة ثانية", callback_data="a:mx")])
     rows.append([InlineKeyboardButton("🔙 لوحة المالك", callback_data="a:home")])
-    text = (f"📈 <b>نسبة الربح الحالية: {current}%</b>\n\n"
+    custom = await s.runtime.custom_margins()
+    text = (f"📈 <b>نسبة الربح الحالية: {current}%</b>\n"
+            + (f"(ما تشمل {custom} منتج لها نسبة خاصة، تعدّلها من 🧩 المنتجات المعروضة ← 📈)\n"
+               if custom else "")
+            + "\n"
             f"مثال: منتج سعره عند المزود {s.money(Decimal('10'))} "
             f"يطلع للعميل بـ {s.money(example)}.\n\nاختر نسبة جديدة:")
     markup = InlineKeyboardMarkup(rows)
@@ -1350,3 +1382,52 @@ async def _btn_toggle_name_check(update: Update, context: ContextTypes.DEFAULT_T
     s.runtime.invalidate()
     await _audit(context, update, "name_check", f"{key} {'on' if on else 'off'}")
     await _name_check_menu(update, context)
+
+
+# ---------------------------------------------------------------------------
+# Margin for one product (overrides the general margin)
+# ---------------------------------------------------------------------------
+async def _product_margin_menu(update: Update, context: ContextTypes.DEFAULT_TYPE, key: str,
+                               page: int, product_id: int, edit: bool) -> None:
+    s = svc(context)
+    p = await s.catalog.product(product_id)
+    if p is None:
+        await _pv_category(update, context, key, page)
+        return
+    own = await s.runtime.product_margin(product_id)
+    general = await s.runtime.margin()
+    qty = p.qty.choices[0] if p.qty.kind == "choices" else p.qty.min
+    b = InlineKeyboardButton
+    current = (f"{own}% (خاصة بهذا المنتج)" if own is not None
+               else f"{general}% (النسبة العامة)")
+    text = (f"📈 <b>نسبة الربح: {esc(await s.runtime.product_name(p))}</b>\n\n"
+            f"سعر المزود: {s.money(p.price * qty)}\n"
+            f"النسبة الحالية: {current}\n"
+            f"سعر العميل: <b>{s.money(await s.runtime.price(p, qty))}</b>\n\n"
+            "اختر نسبة لهذا المنتج:")
+    presets = [b(("✅ " if own is not None and Decimal(v) == own else "") + f"{v}%",
+                 callback_data=f"a:pp:{key}:{page}:{product_id}:{v}") for v in MARGIN_PRESETS]
+    rows = [presets[i:i + 4] for i in range(0, len(presets), 4)]
+    rows.append([b("✏️ اكتب نسبة ثانية", callback_data=f"a:pc:{key}:{page}:{product_id}")])
+    if own is not None:
+        rows.append([b(f"↩️ رجوع للنسبة العامة ({general}%)",
+                       callback_data=f"a:pr:{key}:{page}:{product_id}")])
+    rows.append([b("🔙 القسم", callback_data=f"a:pk:{key}:{page}")])
+    if edit:
+        await _edit_or_reply(update, text, InlineKeyboardMarkup(rows))
+    else:
+        await reply(update, text, reply_markup=InlineKeyboardMarkup(rows))
+
+
+async def _set_product_margin(update: Update, context: ContextTypes.DEFAULT_TYPE, key: str,
+                              page: int, product_id: int, value: Decimal | None) -> None:
+    s = svc(context)
+    p = await s.catalog.product(product_id)
+    if p is None:
+        return
+    await s.repo.set_product_margin(product_id, value)
+    s.runtime.invalidate()
+    await _audit(context, update, "product_margin",
+                 f"{product_id} {p.name} -> {value if value is not None else 'عامة'}")
+    await _product_margin_menu(update, context, key, page, product_id,
+                               edit=update.callback_query is not None)

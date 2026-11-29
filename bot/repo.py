@@ -637,6 +637,20 @@ class Repo:
 
         return await self.store.run_transaction(fn)
 
+    async def set_product_margin(self, product_id: int, value: Decimal | None) -> None:
+        """Margin (percent) for one product; None goes back to the general margin."""
+        async def fn(tx: Tx):
+            doc = await tx.get(SETTINGS, "global") or {}
+            margins = dict(doc.get("product_margins") or {})
+            if value is None:
+                margins.pop(str(product_id), None)
+            else:
+                margins[str(product_id)] = str(value)
+            # set (not merge): merge would keep a removed key inside the map
+            tx.set(SETTINGS, "global", {**doc, "product_margins": margins})
+
+        await self.store.run_transaction(fn)
+
     # -- custom display names ---------------------------------------------------
     async def set_display_name(self, kind: str, key: str, name: str | None) -> None:
         """Owner's name for a category (key = category key) or a product
