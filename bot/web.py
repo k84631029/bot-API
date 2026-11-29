@@ -214,6 +214,9 @@ class Health(_Base):
     def get(self) -> None:
         self.write("ok")
 
+    def head(self) -> None:  # Render's health check
+        self.set_status(200)
+
 
 def make_web_app(app: Application, payments: PaymentService, telegram_path: str,
                  secret: str) -> WebApp:

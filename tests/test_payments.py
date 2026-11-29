@@ -189,6 +189,7 @@ async def test_notices_that_must_not_credit(p):
     assert (await p.pay.handle_notice(raw, sig))[1]["result"] == "unknown_order"
     raw, sig = signed("SHOP-ORDER-77", txn="shop")  # a payment from another site on the account
     assert (await p.pay.handle_notice(raw, sig)) == (200, {"ok": True, "result": "unknown_order"})
+    assert await p.pay.handle_notice(b"", None) == (200, {"ok": True, "result": "ping"})
     assert (await p.pay.handle_notice(b"not json", hmac.new(
         WH_SECRET.encode(), b"not json", hashlib.sha256).hexdigest()))[0] == 400
 
@@ -318,6 +319,8 @@ async def test_http_server_routes(p):
     url = f"http://127.0.0.1:{port}"
     try:
         r = await client.fetch(f"{url}/", raise_error=False)
+        assert r.code == 200
+        r = await client.fetch(f"{url}/", method="HEAD", raise_error=False)
         assert r.code == 200
         r = await client.fetch(f"{url}/p/{tid}", raise_error=False)
         assert r.code == 200 and "إتمام الدفع" in r.body.decode()

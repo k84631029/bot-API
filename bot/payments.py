@@ -9,6 +9,7 @@ applied at most once (see Repo.apply_payment).
 from __future__ import annotations
 
 import logging
+import re
 import secrets
 from decimal import Decimal
 from urllib.parse import urlparse
@@ -123,8 +124,17 @@ class PaymentService:
         """One POST from EdfaPay. Returns (HTTP status, JSON body)."""
         if self.gateway is None:
             return 404, {"ok": False}
+        if not raw.strip():
+            # The dashboard's "test" button posts an empty body: nothing to apply.
+            log.info("EdfaPay ping (empty body)")
+            return 200, {"ok": True, "result": "ping"}
         if not self.gateway.verify(raw, signature):
-            log.warning("EdfaPay notice rejected: bad or missing signature (%d bytes)", len(raw))
+            sig = (signature or "").strip()
+            shape = ("none" if not sig else "hex" if re.fullmatch(r"(sha256=)?[0-9a-fA-F]+", sig)
+                     else "other")
+            # Never the signature or the body themselves, only their shape.
+            log.warning("EdfaPay notice rejected: bad or missing signature "
+                        "(signature %s, %d chars; body %d bytes)", shape, len(sig), len(raw))
             return 401, {"ok": False}
         event = parse_notice(raw)
         if event is None:
