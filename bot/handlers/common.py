@@ -15,6 +15,7 @@ from ..config import Settings
 from ..g4s import G4SClient
 from ..money import fmt
 from ..orders import OrderService
+from ..payments import PaymentService
 from ..ratelimit import RateLimiter
 from ..repo import Order, Repo
 
@@ -45,6 +46,7 @@ LEDGER_LABELS = {
     "transfer_out": "🔄 تحويل لـ",
     "transfer_in": "🔄 تحويل من",
     "transfer_refund": "↩️ استرجاع تحويل لـ",
+    "topup": "💳 شحن إلكتروني",
 }
 TRANSFER_KINDS = {"transfer_out", "transfer_in", "transfer_refund"}
 # Riyadh time for display.
@@ -61,6 +63,7 @@ class Services:
     orders: OrderService
     action_limiter: RateLimiter
     order_limiter: RateLimiter
+    payments: PaymentService | None = None
     # telegram_id -> (expires_at, banned)
     user_cache: dict[int, tuple[float, bool]] = field(default_factory=dict)
 

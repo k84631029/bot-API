@@ -35,4 +35,9 @@ services:
       - key: LOW_PROVIDER_BALANCE
         value: "20"
       - key: CURRENCY_SYMBOL
-        value: "$"
+        value: "ر.س"
+      # Online top-up (EdfaPay). Without both, the bot keeps the manual top-up text.
+      - key: EDFAPAY_API_KEY
+        sync: false
+      - key: EDFAPAY_WEBHOOK_SECRET
+        sync: false

@@ -1,0 +1,265 @@
+"""The bot's HTTP server when online payments are on.
+
+One port serves Telegram's webhook, the invoice pages and EdfaPay's payment
+notices (python-telegram-bot's own webhook server only knows the Telegram
+path). Tornado comes with python-telegram-bot[webhooks], so nothing new is
+installed. The page logic lives in plain functions (`invoice`, `pay`, ...) that
+return a Response, so tests can call them without a server.
+"""
+from __future__ import annotations
+
+import asyncio
+import hmac
+import json
+import logging
+import signal
+import time
+from dataclasses import dataclass, field
+
+from telegram import Update
+from telegram.ext import Application
+from tornado.httpserver import HTTPServer
+from tornado.web import Application as WebApp, RequestHandler
+
+from . import pages
+from .payments import NOTICE_PATH, PaymentService
+from .repo import TOPUP_ID_RE, utcnow
+
+log = logging.getLogger(__name__)
+MAX_BODY = 1024 * 1024
+HTML = "text/html; charset=utf-8"
+
+
+@dataclass
+class Response:
+    status: int = 200
+    body: str = ""
+    content_type: str = HTML
+    location: str | None = None  # redirect target
+    headers: dict = field(default_factory=dict)
+
+
+def _not_found() -> Response:
+    return Response(404, pages.message_page(icon="🔍", title="الفاتورة غير موجودة",
+                                            text="تأكد من الرابط، أو سوّ فاتورة جديدة من البوت.",
+                                            bot_username=""))
+
+
+# -- page logic -------------------------------------------------------------------
+async def invoice(payments: PaymentService, topup_id: str, error: str = "", form: dict | None = None,
+                  status: int = 200) -> Response:
+    topup = await payments.repo.get_topup(topup_id) if TOPUP_ID_RE.match(topup_id) else None
+    if topup is None:
+        return _not_found()
+    store, bot = payments.store_name, payments.bot_username
+    now = utcnow()
+    if topup.status == "paid":
+        return Response(200, pages.paid_page(topup.amount, bot, store))
+    if topup.expired(now):
+        return Response(200, pages.expired_page(bot, store))
+    if form is None:
+        user = await payments.repo.get_user_by_hash(topup.user_hash)
+        name, phone = await payments.repo.get_payer(user.telegram_id) if user else ("", "")
+        if phone.startswith("+9665"):
+            phone = "0" + phone[4:]
+        form = {"name": name, "phone": phone}
+    return Response(status, pages.invoice_page(
+        topup_id=topup.id, amount=topup.amount, seconds_left=pages.seconds_left(topup.expires_at, now),
+        store=store, name=form.get("name", ""), phone=form.get("phone", ""), error=error,
+        agreed=bool(form.get("agreed"))))
+
+
+async def pay(payments: PaymentService, topup_id: str, form: dict) -> Response:
+    if not TOPUP_ID_RE.match(topup_id):
+        return _not_found()
+    agreed = form.get("agree_terms") == "1" and form.get("agree_refund") == "1"
+    state, detail = await payments.checkout(topup_id, form.get("name", ""), form.get("phone", ""), agreed)
+    if state == "redirect":
+        return Response(303, location=detail)
+    if state == "error":
+        return await invoice(payments, topup_id, error=detail, status=400,
+                             form={"name": form.get("name", ""), "phone": form.get("phone", ""),
+                                   "agreed": agreed})
+    return await invoice(payments, topup_id)  # paid / expired / missing: show that state
+
+
+async def done(payments: PaymentService, topup_id: str, result: str) -> Response:
+    """Where EdfaPay sends the customer back. Shows only what the signed notice
+    decided; until it arrives the page waits and checks again."""
+    topup = await payments.repo.get_topup(topup_id) if TOPUP_ID_RE.match(topup_id) else None
+    if topup is None:
+        return _not_found()
+    store, bot = payments.store_name, payments.bot_username
+    if topup.status == "paid":
+        return Response(200, pages.paid_page(topup.amount, bot, store))
+    if result == "fail":
+        return Response(200, pages.failed_page(topup.id, not topup.expired(utcnow()), bot, store))
+    return Response(200, pages.waiting_page(topup.id, bot, store))
+
+
+async def state(payments: PaymentService, topup_id: str) -> Response:
+    topup = await payments.repo.get_topup(topup_id) if TOPUP_ID_RE.match(topup_id) else None
+    if topup is None:
+        return Response(404, json.dumps({"status": "missing"}), "application/json")
+    status = "expired" if topup.expired(utcnow()) else topup.status
+    return Response(200, json.dumps({"status": status, "amount": str(topup.amount)}),
+                    "application/json")
+
+
+# -- a small per-address limit for the public pages ------------------------------------
+class _Limiter:
+    def __init__(self, per_minute: int):
+        self.per_minute = per_minute
+        self.hits: dict[str, list[float]] = {}
+
+    def allow(self, key: str) -> bool:
+        now = time.monotonic()
+        recent = [t for t in self.hits.get(key, []) if now - t < 60]
+        if len(self.hits) > 5000:
+            self.hits.clear()
+        if len(recent) >= self.per_minute:
+            self.hits[key] = recent
+            return False
+        recent.append(now)
+        self.hits[key] = recent
+        return True
+
+
+# -- tornado handlers -------------------------------------------------------------------
+class _Base(RequestHandler):
+    def initialize(self, ctx: dict) -> None:
+        self.ctx = ctx
+
+    def set_default_headers(self) -> None:
+        self.set_header("Cache-Control", "no-store")
+        self.set_header("X-Content-Type-Options", "nosniff")
+        self.set_header("Referrer-Policy", "no-referrer")
+        self.set_header("X-Frame-Options", "DENY")
+
+    def send(self, resp: Response) -> None:
+        self.set_status(resp.status)
+        for key, value in resp.headers.items():
+            self.set_header(key, value)
+        if resp.location:
+            self.redirect(resp.location, status=resp.status)
+            return
+        self.set_header("Content-Type", resp.content_type)
+        self.write(resp.body)
+
+    def limited(self, per_minute_key: str = "pages") -> bool:
+        if self.ctx["limits"][per_minute_key].allow(self.request.remote_ip or "?"):
+            return False
+        self.send(Response(429, pages.message_page(icon="⏳", title="طلبات كثيرة",
+                                                    text="انتظر دقيقة وحاول مرة ثانية.",
+                                                    bot_username="")))
+        return True
+
+
+class TelegramHook(_Base):
+    async def post(self) -> None:
+        sent = self.request.headers.get("X-Telegram-Bot-Api-Secret-Token", "")
+        if not hmac.compare_digest(sent.encode(), self.ctx["secret"].encode()):
+            self.set_status(403)
+            return
+        try:
+            update = Update.de_json(json.loads(self.request.body), self.ctx["app"].bot)
+        except (ValueError, TypeError, KeyError):
+            self.set_status(400)
+            return
+        if update is not None:
+            await self.ctx["app"].update_queue.put(update)
+        self.set_status(200)
+
+
+class PaymentNotice(_Base):
+    async def post(self) -> None:
+        status, body = await self.ctx["payments"].handle_notice(
+            self.request.body, self.request.headers.get("X-EdfaPay-Signature"))
+        self.set_status(status)
+        self.write(body)
+
+
+class InvoicePage(_Base):
+    async def get(self, topup_id: str) -> None:
+        if not self.limited():
+            self.send(await invoice(self.ctx["payments"], topup_id))
+
+
+class PayForm(_Base):
+    async def post(self, topup_id: str) -> None:
+        if self.limited("pay"):
+            return
+        form = {k: self.get_body_argument(k, "") for k in ("name", "phone", "agree_terms", "agree_refund")}
+        self.send(await pay(self.ctx["payments"], topup_id, form))
+
+
+class DonePage(_Base):
+    async def get(self, topup_id: str) -> None:
+        if not self.limited():
+            self.send(await done(self.ctx["payments"], topup_id, self.get_argument("r", "")))
+
+
+class StateJson(_Base):
+    async def get(self, topup_id: str) -> None:
+        if not self.limited():
+            self.send(await state(self.ctx["payments"], topup_id))
+
+
+class PolicyPage(_Base):
+    def get(self, kind: str) -> None:
+        self.send(Response(200, pages.policy_page(kind, self.ctx["payments"].store_name)))
+
+
+class Health(_Base):
+    def get(self) -> None:
+        self.write("ok")
+
+
+def make_web_app(app: Application, payments: PaymentService, telegram_path: str,
+                 secret: str) -> WebApp:
+    ctx = {"app": app, "payments": payments, "secret": secret,
+           "limits": {"pages": _Limiter(60), "pay": _Limiter(10)}}
+    tid = r"([0-9a-f]{32})"
+    return WebApp([
+        (rf"/{telegram_path}/?", TelegramHook, {"ctx": ctx}),
+        (rf"{NOTICE_PATH}/?", PaymentNotice, {"ctx": ctx}),
+        (rf"/p/{tid}/?", InvoicePage, {"ctx": ctx}),
+        (rf"/p/{tid}/pay", PayForm, {"ctx": ctx}),
+        (rf"/p/{tid}/done/?", DonePage, {"ctx": ctx}),
+        (rf"/p/{tid}/state", StateJson, {"ctx": ctx}),
+        (r"/(terms|refund)/?", PolicyPage, {"ctx": ctx}),
+        (r"/", Health, {"ctx": ctx}),
+    ])
+
+
+async def serve(app: Application, payments: PaymentService, *, port: int, base_url: str,
+                secret: str, allowed_updates: list[str]) -> None:
+    """Run the bot with this server until SIGTERM / SIGINT (what run_webhook does,
+    plus the payment paths)."""
+    path = f"tg/{secret}"
+    stop = asyncio.Event()
+    loop = asyncio.get_running_loop()
+    for sig in (signal.SIGINT, signal.SIGTERM):
+        try:
+            loop.add_signal_handler(sig, stop.set)
+        except (NotImplementedError, RuntimeError):
+            pass
+    await app.initialize()
+    if app.post_init:
+        await app.post_init(app)
+    server = HTTPServer(make_web_app(app, payments, path, secret), xheaders=True,
+                        max_body_size=MAX_BODY)
+    server.listen(port, "0.0.0.0")
+    log.info("Web server (Telegram + payment pages) on port %s", port)
+    try:
+        await app.bot.set_webhook(url=f"{base_url}/{path}", secret_token=secret,
+                                  allowed_updates=allowed_updates, drop_pending_updates=False)
+        await app.start()
+        await stop.wait()
+    finally:
+        server.stop()
+        if app.running:
+            await app.stop()
+        if app.post_shutdown:
+            await app.post_shutdown(app)
+        await app.shutdown()

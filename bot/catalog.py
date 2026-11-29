@@ -130,6 +130,17 @@ class RuntimeSettings:
     async def transfers_enabled(self) -> bool:
         return bool((await self._get()).get("transfers_enabled", False))
 
+    async def payments_enabled(self) -> bool:
+        """Online top-up switch (on by default once EdfaPay is configured)."""
+        return bool((await self._get()).get("payments_enabled", True))
+
+    async def topup_limits(self, default_min: Decimal, default_max: Decimal) -> tuple[Decimal, Decimal]:
+        """Smallest and largest online top-up invoice, as set by the owner."""
+        doc = await self._get()
+        low = to_decimal(doc["topup_min"]) if doc.get("topup_min") else default_min
+        high = to_decimal(doc["topup_max"]) if doc.get("topup_max") else default_max
+        return (low, high) if low <= high else (default_min, default_max)
+
     async def visible_products(self) -> frozenset[int]:
         """Product IDs the owner allowed customers to see. Empty = none."""
         return frozenset(int(i) for i in (await self._get()).get("visible_products") or [])

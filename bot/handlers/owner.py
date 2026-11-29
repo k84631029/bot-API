@@ -15,7 +15,8 @@ from telegram.ext import ContextTypes
 
 from ..g4s import G4SError, G4SUnavailable
 from ..money import InvalidAmount, parse_user_amount, sell_total, to_decimal
-from ..repo import InsufficientFunds, UserNotFound
+from ..pages import short_amount
+from ..repo import InsufficientFunds, UserNotFound, utcnow
 from .common import esc, order_text, reply, svc, when
 
 log = logging.getLogger(__name__)
@@ -65,6 +66,7 @@ def _panel_markup(maintenance: bool) -> InlineKeyboardMarkup:
         [b("💰 شحن رصيد عميل", callback_data="a:cr"), b("➖ خصم من عميل", callback_data="a:db")],
         [b("👤 إدارة عميل", callback_data="a:us"), b("🚫 آيديات محظورة", callback_data="a:bl")],
         [b("🔄 التحويل بين العملاء", callback_data="a:tf")],
+        [b("💳 الدفع الإلكتروني", callback_data="a:py")],
         [b("🧩 المنتجات المعروضة", callback_data="a:pv:0"), b("📈 نسبة الربح", callback_data="a:mg")],
         [b("📋 الطلبات المعلّقة", callback_data="a:open"), b("🔍 بحث عن طلب", callback_data="a:od")],
         [b("💳 رصيدي عند المزود", callback_data="a:bal"),
@@ -684,6 +686,19 @@ async def handle_text(update: Update, context: ContextTypes.DEFAULT_TYPE) -> boo
         await _blocked_list(update, context, edit=False)
         return True
 
+    if kind == "topup_limit":
+        try:
+            value = parse_user_amount(text.split()[0] if text else "")
+        except InvalidAmount:
+            await reply(update, "مبلغ غير صالح. اكتب رقم، مثل <code>150</code>:",
+                        reply_markup=CANCEL_MARKUP)
+            return True
+        if not await _save_limit(update, context, step["which"], value):
+            return True
+        _clear_step(context)
+        await _payments_menu(update, context, edit=False)
+        return True
+
     if kind == "order":
         if not UUID_RE.match(text):
             await reply(update, "رقم الطلب غير صالح. انسخه كامل من رسالة الطلب:",
@@ -892,6 +907,12 @@ _BUTTONS = {
     "tr": lambda u, c, a: _btn_decide(u, c, a, approve=False, from_list=False),
     "la": lambda u, c, a: _btn_decide(u, c, a, approve=True, from_list=True),
     "lr": lambda u, c, a: _btn_decide(u, c, a, approve=False, from_list=True),
+    "py": lambda u, c, a: _payments_menu(u, c, edit=True),
+    "yt": lambda u, c, a: _btn_toggle_payments(u, c),
+    "ym": lambda u, c, a: _limit_menu(u, c, a),
+    "ys": lambda u, c, a: _btn_set_limit(u, c, a),
+    "yc": lambda u, c, a: _btn_custom_limit(u, c, a),
+    "yl": lambda u, c, a: _topups_list(u, c),
 }
 
 
@@ -1160,3 +1181,132 @@ async def _btn_decide(update: Update, context: ContextTypes.DEFAULT_TYPE, transf
     else:
         await _edit_or_reply(update, result_line, InlineKeyboardMarkup(
             [[InlineKeyboardButton("🔄 التحويلات", callback_data="a:tf")]]))
+
+
+# ---------------------------------------------------------------------------
+# Online payments (EdfaPay): switch, invoice limits, latest invoices
+# ---------------------------------------------------------------------------
+LIMIT_PRESETS = {"x": ("100", "150", "200", "300", "500"), "n": ("5", "10", "20", "30")}
+LIMIT_TITLES = {"x": "📏 أعلى مبلغ للفاتورة", "n": "🔻 أقل مبلغ للفاتورة"}
+LIMIT_MAX = Decimal("10000")
+
+
+def _sar(amount: Decimal) -> str:
+    return f"{short_amount(amount)} ر.س"
+
+
+async def _payments_menu(update: Update, context: ContextTypes.DEFAULT_TYPE, edit: bool) -> None:
+    s = svc(context)
+    pay = s.payments
+    ready = bool(pay and pay.ready)
+    on = await s.runtime.payments_enabled()
+    low, high = await pay.limits() if pay else (s.settings.topup_min, s.settings.topup_max)
+    if not ready:
+        missing = [name for name, value in (("EDFAPAY_API_KEY", s.settings.edfapay_api_key),
+                                            ("EDFAPAY_WEBHOOK_SECRET", s.settings.edfapay_webhook_secret))
+                   if not value]
+        status = ("⚪️ غير مربوط بعد\nأضف في Render: " + "، ".join(f"<code>{m}</code>" for m in missing)
+                  if missing else "⚪️ غير مربوط بعد (البوت لازم يشتغل على Render)")
+    else:
+        status = "🟢 شغّال" if on else "🔴 متوقف (العملاء يشوفون الطرق اليدوية بس)"
+    b = InlineKeyboardButton
+    text = ("💳 <b>الدفع الإلكتروني (EdfaPay)</b>\n\n"
+            f"الحالة: {status}\n"
+            f"الفاتورة: من {_sar(low)} إلى {_sar(high)}\n"
+            f"مدة الفاتورة: {s.settings.topup_minutes} دقيقة")
+    rows = []
+    if ready:
+        rows.append([b("🔴 إيقاف الدفع الإلكتروني" if on else "🟢 تشغيل الدفع الإلكتروني",
+                       callback_data="a:yt")])
+    rows += [
+        [b(f"📏 حد الفاتورة: {_sar(high)}", callback_data="a:ym:x"),
+         b(f"🔻 أقل مبلغ: {_sar(low)}", callback_data="a:ym:n")],
+        [b("📋 آخر الفواتير", callback_data="a:yl")],
+        [b("🔙 لوحة المالك", callback_data="a:home")],
+    ]
+    markup = InlineKeyboardMarkup(rows)
+    if edit:
+        await _edit_or_reply(update, text, markup)
+    else:
+        await reply(update, text, reply_markup=markup)
+
+
+async def _btn_toggle_payments(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    s = svc(context)
+    on = not await s.runtime.payments_enabled()
+    await s.repo.update_settings(payments_enabled=on)
+    s.runtime.invalidate()
+    await _audit(context, update, "payments", "on" if on else "off")
+    await _payments_menu(update, context, edit=True)
+
+
+async def _limit_menu(update: Update, context: ContextTypes.DEFAULT_TYPE, which: str) -> None:
+    if which not in LIMIT_PRESETS:
+        return
+    s = svc(context)
+    low, high = await s.runtime.topup_limits(s.settings.topup_min, s.settings.topup_max)
+    current = high if which == "x" else low
+    b = InlineKeyboardButton
+    presets = [b(("✅ " if Decimal(v) == current else "") + _sar(Decimal(v)),
+                 callback_data=f"a:ys:{which}{v}") for v in LIMIT_PRESETS[which]]
+    rows = [presets[i:i + 3] for i in range(0, len(presets), 3)]
+    rows.append([b("✏️ اكتب مبلغ ثاني", callback_data=f"a:yc:{which}")])
+    rows.append([b("🔙 الدفع الإلكتروني", callback_data="a:py")])
+    await _edit_or_reply(update, f"<b>{LIMIT_TITLES[which]}</b>\nالحالي: {_sar(current)}\n\n"
+                                 "اختر مبلغ:", InlineKeyboardMarkup(rows))
+
+
+async def _save_limit(update: Update, context: ContextTypes.DEFAULT_TYPE, which: str,
+                      value: Decimal) -> bool:
+    """Store the new limit if it makes sense; otherwise explain why and return False."""
+    s = svc(context)
+    low, high = await s.runtime.topup_limits(s.settings.topup_min, s.settings.topup_max)
+    if value > LIMIT_MAX:
+        await reply(update, f"أعلى حد ممكن {_sar(LIMIT_MAX)}.", reply_markup=CANCEL_MARKUP)
+        return False
+    if which == "x" and value < low:
+        await reply(update, f"حد الفاتورة لازم يكون {_sar(low)} أو أكثر (أقل مبلغ حالياً).",
+                    reply_markup=CANCEL_MARKUP)
+        return False
+    if which == "n" and value > high:
+        await reply(update, f"أقل مبلغ لازم يكون {_sar(high)} أو أقل (حد الفاتورة حالياً).",
+                    reply_markup=CANCEL_MARKUP)
+        return False
+    field = "topup_max" if which == "x" else "topup_min"
+    await s.repo.update_settings(**{field: str(value)})
+    s.runtime.invalidate()
+    await _audit(context, update, field, str(value))
+    await reply(update, f"✅ {LIMIT_TITLES[which]}: <b>{_sar(value)}</b>")
+    return True
+
+
+async def _btn_set_limit(update: Update, context: ContextTypes.DEFAULT_TYPE, arg: str) -> None:
+    which, value = arg[:1], arg[1:]
+    if which not in LIMIT_PRESETS or value not in LIMIT_PRESETS[which]:
+        return
+    if await _save_limit(update, context, which, Decimal(value)):
+        await _payments_menu(update, context, edit=True)
+
+
+async def _btn_custom_limit(update: Update, context: ContextTypes.DEFAULT_TYPE, which: str) -> None:
+    if which not in LIMIT_PRESETS:
+        return
+    _set_step(context, "topup_limit", which=which)
+    await reply(update, f"<b>{LIMIT_TITLES[which]}</b>\nاكتب المبلغ بالريال، مثل <code>150</code>:",
+                reply_markup=CANCEL_MARKUP)
+
+
+async def _topups_list(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    s = svc(context)
+    items = await s.repo.recent_topups(limit=20)
+    now = utcnow()
+    lines = ["📋 <b>آخر فواتير الشحن الإلكتروني</b>", ""]
+    for t in items:
+        user = await s.repo.get_user_by_hash(t.user_hash)
+        state = ("✅ مدفوعة" if t.status == "paid" else
+                 "⌛ منتهية" if t.expired(now) else "⏳ بانتظار الدفع")
+        lines.append(f"• {when(t.created_at)} | {esc(_who(user))} | <b>{_sar(t.amount)}</b> | {state}")
+    if not items:
+        lines.append("ما فيه فواتير للحين.")
+    await _edit_or_reply(update, "\n".join(lines), InlineKeyboardMarkup(
+        [[InlineKeyboardButton("🔙 الدفع الإلكتروني", callback_data="a:py")]]))

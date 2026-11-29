@@ -13,10 +13,13 @@ Collections:
   settings/global           maintenance flag, margin, visible products
   blocked_players/{tag}     player IDs nobody may top up (value encrypted)
   transfers/{id}            customer-to-customer transfers waiting for / decided by the owner
+  topups/{id}               online wallet top-ups (EdfaPay); id = the gateway's orderId
+  pay_events/{id}           every verified payment notice, applied at most once
 """
 from __future__ import annotations
 
 import json
+import re
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal
@@ -24,10 +27,13 @@ from typing import Any
 
 from .money import ZERO, to_decimal
 from .security import Crypto
+from .edfapay import NOT_A_PAYMENT
 from .store import Store, Tx, new_id
 
 USERS, ORDERS, LEDGER, LOGS, OWNER_LOGS, SETTINGS, BLOCKED, TRANSFERS = (
     "users", "orders", "ledger", "logs", "owner_logs", "settings", "blocked_players", "transfers")
+TOPUPS, PAY_EVENTS = "topups", "pay_events"
+TOPUP_ID_RE = re.compile(r"^[0-9a-f]{32}$")
 _AR_DIGITS = str.maketrans("٠١٢٣٤٥٦٧٨٩", "0123456789")
 
 
@@ -112,6 +118,32 @@ class Transfer:
     status: str  # pending | approved | rejected
     created_at: datetime | None
     decided_at: datetime | None
+
+
+@dataclass
+class Topup:
+    id: str
+    user_hash: str
+    amount: Decimal  # riyals: what the customer pays and the wallet receives
+    status: str  # pending | paid
+    attempts: int
+    txn: str | None
+    last_error: str | None
+    created_at: datetime | None
+    expires_at: datetime | None
+    paid_at: datetime | None
+
+    def expired(self, now: datetime) -> bool:
+        return self.status != "paid" and self.expires_at is not None and self.expires_at <= now
+
+
+@dataclass
+class PaymentResult:
+    """What one payment notice did. result: paid | duplicate | unknown_order |
+    amount_mismatch | already_paid | declined | refund | recorded."""
+    result: str
+    topup: Topup | None = None
+    new_balance: Decimal | None = None
 
 
 @dataclass
@@ -652,3 +684,149 @@ class Repo:
         rows = await self.store.query(BLOCKED, order_by="created_at", descending=True, limit=limit)
         return [(tag, self._dec(BLOCKED, tag, "value", d.get("value_enc")), d.get("created_at"))
                 for tag, d in rows]
+
+
+    # -- online top-ups (EdfaPay) ----------------------------------------------
+    # A top-up is an invoice with an unguessable id (the link the customer
+    # opens). Each press of "إتمام الدفع" is one EdfaPay order "<id>-<n>"; the
+    # first approved one credits the wallet, exactly once.
+    async def get_payer(self, telegram_id: int) -> tuple[str, str]:
+        """Name and phone from the customer's last payment ("" if none), to prefill the page."""
+        uhash = self.user_hash(telegram_id)
+        doc = await self.store.get(USERS, uhash) or {}
+        return (self._dec(USERS, uhash, "payer_name", doc.get("payer_name_enc")),
+                self._dec(USERS, uhash, "payer_phone", doc.get("payer_phone_enc")))
+
+    async def set_payer_by_hash(self, uhash: str, name: str, phone: str) -> None:
+        await self.store.merge(USERS, uhash, {
+            "payer_name_enc": self._enc(USERS, uhash, "payer_name", name),
+            "payer_phone_enc": self._enc(USERS, uhash, "payer_phone", phone)})
+
+    def _topup(self, tid: str, d: dict) -> Topup:
+        return Topup(
+            id=tid,
+            user_hash=d["user_hash"],
+            amount=to_decimal(self._dec(TOPUPS, tid, "amount", d.get("amount_enc"), "0")),
+            status=d.get("status", "pending"),
+            attempts=int(d.get("attempts", 0)),
+            txn=d.get("txn"),
+            last_error=d.get("last_error"),
+            created_at=d.get("created_at"),
+            expires_at=d.get("expires_at"),
+            paid_at=d.get("paid_at"),
+        )
+
+    async def create_topup(self, topup_id: str, telegram_id: int, amount: Decimal,
+                           minutes: int) -> Topup:
+        now = utcnow()
+        doc = {
+            "user_hash": self.user_hash(telegram_id),
+            "amount_enc": self._enc(TOPUPS, topup_id, "amount", str(amount)),
+            "status": "pending",
+            "attempts": 0,
+            "txn": None,
+            "last_error": None,
+            "created_at": now,
+            "expires_at": now + timedelta(minutes=minutes),
+            "paid_at": None,
+        }
+        await self.store.set(TOPUPS, topup_id, doc)
+        return self._topup(topup_id, doc)
+
+    async def get_topup(self, topup_id: str) -> Topup | None:
+        if not TOPUP_ID_RE.match(topup_id or ""):
+            return None
+        doc = await self.store.get(TOPUPS, topup_id)
+        return self._topup(topup_id, doc) if doc else None
+
+    async def recent_topups(self, limit: int = 20) -> list[Topup]:
+        rows = await self.store.query(TOPUPS, order_by="created_at", descending=True, limit=limit)
+        return [self._topup(i, d) for i, d in rows]
+
+    async def start_attempt(self, topup_id: str, name: str, phone: str,
+                            policy_version: str, max_attempts: int = 10) -> tuple[str | None, str]:
+        """Record who is paying and their agreement to the policies, and give the
+        EdfaPay order id for this try. Returns (order_id, "") or (None, reason):
+        paid | expired | too_many | missing."""
+        async def fn(tx: Tx):
+            doc = await tx.get(TOPUPS, topup_id)
+            if doc is None:
+                return None, "missing"
+            if doc.get("status") == "paid":
+                return None, "paid"
+            if doc["expires_at"] <= utcnow():
+                return None, "expired"
+            attempts = int(doc.get("attempts", 0))
+            if attempts >= max_attempts:
+                return None, "too_many"
+            attempts += 1
+            tx.merge(TOPUPS, topup_id, {
+                "attempts": attempts,
+                "payer_name_enc": self._enc(TOPUPS, topup_id, "payer_name", name),
+                "payer_phone_enc": self._enc(TOPUPS, topup_id, "payer_phone", phone),
+                "agreed_version": policy_version,
+                "agreed_at": utcnow(),
+            })
+            return f"{topup_id}-{attempts}", ""
+
+        return await self.store.run_transaction(fn)
+
+    async def apply_payment(self, event: dict) -> PaymentResult:
+        """Apply one verified EdfaPay notice exactly once. An approved payment of
+        the invoiced amount credits the wallet; anything else is only recorded."""
+        topup_id = event["order_id"].split("-", 1)[0]
+        if not TOPUP_ID_RE.match(topup_id):
+            return PaymentResult("unknown_order")
+        key = re.sub(r"[^A-Za-z0-9]", "",
+                     f"{event['order_id']}{event['txn']}{event['type']}{event['status']}")[:200]
+        event_id = key or "none"
+
+        async def fn(tx: Tx):
+            doc = await tx.get(TOPUPS, topup_id)
+            seen = await tx.get(PAY_EVENTS, event_id)
+            user = await tx.get(USERS, doc["user_hash"]) if doc else None
+            if doc is None:
+                return "unknown_order", None, None
+            if seen is not None:
+                return "duplicate", doc, None
+            amount = to_decimal(self._dec(TOPUPS, topup_id, "amount", doc.get("amount_enc"), "0"))
+            now = utcnow()
+            result, new_balance, patch = "recorded", None, {}
+            if event["status"] == "Approved" and event["type"] not in NOT_A_PAYMENT:
+                if abs(event["amount"] - amount) > Decimal("0.009"):
+                    result = "amount_mismatch"
+                elif doc.get("status") == "paid":
+                    result = "already_paid"
+                elif user is None:
+                    result = "unknown_order"
+                else:
+                    # Credited even if the invoice ran out while the customer was
+                    # paying: the money has been taken.
+                    uhash = doc["user_hash"]
+                    balance = to_decimal(self._dec(USERS, uhash, "balance", user.get("balance_enc"), "0"))
+                    new_balance = balance + amount
+                    ledger_id = f"topup_{topup_id}"
+                    tx.merge(USERS, uhash, {"balance_enc": self._enc(USERS, uhash, "balance",
+                                                                     str(new_balance))})
+                    tx.set(LEDGER, ledger_id, self._ledger_doc(
+                        ledger_id, uhash, "topup", amount, new_balance, topup_id, "EdfaPay", None))
+                    patch = {"status": "paid", "paid_at": now, "txn": event["txn"], "last_error": None}
+                    result = "paid"
+            elif event["status"] == "Approved":
+                result = "refund"
+            elif event["status"] == "Declined" and doc.get("status") != "paid":
+                patch = {"last_error": event.get("reason") or "DECLINED", "txn": event["txn"]}
+                result = "declined"
+            tx.set(PAY_EVENTS, event_id, {
+                "topup": topup_id, "order_id": event["order_id"], "txn": event["txn"],
+                "type": event["type"], "status": event["status"], "result": result,
+                "amount_enc": self._enc(PAY_EVENTS, event_id, "amount", str(event["amount"])),
+                "created_at": now,
+            })
+            if patch:
+                tx.merge(TOPUPS, topup_id, patch)
+                doc = {**doc, **patch}
+            return result, doc, new_balance
+
+        result, doc, new_balance = await self.store.run_transaction(fn)
+        return PaymentResult(result, self._topup(topup_id, doc) if doc else None, new_balance)

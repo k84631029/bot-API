@@ -1,0 +1,193 @@
+"""Online wallet top-up: the bot opens an invoice with an unguessable link, the
+customer fills in the page and pays through EdfaPay, and the wallet is credited
+when EdfaPay's signed notice arrives.
+
+The customer coming back to the "done" page proves nothing; only a notice whose
+signature checks out, for the invoiced amount, adds money, and each payment is
+applied at most once (see Repo.apply_payment).
+"""
+from __future__ import annotations
+
+import logging
+import secrets
+from decimal import Decimal
+from urllib.parse import urlparse
+
+from telegram import InlineKeyboardButton, InlineKeyboardMarkup
+from telegram.ext import Application
+
+from . import pages
+from .catalog import RuntimeSettings
+from .config import Settings
+from .edfapay import EdfaPay, EdfaPayError, parse_notice
+from .money import fmt
+from .repo import Repo, Topup, utcnow
+
+log = logging.getLogger(__name__)
+NOTICE_PATH = "/webhook/edfapay"
+
+
+class PaymentService:
+    def __init__(self, settings: Settings, repo: Repo, runtime: RuntimeSettings,
+                 gateway: EdfaPay | None, app: Application):
+        self.settings = settings
+        self.repo = repo
+        self.runtime = runtime
+        self.gateway = gateway
+        self.app = app
+
+    @property
+    def ready(self) -> bool:
+        """Configured in the environment (key, webhook secret, public URL)."""
+        return self.gateway is not None and bool(self.settings.webhook_base_url)
+
+    async def enabled(self) -> bool:
+        """Configured and switched on by the owner."""
+        return self.ready and await self.runtime.payments_enabled()
+
+    async def limits(self) -> tuple[Decimal, Decimal]:
+        return await self.runtime.topup_limits(self.settings.topup_min, self.settings.topup_max)
+
+    def _me(self, attr: str) -> str:
+        try:  # the bot's own name is known once it has been initialized
+            return getattr(self.app.bot, attr) or ""
+        except RuntimeError:
+            return ""
+
+    @property
+    def store_name(self) -> str:
+        return self._me("first_name")
+
+    @property
+    def bot_username(self) -> str:
+        return self._me("username")
+
+    def link(self, topup: Topup) -> str:
+        return f"{self.settings.webhook_base_url}/p/{topup.id}"
+
+    def email_for(self, telegram_id: int) -> str:
+        """EdfaPay needs an email; the customer is not asked for one."""
+        configured = self.settings.topup_email
+        if "@" in configured:
+            local, _, domain = configured.partition("@")
+            return f"{local.split('+')[0]}+{telegram_id}@{domain}"
+        host = urlparse(self.settings.webhook_base_url or "").hostname or "example.com"
+        return f"tg{telegram_id}@{host}"
+
+    # -- invoices -------------------------------------------------------------
+    async def create_invoice(self, telegram_id: int, amount: Decimal) -> Topup:
+        topup = await self.repo.create_topup(secrets.token_hex(16), telegram_id, amount,
+                                             self.settings.topup_minutes)
+        await self.repo.log_user(telegram_id, "topup_invoice", f"{topup.id} {amount}")
+        return topup
+
+    async def checkout(self, topup_id: str, name_raw: str, phone_raw: str,
+                       agreed: bool) -> tuple[str, str]:
+        """The invoice form was sent. Returns ("redirect", EdfaPay URL) or
+        ("error", message) or (state, "") for paid / expired / missing invoices."""
+        topup = await self.repo.get_topup(topup_id)
+        if topup is None or self.gateway is None:
+            return "missing", ""
+        if topup.status == "paid":
+            return "paid", ""
+        if topup.expired(utcnow()):
+            return "expired", ""
+        name, error = pages.clean_name(name_raw)
+        phone, phone_error = pages.clean_phone(phone_raw)
+        error = error or phone_error
+        if not error and not agreed:
+            error = "للمتابعة وافق على الشروط والأحكام وسياسة الاسترداد."
+        if error:
+            return "error", error
+        order_id, reason = await self.repo.start_attempt(topup.id, name, phone, pages.POLICY_VERSION)
+        if order_id is None:
+            if reason == "too_many":
+                return "error", "محاولات كثيرة على هذه الفاتورة. ارجع للبوت وسوّ فاتورة جديدة."
+            return reason, ""
+        await self.repo.set_payer_by_hash(topup.user_hash, name, phone)
+        user = await self.repo.get_user_by_hash(topup.user_hash)
+        base = self.settings.webhook_base_url
+        try:
+            url = await self.gateway.initiate(
+                order_id, topup.amount, name, self.email_for(user.telegram_id if user else 0), phone,
+                success_url=f"{base}/p/{topup.id}/done?r=ok",
+                failure_url=f"{base}/p/{topup.id}/done?r=fail",
+                item=pages.item_name(topup.amount), store=self.store_name)
+        except EdfaPayError as exc:
+            log.error("EdfaPay initiate failed for %s: %s", order_id, exc)
+            return "error", "تعذّر فتح صفحة الدفع الآن. انتظر لحظات وحاول مرة ثانية."
+        return "redirect", url
+
+    # -- notices from EdfaPay ---------------------------------------------------------
+    async def handle_notice(self, raw: bytes, signature: str | None) -> tuple[int, dict]:
+        """One POST from EdfaPay. Returns (HTTP status, JSON body)."""
+        if self.gateway is None:
+            return 404, {"ok": False}
+        if not self.gateway.verify(raw, signature):
+            log.warning("EdfaPay notice rejected: bad or missing signature (%d bytes)", len(raw))
+            return 401, {"ok": False}
+        event = parse_notice(raw)
+        if event is None:
+            return 400, {"ok": False}
+        outcome = await self.repo.apply_payment(event)
+        log.info("EdfaPay %s %s for %s: %s", event["type"], event["status"],
+                 event["order_id"], outcome.result)
+        try:
+            await self._announce(event, outcome)
+        except Exception:  # the payment stands even if a message fails
+            log.exception("Could not send payment messages")
+        return 200, {"ok": True, "result": outcome.result}
+
+    def _money(self, amount: Decimal) -> str:
+        return fmt(amount, self.settings.currency_symbol)
+
+    async def _send(self, chat_id: int, text: str, markup=None) -> None:
+        try:
+            await self.app.bot.send_message(chat_id, text, parse_mode="HTML", reply_markup=markup)
+        except Exception as exc:
+            log.info("Could not message %s about a payment: %s", chat_id, exc)
+
+    async def _owners(self, text: str) -> None:
+        for owner_id in self.settings.owner_ids:
+            await self._send(owner_id, text)
+
+    async def _announce(self, event: dict, outcome) -> None:
+        topup = outcome.topup
+        if topup is None or outcome.result in ("duplicate", "already_paid", "recorded"):
+            return
+        user = await self.repo.get_user_by_hash(topup.user_hash)
+        who = (f"{pages.esc(user.first_name or user.telegram_id)} (<code>{user.telegram_id}</code>)"
+               if user else "?")
+        txn = pages.esc(event["txn"] or "-")
+        b = InlineKeyboardButton
+        if outcome.result == "paid":
+            if user:
+                await self._send(user.telegram_id,
+                                 "✅ <b>تم شحن محفظتك</b>\n\n"
+                                 f"المبلغ: {self._money(topup.amount)}\n"
+                                 f"رصيدك الحالي: <b>{self._money(outcome.new_balance)}</b>",
+                                 InlineKeyboardMarkup([[b("🛒 المنتجات", callback_data="m:shop"),
+                                                        b("🏠 القائمة", callback_data="m:home")]]))
+            await self._owners("💳 <b>شحن إلكتروني ناجح</b>\n\n"
+                               f"العميل: {who}\n"
+                               f"المبلغ: {self._money(topup.amount)}\n"
+                               f"رصيده الآن: {self._money(outcome.new_balance)}\n"
+                               f"رقم العملية: <code>{txn}</code>")
+        elif outcome.result == "declined":
+            if user:
+                await self._send(user.telegram_id,
+                                 "❌ ما تمت عملية الدفع، وما انخصم شي من محفظتك.\n"
+                                 "تقدر تحاول مرة ثانية من نفس رابط الفاتورة أو تسوي فاتورة جديدة.",
+                                 InlineKeyboardMarkup([[b("➕ شحن الرصيد", callback_data="m:top"),
+                                                        b("🏠 القائمة", callback_data="m:home")]]))
+        elif outcome.result == "amount_mismatch":
+            await self._owners("⚠️ <b>دفعة EdfaPay بمبلغ مختلف عن الفاتورة</b>\n\n"
+                               f"العميل: {who}\n"
+                               f"الفاتورة: {topup.amount} ر.س · المدفوع: {event['amount']} ر.س\n"
+                               f"رقم العملية: <code>{txn}</code>\n\n"
+                               "ما انشحنت المحفظة. راجعها في لوحة EdfaPay واشحنه يدوياً إذا لزم.")
+        elif outcome.result == "refund":
+            await self._owners(f"↩️ <b>EdfaPay: {pages.esc(event['type'] or 'عملية')} على شحن إلكتروني</b>\n\n"
+                               f"العميل: {who}\nالمبلغ: {event['amount']} ر.س\n"
+                               f"رقم العملية: <code>{txn}</code>\n\n"
+                               "رصيد العميل ما تغيّر. إذا تبي تخصمه استخدم «➖ خصم من عميل».")

@@ -5,8 +5,10 @@ set, otherwise with long polling (local development).
 """
 from __future__ import annotations
 
+import asyncio
 import logging
 
+import httpx
 from telegram import BotCommand, Update
 from telegram.request import BaseRequest
 from telegram.ext import (Application, CallbackQueryHandler, CommandHandler, ContextTypes,
@@ -14,11 +16,13 @@ from telegram.ext import (Application, CallbackQueryHandler, CommandHandler, Con
 
 from .catalog import Catalog, RuntimeSettings
 from .config import Settings, load_settings
+from .edfapay import EdfaPay
 from .g4s import G4SClient
 from .handlers import owner, user
 from .handlers.common import BTN_ADMIN, Services
 from .jobs import cleanup_job, make_notifiers, provider_balance_job, reconcile_job
 from .orders import OrderService
+from .payments import PaymentService
 from .ratelimit import RateLimiter
 from .repo import Repo
 from .security import Crypto
@@ -37,8 +41,9 @@ async def on_error(update: object, context: ContextTypes.DEFAULT_TYPE) -> None:
 
 
 def build_app(settings: Settings, store: Store | None = None, api: G4SClient | None = None,
-              request: BaseRequest | None = None) -> Application:
-    """store/api/request are injectable for tests; production builds them here."""
+              request: BaseRequest | None = None,
+              pay_transport: httpx.AsyncBaseTransport | None = None) -> Application:
+    """store/api/request/pay_transport are injectable for tests; production builds them here."""
     crypto = Crypto(settings.encryption_keys, settings.hmac_key)
     if store is None:
         store = FirestoreStore.connect(settings.firebase_credentials_json, settings.google_project_id)
@@ -47,9 +52,15 @@ def build_app(settings: Settings, store: Store | None = None, api: G4SClient | N
         api = G4SClient(settings.g4s_api_token, settings.g4s_base_url, proxy=settings.g4s_proxy_url)
     catalog = Catalog(api)
     runtime = RuntimeSettings(repo, settings.default_margin_percent)
+    gateway = None
+    if settings.edfapay_api_key and settings.edfapay_webhook_secret:
+        gateway = EdfaPay(settings.edfapay_api_key, settings.edfapay_webhook_secret,
+                          settings.edfapay_base_url, transport=pay_transport)
 
     async def post_shutdown(app: Application) -> None:
         await api.aclose()
+        if gateway is not None:
+            await gateway.aclose()
 
     async def post_init(app: Application) -> None:
         # The blue "Menu" button next to the text box opens /start.
@@ -74,6 +85,7 @@ def build_app(settings: Settings, store: Store | None = None, api: G4SClient | N
         settings=settings, repo=repo, api=api, catalog=catalog, runtime=runtime, orders=orders,
         action_limiter=RateLimiter(settings.actions_per_minute),
         order_limiter=RateLimiter(settings.orders_per_minute),
+        payments=PaymentService(settings, repo, runtime, gateway, app),
     )
 
     app.add_handler(TypeHandler(Update, user.gate), group=-1)
@@ -94,6 +106,8 @@ def build_app(settings: Settings, store: Store | None = None, api: G4SClient | N
     app.add_handler(CommandHandler("logs", owner.logs))
 
     app.add_handler(CallbackQueryHandler(user.menu, pattern=r"^m:(home|shop|bal|top|acc|ord|led|xfer)$"))
+    app.add_handler(CallbackQueryHandler(user.pay_button,
+                                         pattern=r"^y:(o|m|x|a:\d{1,6}(\.\d{1,2})?)$"))
     app.add_handler(CallbackQueryHandler(user.transfer_button, pattern=r"^t:(x|ok:[0-9a-f]{8})$"))
     app.add_handler(CallbackQueryHandler(user.categories, pattern=r"^c:\d+$"))
     app.add_handler(CallbackQueryHandler(user.category, pattern=r"^k:[0-9a-f]{10}:\d+$"))
@@ -125,7 +139,14 @@ def main() -> None:
     settings = load_settings()
     app = build_app(settings)
     updates = ["message", "callback_query"]
-    if settings.use_webhook:
+    payments = app.bot_data["svc"].payments
+    if settings.use_webhook and payments.ready:
+        # Own server: Telegram's webhook plus EdfaPay's payment notices.
+        from .web import serve
+
+        asyncio.run(serve(app, payments, port=settings.port, base_url=settings.webhook_base_url,
+                          secret=settings.webhook_secret, allowed_updates=updates))
+    elif settings.use_webhook:
         path = f"tg/{settings.webhook_secret}"
         log.info("Starting webhook on port %s", settings.port)
         app.run_webhook(
