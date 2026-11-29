@@ -583,8 +583,8 @@ async def test_disabled_buttons_fall_back_if_telegram_refuses(h, monkeypatch):
 
 async def test_inline_main_menu(h):
     await h.text(CUSTOMER, "/start")
-    menu = [b["callback_data"] for b in h.tg.last_buttons(CUSTOMER)]
-    assert menu == ["m:shop", "m:bal", "m:top", "m:acc"]
+    menu = [b.get("callback_data") or b.get("url") for b in h.tg.last_buttons(CUSTOMER)]
+    assert menu == ["m:shop", "m:bal", "m:top", "m:acc", "https://t.me/support"]
 
     def home_in_last():
         return any(b["callback_data"] == "m:home" for b in h.tg.last_buttons(CUSTOMER))
@@ -602,7 +602,7 @@ async def test_inline_main_menu(h):
     assert "اختر القسم" in h.tg.last_text(CUSTOMER) and home_in_last()
     await h.press(CUSTOMER, "m:home")
     assert h.tg.last_text(CUSTOMER).startswith(f"أهلاً بعودتك U{CUSTOMER} 👋\n🆔: <code>{CUSTOMER}</code>")
-    assert [b["callback_data"] for b in h.tg.last_buttons(CUSTOMER)][0] == "m:shop"
+    assert [b.get("callback_data") for b in h.tg.last_buttons(CUSTOMER)][0] == "m:shop"
 
     # Menu taps edit the same message instead of sending new ones.
     names = [n for n, p in h.tg.calls if p.get("chat_id") == CUSTOMER]
@@ -854,3 +854,16 @@ async def test_customer_cannot_toggle_name_check(h):
     await h.text(CUSTOMER, "/start")
     await h.press(CUSTOMER, f"a:nt:{key}")
     assert not await h.svc.runtime.name_check(key)
+
+
+async def test_support_button_opens_the_owner_account(h):
+    from bot.handlers.common import support_url
+    await h.text(CUSTOMER, "/start")
+    support = [b for b in h.tg.last_buttons(CUSTOMER) if b["text"] == "🆘 الدعم الفني"]
+    assert support and support[0]["url"] == "https://t.me/support"
+    await h.press(CUSTOMER, "m:home")
+    assert any(b.get("url") == "https://t.me/support" for b in h.tg.last_buttons(CUSTOMER))
+    for raw, url in (("@Abc_12", "https://t.me/Abc_12"), ("https://t.me/abcd", "https://t.me/abcd"),
+                     ("t.me/abcde/", "https://t.me/abcde"), ("", None), ("0501234567", None),
+                     ("@ab", None)):
+        assert support_url(raw) == url

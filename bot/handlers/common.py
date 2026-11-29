@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import html
+import re
 import time
 from dataclasses import dataclass, field
 from datetime import datetime, timezone, timedelta
@@ -27,6 +28,7 @@ BTN_TOPUP = "➕ شحن الرصيد"
 BTN_ADMIN = "🛠 لوحة المالك"
 BTN_ACCOUNT = "👤 حسابي"
 BTN_TRANSFER = "🔄 تحويل لصديق"
+BTN_SUPPORT = "🆘 الدعم الفني"
 # What customers see for the first field of every product (the player ID),
 # whatever name the provider gives it.
 PLAYER_ID_LABEL = "ايدي الشحن"
@@ -113,13 +115,32 @@ def menu_text(user, back: bool = False) -> str:
             "اختر من القائمة:")
 
 
-def menu_markup() -> InlineKeyboardMarkup:
+def support_url(contact: str) -> str | None:
+    """SUPPORT_CONTACT ("@name", "name" or a t.me link) as a link that opens
+    that Telegram account; None if it is not a Telegram username."""
+    c = (contact or "").strip()
+    for prefix in ("https://", "http://"):
+        if c.startswith(prefix):
+            c = c[len(prefix):]
+    for prefix in ("t.me/", "telegram.me/"):
+        if c.startswith(prefix):
+            c = c[len(prefix):]
+    name = c.lstrip("@").strip("/")
+    if re.fullmatch(r"[A-Za-z][A-Za-z0-9_]{3,31}", name):
+        return f"https://t.me/{name}"
+    return None
+
+
+def menu_markup(support: str = "") -> InlineKeyboardMarkup:
     b = InlineKeyboardButton
-    return InlineKeyboardMarkup([
+    rows = [
         [b(BTN_PRODUCTS, callback_data="m:shop")],
         [b(BTN_BALANCE, callback_data="m:bal"), TOPUP_BUTTON],
         [b(BTN_ACCOUNT, callback_data="m:acc")],
-    ])
+    ]
+    if url := support_url(support):
+        rows.append([b(BTN_SUPPORT, url=url)])
+    return InlineKeyboardMarkup(rows)
 
 
 def home_markup(*rows) -> InlineKeyboardMarkup:

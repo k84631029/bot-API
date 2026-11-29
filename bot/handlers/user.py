@@ -73,7 +73,8 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     _clear_transfer(context)
     _clear_pay(context)
     await _set_bottom_keyboard(update, s.is_owner(update.effective_user.id))
-    await reply(update, menu_text(update.effective_user), reply_markup=menu_markup())
+    await reply(update, menu_text(update.effective_user),
+                reply_markup=menu_markup(s.settings.support_contact))
 
 
 async def _set_bottom_keyboard(update: Update, is_owner: bool) -> None:
@@ -105,7 +106,8 @@ async def menu(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     await update.callback_query.answer()
     if item == "home":
         context.user_data.pop("draft", None)
-        await _show(update, menu_text(update.effective_user, back=True), menu_markup())
+        await _show(update, menu_text(update.effective_user, back=True),
+                    menu_markup(svc(context).settings.support_contact))
     elif item == "acc":
         await account(update, context)
     elif item == "bal":
@@ -449,7 +451,8 @@ async def text_input(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None
     s = svc(context)
     draft = context.user_data.get("draft")
     if not draft or draft["uuid"]:
-        await reply(update, menu_text(update.effective_user, back=True), reply_markup=menu_markup())
+        await reply(update, menu_text(update.effective_user, back=True),
+                    reply_markup=menu_markup(s.settings.support_contact))
         return
     p = await s.catalog.product(draft["product_id"])
     if p is None or not await s.runtime.is_visible(p.id):
