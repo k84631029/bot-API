@@ -851,7 +851,6 @@ async def _send_invoice(update: Update, context: ContextTypes.DEFAULT_TYPE, amou
                         f"{item_name(amount)}\n"
                         f"المبلغ: <b>{fmt(amount, 'ر.س')}</b>\n"
                         f"⏱ صالحة {s.settings.topup_minutes} دقيقة\n\n"
-                        "اضغط «💳 ادفع الآن»، اكتب اسمك وجوالك ووافق على الشروط، "
-                        "وادفع بمدى أو Apple Pay أو البطاقة.\n"
+                        "اضغط «💳 ادفع الآن»، وادفع بمدى أو Apple Pay أو البطاقة.\n"
                         "بعد الدفع ينشحن رصيدك تلقائياً ويوصلك إشعار هنا ✅",
                 home_markup([InlineKeyboardButton("💳 ادفع الآن", url=s.payments.link(topup))]))
