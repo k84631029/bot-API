@@ -148,6 +148,8 @@ def order_text(order: Order, s: Services, detailed: bool = False) -> str:
     if detailed:
         for i, (key, value) in enumerate(order.params.items()):
             lines.append(f"{esc(param_label(order, i, key))}: <code>{esc(value)}</code>")
+        if order.player_name:
+            lines.append(f"اسم اللاعب: {esc(order.player_name)}")
         if order.status == "accept" and order.replay:
             lines.append(f"الرد: <code>{esc(_flatten(order.replay))}</code>")
     return "\n".join(lines)

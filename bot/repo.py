@@ -96,6 +96,7 @@ class Order:
     cost: Decimal
     params: dict[str, str]
     labels: list[str]  # what the customer was asked for each param, same order
+    player_name: str  # in-game name shown at confirmation ("" if unknown)
     provider_order_id: str | None
     provider_price: str | None
     replay: Any
@@ -298,6 +299,7 @@ class Repo:
             cost=to_decimal(self._dec(ORDERS, ouuid, "cost", d.get("cost_enc"), "0")),
             params=json.loads(self._dec(ORDERS, ouuid, "params", d.get("params_enc"), "{}")),
             labels=[str(x) for x in d.get("param_labels") or []],
+            player_name=self._dec(ORDERS, ouuid, "player_name", d.get("player_name_enc")),
             provider_order_id=d.get("provider_order_id"),
             provider_price=self._dec(ORDERS, ouuid, "provider_price", d.get("provider_price_enc")) or None,
             replay=json.loads(replay_raw),
@@ -310,7 +312,8 @@ class Repo:
     async def create_order_with_debit(self, telegram_id: int, order_uuid: str, product_id: int,
                                       product_name: str, qty: int, amount: Decimal, cost: Decimal,
                                       params: dict[str, str],
-                                      labels: list[str] | None = None) -> tuple[Order, bool]:
+                                      labels: list[str] | None = None,
+                                      player_name: str = "") -> tuple[Order, bool]:
         """Atomically debit the wallet and create the order.
 
         Idempotent on order_uuid: a second call (double tap, retry) returns the
@@ -345,6 +348,8 @@ class Repo:
                 "amount_enc": self._enc(ORDERS, order_uuid, "amount", str(amount)),
                 "cost_enc": self._enc(ORDERS, order_uuid, "cost", str(cost)),
                 "param_labels": list(labels or []),
+                "player_name_enc": (self._enc(ORDERS, order_uuid, "player_name", player_name)
+                                    if player_name else None),
                 "params_enc": self._enc(ORDERS, order_uuid, "params",
                                         json.dumps(params, ensure_ascii=False)),
                 "provider_order_id": None,
@@ -619,6 +624,18 @@ class Repo:
         (ordering by date alone needs no extra Firestore index)."""
         rows = await self.store.query(TRANSFERS, order_by="created_at", descending=True, limit=300)
         return [self._transfer(i, d) for i, d in rows if d.get("status") == status][:limit]
+
+    async def toggle_name_check(self, cat_key: str) -> bool:
+        """Turn the player-name lookup on/off for a category. Returns the new state."""
+        async def fn(tx: Tx):
+            doc = await tx.get(SETTINGS, "global") or {}
+            keys = [str(k) for k in doc.get("name_check") or []]
+            on = cat_key not in keys
+            keys = keys + [cat_key] if on else [k for k in keys if k != cat_key]
+            tx.merge(SETTINGS, "global", {"name_check": keys})
+            return on
+
+        return await self.store.run_transaction(fn)
 
     # -- custom display names ---------------------------------------------------
     async def set_display_name(self, kind: str, key: str, name: str | None) -> None:

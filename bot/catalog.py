@@ -130,6 +130,10 @@ class RuntimeSettings:
     async def transfers_enabled(self) -> bool:
         return bool((await self._get()).get("transfers_enabled", False))
 
+    async def name_check(self, cat_key: str) -> bool:
+        """Show the PUBG player name for this category's orders."""
+        return cat_key in ((await self._get()).get("name_check") or [])
+
     async def payments_enabled(self) -> bool:
         """Online top-up switch (on by default once EdfaPay is configured)."""
         return bool((await self._get()).get("payments_enabled", True))

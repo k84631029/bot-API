@@ -68,6 +68,7 @@ def _panel_markup(maintenance: bool) -> InlineKeyboardMarkup:
         [b("🔄 التحويل بين العملاء", callback_data="a:tf")],
         [b("💳 الدفع الإلكتروني", callback_data="a:py")],
         [b("🧩 المنتجات المعروضة", callback_data="a:pv:0"), b("📈 نسبة الربح", callback_data="a:mg")],
+        [b("🔍 تحقق اسم اللاعب", callback_data="a:nc")],
         [b("📋 الطلبات المعلّقة", callback_data="a:open"), b("🔍 بحث عن طلب", callback_data="a:od")],
         [b("💳 رصيدي عند المزود", callback_data="a:bal"),
          b("🔄 تحقق من المعلّقة", callback_data="a:rc")],
@@ -907,6 +908,8 @@ _BUTTONS = {
     "tr": lambda u, c, a: _btn_decide(u, c, a, approve=False, from_list=False),
     "la": lambda u, c, a: _btn_decide(u, c, a, approve=True, from_list=True),
     "lr": lambda u, c, a: _btn_decide(u, c, a, approve=False, from_list=True),
+    "nc": lambda u, c, a: _name_check_menu(u, c),
+    "nt": lambda u, c, a: _btn_toggle_name_check(u, c, a),
     "py": lambda u, c, a: _payments_menu(u, c, edit=True),
     "yt": lambda u, c, a: _btn_toggle_payments(u, c),
     "ym": lambda u, c, a: _limit_menu(u, c, a),
@@ -1310,3 +1313,40 @@ async def _topups_list(update: Update, context: ContextTypes.DEFAULT_TYPE) -> No
         lines.append("ما فيه فواتير للحين.")
     await _edit_or_reply(update, "\n".join(lines), InlineKeyboardMarkup(
         [[InlineKeyboardButton("🔙 الدفع الإلكتروني", callback_data="a:py")]]))
+
+
+# ---------------------------------------------------------------------------
+# Player-name lookup (PUBG): which categories show the name at confirmation
+# ---------------------------------------------------------------------------
+async def _name_check_menu(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    s = svc(context)
+    try:
+        cats = await s.catalog.categories(await s.runtime.visible_products())
+    except (G4SError, G4SUnavailable) as exc:
+        await reply(update, f"تعذّر تحميل الأقسام: {esc(exc)}")
+        return
+    b = InlineKeyboardButton
+    rows = []
+    for cat in cats[:40]:
+        on = await s.runtime.name_check(cat.key)
+        name = await s.runtime.category_name(cat)
+        rows.append([b(f"{'✅' if on else '❌'} {name[:45]}", callback_data=f"a:nt:{cat.key}")])
+    rows.append([b("🔙 لوحة المالك", callback_data="a:home")])
+    text = ("🔍 <b>تحقق من اسم اللاعب (ببجي)</b>\n\n"
+            "في الأقسام ✅ يطلع للعميل اسم اللاعب في رسالة تأكيد الطلب.\n"
+            "فعّله لأقسام ببجي بس.\n"
+            "إذا ما لقينا الاسم، يكمّل الطلب بدونه.\n\n"
+            "اضغط على القسم للتشغيل أو الإيقاف:")
+    if not cats:
+        text = "ما فيه أقسام معروضة للعملاء. شغّل منتجات من «🧩 المنتجات المعروضة» أول."
+    await _edit_or_reply(update, text, InlineKeyboardMarkup(rows))
+
+
+async def _btn_toggle_name_check(update: Update, context: ContextTypes.DEFAULT_TYPE, key: str) -> None:
+    if not CAT_KEY_RE.match(key):
+        return
+    s = svc(context)
+    on = await s.repo.toggle_name_check(key)
+    s.runtime.invalidate()
+    await _audit(context, update, "name_check", f"{key} {'on' if on else 'off'}")
+    await _name_check_menu(update, context)

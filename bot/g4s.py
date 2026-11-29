@@ -206,6 +206,24 @@ class G4SClient:
             raise G4SUnavailable("Unexpected newOrder payload")
         return _parse_order(data)
 
+    async def check_name(self, game: str, user_id: str) -> str | None:
+        """The in-game name behind a player ID ("pubgm" = PUBG Mobile), or None
+        when the provider does not know the ID or cannot answer right now.
+        Never raises: the order goes on without a name."""
+        try:
+            resp = await self._client.get("/client/api/checkName",
+                                          params={"game": game, "userId": user_id},
+                                          timeout=httpx.Timeout(8.0, connect=5.0))
+            body = resp.json()
+        except (httpx.HTTPError, ValueError) as exc:
+            log.info("checkName failed: %s", type(exc).__name__)
+            return None
+        data = body.get("data") if isinstance(body, dict) else None
+        if not isinstance(data, dict) or str(data.get("valid", "")).lower() != "valid":
+            return None
+        name = " ".join(str(data.get("name") or "").split())[:64]
+        return name or None
+
     async def check_by_uuid(self, order_uuids: list[str]) -> dict[str, OrderResult]:
         """Return {order_uuid: result} for the orders the provider knows about.
 

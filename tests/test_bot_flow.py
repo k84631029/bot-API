@@ -800,3 +800,57 @@ async def test_customer_cannot_decide_or_toggle_transfers(h):
     assert [t.id for t in await h.svc.repo.pending_transfers()] == [tid]
     assert not await h.svc.runtime.transfers_enabled()
     assert await _balance_of(h, STRANGER) == Decimal("0")
+
+
+def _name_checks(h):
+    return [r for r in h.g4s.requests if r.url.path == "/client/api/checkName"]
+
+
+async def test_player_name_shown_once_and_kept_on_the_order(h):
+    await h.text(CUSTOMER, "/start")  # registered before the owner can credit them
+    await h.text(OWNER, "/start")
+    await h.text(OWNER, f"/credit {CUSTOMER} 10")
+
+    # Off by default: no lookup at all.
+    await h.press(CUSTOMER, "p:18")
+    await h.text(CUSTOMER, "5398770941")
+    assert "اسم اللاعب" not in h.tg.last_text(CUSTOMER) and not _name_checks(h)
+    assert "الطلب ما يتلغى بعد التأكيد" in h.tg.last_text(CUSTOMER)
+
+    key = await _pubg_key(h)
+    await h.press(OWNER, "a:nc")
+    assert "❌ PUBG Global ID UC" in [b["text"] for b in h.tg.last_buttons(OWNER)]
+    await h.press(OWNER, f"a:nt:{key}")
+    assert "✅ PUBG Global ID UC" in [b["text"] for b in h.tg.last_buttons(OWNER)]
+
+    await h.press(CUSTOMER, "p:18")
+    await h.text(CUSTOMER, "5398770941")
+    confirm_text = h.tg.last_text(CUSTOMER)
+    assert "ايدي الشحن: <code>5398770941</code>\nاسم اللاعب: بو゜خالد" in confirm_text
+    assert len(_name_checks(h)) == 1
+    confirm = next(b for b in h.tg.last_buttons(CUSTOMER) if b["callback_data"].startswith("o:"))
+    await h.press(CUSTOMER, confirm["callback_data"])
+    done = h.tg.last_text(CUSTOMER)
+    assert "تم تنفيذ طلبك بنجاح" in done and "اسم اللاعب: بو゜خالد" in done
+    assert len(_name_checks(h)) == 1  # reused, not asked again
+    order = (await h.svc.repo.orders_for_user(CUSTOMER))[0]
+    assert order.player_name == "بو゜خالد"
+    await h.press(CUSTOMER, f"od:{order.uuid}")
+    assert "اسم اللاعب: بو゜خالد" in h.tg.last_text(CUSTOMER)
+
+    # Unknown ID: no name line, the order can still go ahead.
+    await h.press(CUSTOMER, "p:18")
+    await h.text(CUSTOMER, "1")
+    assert "اسم اللاعب" not in h.tg.last_text(CUSTOMER)
+    assert any(b["callback_data"].startswith("o:") for b in h.tg.last_buttons(CUSTOMER))
+
+    await h.press(OWNER, f"a:nt:{key}")
+    assert not await h.svc.runtime.name_check(key)
+    assert "name_check" in [a for _, _, a, _ in await h.svc.repo.owner_logs()]
+
+
+async def test_customer_cannot_toggle_name_check(h):
+    key = await _pubg_key(h)
+    await h.text(CUSTOMER, "/start")
+    await h.press(CUSTOMER, f"a:nt:{key}")
+    assert not await h.svc.runtime.name_check(key)

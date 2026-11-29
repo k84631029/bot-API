@@ -94,7 +94,8 @@ class OrderService:
         self._reconcile_lock = asyncio.Lock()
 
     async def place(self, telegram_id: int, order_uuid: str, product_id: int, qty: int,
-                    values: list[str], expected_total: Decimal) -> PlaceResult:
+                    values: list[str], expected_total: Decimal,
+                    player_name: str = "") -> PlaceResult:
         existing = await self.repo.get_order(order_uuid)
         if existing:
             if existing.user_hash != self.repo.user_hash(telegram_id):
@@ -124,7 +125,8 @@ class OrderService:
         # Raises InsufficientFunds / UserBanned with nothing charged.
         order, created = await self.repo.create_order_with_debit(
             telegram_id, order_uuid, product.id, await self.runtime.product_name(product), qty, total,
-            product.price * qty, api_params(product, values), labels=list(product.params))
+            product.price * qty, api_params(product, values), labels=list(product.params),
+            player_name=player_name)
         if not created:
             return PlaceResult(order, duplicate=True)
         await self.repo.log_user(telegram_id, "order_created", f"{order_uuid} {product.name} x{qty}")

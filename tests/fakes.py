@@ -32,6 +32,7 @@ class FakeG4S:
         self.behaviours: deque = deque()
         self.orders: dict[str, dict] = {}  # order_uuid -> order
         self.requests: list[httpx.Request] = []
+        self.player_names: dict[str, str] = {"5398770941": "بو゜خالد"}  # checkName
 
     def transport(self) -> httpx.MockTransport:
         return httpx.MockTransport(self.handle)
@@ -48,6 +49,10 @@ class FakeG4S:
         q = {k: v[0] for k, v in parse_qs(url.query).items()}
         path = url.path
 
+        if path == "/client/api/checkName":
+            name = self.player_names.get(q.get("userId", "")) if q.get("game") == "pubgm" else None
+            return self._json({"status": "OK",
+                               "data": {"valid": "valid", "name": name} if name else False})
         if path == "/client/api/profile":
             return self._json({"balance": self.balance, "email": "x@example.com"})
         if path == "/client/api/products":

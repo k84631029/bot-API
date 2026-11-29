@@ -12,6 +12,7 @@ from telegram import InlineKeyboardButton, InlineKeyboardMarkup, Update
 from telegram.error import BadRequest
 from telegram.ext import ApplicationHandlerStop, ContextTypes
 
+from ..catalog import category_key
 from ..g4s import G4SError, G4SUnavailable, Product
 from ..money import ZERO, InvalidAmount, fmt, parse_user_amount, to_decimal
 from ..pages import item_name, short_amount
@@ -380,14 +381,22 @@ async def _confirm(update: Update, context: ContextTypes.DEFAULT_TYPE, p: Produc
         draft["total"] = str(await s.runtime.price(p, draft["qty"]))
     if draft["uuid"] is None:
         draft["uuid"] = str(uuid.uuid4())
+    if "player_name" not in draft:
+        # Looked up once per order: the confirmation and every later message
+        # reuse it. No name (unknown ID, provider down) -> the order goes on.
+        draft["player_name"] = ""
+        if draft["values"] and await s.runtime.name_check(category_key(p.category_name)):
+            draft["player_name"] = await s.api.check_name("pubgm", draft["values"][0]) or ""
     user = await s.repo.get_user(update.effective_user.id)
     lines = ["🧾 <b>تأكيد الطلب</b>", f"المنتج: {esc(await s.runtime.product_name(p))}",
              f"الكمية: {draft['qty']}"]
     for index, (label, value) in enumerate(zip(p.params, draft["values"])):
         lines.append(f"{esc(field_label(label, index))}: <code>{esc(value)}</code>")
+    if draft["player_name"]:
+        lines.append(f"اسم اللاعب: {esc(draft['player_name'])}")
     lines += [f"الإجمالي: <b>{s.money(to_decimal(draft['total']))}</b>",
               f"رصيدك: {s.money(user.balance)}",
-              "\nتأكد من البيانات، الطلب ما يتلغى بعد التنفيذ."]
+              "\nتأكد من البيانات، الطلب ما يتلغى بعد التأكيد."]
     markup = InlineKeyboardMarkup([[
         InlineKeyboardButton("✅ تأكيد", callback_data=f"o:{draft['uuid']}"),
         InlineKeyboardButton("❌ إلغاء", callback_data="x"),
@@ -507,7 +516,8 @@ async def confirm_order(update: Update, context: ContextTypes.DEFAULT_TYPE) -> N
 
     try:
         result = await s.orders.place(tg_id, order_uuid, draft["product_id"], draft["qty"],
-                                      draft["values"], to_decimal(draft["total"]))
+                                      draft["values"], to_decimal(draft["total"]),
+                                      player_name=draft.get("player_name", ""))
     except PriceChanged as exc:
         draft["total"] = str(exc.new_total)
         p = await s.catalog.product(draft["product_id"])
