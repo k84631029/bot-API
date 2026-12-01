@@ -25,17 +25,19 @@ def esc(value) -> str:
 
 
 def table(header: list[str], rows: list[list[str]], caption: str = "") -> str:
-    """Cells are already-escaped inline HTML."""
-    head = "".join(f"<th>{h}</th>" for h in header)
+    """Cells are already-escaped inline HTML. An all-empty header is left out."""
+    head = ("<tr>" + "".join(f"<th>{h}</th>" for h in header) + "</tr>") if any(header) else ""
     body = "".join("<tr>" + "".join(f"<td>{c}</td>" for c in row) + "</tr>" for row in rows)
     cap = f"<caption>{caption}</caption>" if caption else ""
-    return f"<table bordered striped compact>{cap}<tr>{head}</tr>{body}</table>"
+    return f"<table bordered striped compact>{cap}{head}{body}</table>"
 
 
 async def send_rich(bot, chat_id: int, rich_html: str, fallback_html: str,
-                    reply_markup: InlineKeyboardMarkup | None = None) -> bool:
+                    reply_markup: InlineKeyboardMarkup | None = None,
+                    fallback_markup: InlineKeyboardMarkup | None = None) -> bool:
     """Send a rich message; on any refusal send `fallback_html` as a normal
-    HTML message. Returns True if the rich version was delivered."""
+    HTML message (with `fallback_markup` if given). Returns True if the rich
+    version was delivered."""
     params: dict = {"chat_id": chat_id,
                     "rich_message": {"html": rich_html[:MAX_LENGTH], "is_rtl": True}}
     if reply_markup is not None:
@@ -46,5 +48,21 @@ async def send_rich(bot, chat_id: int, rich_html: str, fallback_html: str,
     except TelegramError as exc:
         log.warning("Rich message refused, sending plain text: %s", exc)
     await bot.send_message(chat_id, fallback_html[:4096], parse_mode="HTML",
-                           reply_markup=reply_markup)
+                           reply_markup=fallback_markup or reply_markup)
     return False
+
+
+async def edit_rich(bot, chat_id: int, message_id: int, rich_html: str,
+                    reply_markup: InlineKeyboardMarkup | None = None) -> bool:
+    """Replace a message with a rich one in place (page turns). False if Telegram
+    refuses, so the caller can send a new message instead."""
+    params: dict = {"chat_id": chat_id, "message_id": message_id,
+                    "rich_message": {"html": rich_html[:MAX_LENGTH], "is_rtl": True}}
+    if reply_markup is not None:
+        params["reply_markup"] = reply_markup
+    try:
+        await bot.do_api_request("editMessageText", api_kwargs=params)
+        return True
+    except TelegramError as exc:
+        log.info("Rich edit refused, sending a new message: %s", exc)
+        return False

@@ -229,7 +229,8 @@ class Repo:
         uhash = self.user_hash(telegram_id)
         if not await self.store.get(USERS, uhash):
             raise UserNotFound(telegram_id)
-        await self.store.merge(USERS, uhash, {"banned": banned})
+        await self.store.merge(USERS, uhash, {"banned": banned,
+                                              "banned_at": utcnow() if banned else None})
 
     # -- wallet --------------------------------------------------------------
     def _ledger_doc(self, entry_id: str, uhash: str, kind: str, amount: Decimal,
@@ -266,6 +267,25 @@ class Repo:
 
         return await self.store.run_transaction(fn)
 
+    # -- customer list (owner) -------------------------------------------------------
+    async def all_users(self, limit: int = 10000) -> list[tuple[User, dict]]:
+        """Every user with its raw document (for last_seen / banned_at)."""
+        rows = await self.store.query(USERS, limit=limit)
+        return [(self._user(i, d), d) for i, d in rows]
+
+    async def orders_by_hash(self, uhash: str, limit: int = 1000) -> list[Order]:
+        """All of a customer's orders, newest first (equality only: no extra index)."""
+        rows = await self.store.query(ORDERS, [("user_hash", "==", uhash)], limit=limit)
+        orders = [self._order(i, d) for i, d in rows]
+        orders.sort(key=lambda o: o.created_at or utcnow(), reverse=True)
+        return orders
+
+    async def transfers_of(self, uhash: str) -> tuple[list[Transfer], list[Transfer]]:
+        """(sent, received) transfers of a customer."""
+        sent = await self.store.query(TRANSFERS, [("from_hash", "==", uhash)], limit=500)
+        got = await self.store.query(TRANSFERS, [("to_hash", "==", uhash)], limit=500)
+        return ([self._transfer(i, d) for i, d in sent], [self._transfer(i, d) for i, d in got])
+
     # -- reports (single-field date ranges: no extra Firestore index) ------------
     async def orders_since(self, start: datetime, limit: int = 5000) -> list[Order]:
         rows = await self.store.query(ORDERS, [("created_at", ">=", start)],
@@ -290,7 +310,9 @@ class Repo:
         return [d["created_at"] for _, d in rows if d.get("created_at")]
 
     async def ledger_for_user(self, telegram_id: int, limit: int = 10) -> list[LedgerEntry]:
-        uhash = self.user_hash(telegram_id)
+        return await self.ledger_by_hash(self.user_hash(telegram_id), limit)
+
+    async def ledger_by_hash(self, uhash: str, limit: int = 10) -> list[LedgerEntry]:
         rows = await self.store.query(LEDGER, [("user_hash", "==", uhash)],
                                       order_by="created_at", descending=True, limit=limit)
         return [

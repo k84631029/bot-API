@@ -16,10 +16,11 @@ from telegram.ext import ContextTypes
 from ..g4s import G4SError, G4SUnavailable
 from ..money import InvalidAmount, parse_user_amount, sell_total, to_decimal
 from ..pages import short_amount
-from ..rich import send_rich
+from ..rich import edit_rich, send_rich
 from ..stats import build_stats, stats_markup
 from ..repo import InsufficientFunds, UserNotFound, utcnow
 from .common import esc, order_text, reply, svc, when
+from ..customers import banned_page, customers_page, page_users, plain_card_buttons
 
 log = logging.getLogger(__name__)
 UUID_RE = re.compile(r"^[0-9a-fA-F-]{36}$")
@@ -68,6 +69,7 @@ def _panel_markup(maintenance: bool) -> InlineKeyboardMarkup:
     return InlineKeyboardMarkup([
         [b("📊 الإحصائيات", callback_data="a:st")],
         [b("💰 شحن رصيد عميل", callback_data="a:cr"), b("➖ خصم من عميل", callback_data="a:db")],
+        [b("👥 العملاء", callback_data="a:cl:0"), b("⛔ العملاء المحظورين", callback_data="a:cb:0")],
         [b("👤 إدارة عميل", callback_data="a:us"), b("🚫 آيديات محظورة", callback_data="a:bl")],
         [b("🔄 التحويل بين العملاء", callback_data="a:tf")],
         [b("💳 الدفع الإلكتروني", callback_data="a:py")],
@@ -945,6 +947,10 @@ _BUTTONS = {
     "la": lambda u, c, a: _btn_decide(u, c, a, approve=True, from_list=True),
     "lr": lambda u, c, a: _btn_decide(u, c, a, approve=False, from_list=True),
     "st": lambda u, c, a: _send_stats(u, c),
+    "cl": lambda u, c, a: _customers(u, c, a, banned=False),
+    "cb": lambda u, c, a: _customers(u, c, a, banned=True),
+    "cc": lambda u, c, a: _btn_customer_card(u, c, a),
+    "bq": lambda u, c, a: _btn_ban_confirm(u, c, a),
     "dr": lambda u, c, a: _btn_toggle_report(u, c),
     "nc": lambda u, c, a: _name_check_menu(u, c),
     "nt": lambda u, c, a: _btn_toggle_name_check(u, c, a),
@@ -1466,3 +1472,57 @@ async def _btn_toggle_report(update: Update, context: ContextTypes.DEFAULT_TYPE)
         pass
     await reply(update, "📩 التقرير اليومي " + ("🟢 شغّال، يوصلك كل يوم الساعة 12 بالليل."
                                               if on else "🔴 متوقف."))
+
+
+# ---------------------------------------------------------------------------
+# Customer list and banned list (rich messages, read-only)
+# ---------------------------------------------------------------------------
+async def _customers(update: Update, context: ContextTypes.DEFAULT_TYPE, arg: str,
+                     banned: bool) -> None:
+    s = svc(context)
+    page = int(arg) if arg.isdigit() else 0
+    if banned:
+        rich_html, plain_html, markup = await banned_page(s.repo, page, s.settings.currency_symbol)
+        plain_markup = markup
+    else:
+        owners = s.settings.owner_ids
+        rich_html, plain_html, markup = await customers_page(s.repo, page, s.settings.currency_symbol,
+                                                             owner_ids=owners)
+        plain_markup = plain_card_buttons(markup, await page_users(s.repo, page, owners))
+    q = update.callback_query
+    # Replace the tapped message in place (page turns); if Telegram refuses,
+    # send the list as a new message.
+    if q and q.message and await edit_rich(context.bot, q.message.chat_id, q.message.message_id,
+                                           rich_html, markup):
+        return
+    await send_rich(context.bot, update.effective_chat.id, rich_html, plain_html, markup,
+                    fallback_markup=plain_markup)
+
+
+async def _btn_customer_card(update: Update, context: ContextTypes.DEFAULT_TYPE, arg: str) -> None:
+    try:
+        tg_id = _parse_tg_id(arg)
+    except ValueError:
+        return
+    await _user_card(update, context, tg_id)
+
+
+async def _btn_ban_confirm(update: Update, context: ContextTypes.DEFAULT_TYPE, arg: str) -> None:
+    s = svc(context)
+    try:
+        tg_id = _parse_tg_id(arg)
+    except ValueError:
+        return
+    target = await s.repo.get_user(tg_id)
+    if target is None:
+        await reply(update, "العميل غير مسجّل.")
+        return
+    if target.banned:
+        await reply(update, "هذا العميل محظور من قبل.")
+        return
+    b = InlineKeyboardButton
+    await reply(update, f"⚠️ <b>تأكيد الحظر</b>\n\n{esc(target.first_name or '')} "
+                        f"(<code>{tg_id}</code>)\nبعد الحظر ما يقدر يستخدم البوت.",
+                reply_markup=InlineKeyboardMarkup([[
+                    b("🚫 تأكيد الحظر", callback_data=f"a:ub:{tg_id}"),
+                    b("❌ إلغاء", callback_data="a:cx")]]))

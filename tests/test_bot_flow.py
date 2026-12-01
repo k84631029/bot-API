@@ -990,3 +990,76 @@ async def test_daily_report_job(h):
     h.svc.runtime.invalidate()
     await daily_report_job(context)
     assert len(_rich_to(h, OWNER)) == 1  # switched off: nothing more
+
+
+def _rich_pages(h, chat_id):
+    return [p for n, p in h.tg.calls
+            if n in ("sendRichMessage", "editMessageText") and "rich_message" in p
+            and p.get("chat_id") == chat_id]
+
+
+async def test_owner_customer_list_and_banned_list(h):
+    await h.text(CUSTOMER, "/start")
+    await h.text(STRANGER, "/start")
+    await h.text(OWNER, "/start")
+    await h.text(OWNER, f"/credit {CUSTOMER} 10")
+    await h.press(CUSTOMER, "p:18")
+    await h.text(CUSTOMER, "5123456789")
+    confirm = next(b for b in h.tg.last_buttons(CUSTOMER) if b["callback_data"].startswith("o:"))
+    await h.press(CUSTOMER, confirm["callback_data"])
+
+    await h.press(OWNER, "a:cl:0")
+    page = _rich_pages(h, OWNER)[-1]["rich_message"]["html"]
+    assert "<h2>👥 العملاء</h2>" in page and "2 عميل" in page  # the owner is not listed
+    assert "مجموع أرصدتهم</td><td><b>8.79</b>" in page  # 10 - 1.21
+    assert f"<td>{CUSTOMER}</td>" in page and f"<td>{STRANGER}</td>" in page
+    assert f'data="a:bq:{CUSTOMER}"' in page and f'data="a:uc:{CUSTOMER}"' in page
+    assert "🛒 مجموع الشراء</td><td>1.21" in page and "UC 60 × 1" in page
+    assert f"tg://user?id={CUSTOMER}" not in page  # has a username: t.me link instead
+    assert f"https://t.me/u{CUSTOMER}" in page
+
+    await h.press(OWNER, f"a:bq:{CUSTOMER}")
+    assert "تأكيد الحظر" in h.tg.last_text(OWNER)
+    assert not (await h.svc.repo.get_user(CUSTOMER)).banned  # nothing happens before confirming
+    await h.press(OWNER, f"a:ub:{CUSTOMER}")
+    assert (await h.svc.repo.get_user(CUSTOMER)).banned
+
+    await h.press(OWNER, "a:cl:0")
+    page = _rich_pages(h, OWNER)[-1]["rich_message"]["html"]
+    assert "1 عميل" in page and f"<td>{CUSTOMER}</td>" not in page
+
+    await h.press(OWNER, "a:cb:0")
+    sent = _rich_pages(h, OWNER)[-1]
+    assert f"<td>{CUSTOMER}</td>" in sent["rich_message"]["html"]
+    assert "تاريخ الحظر" in sent["rich_message"]["html"]
+    unban = [b["callback_data"] for row in sent["reply_markup"]["inline_keyboard"] for b in row]
+    assert f"a:ub:{CUSTOMER}" in unban
+    await h.press(OWNER, f"a:ub:{CUSTOMER}")
+    assert not (await h.svc.repo.get_user(CUSTOMER)).banned
+
+    await h.press(OWNER, f"a:cc:{CUSTOMER}")
+    assert f"ID: <code>{CUSTOMER}</code>" in h.tg.last_text(OWNER)
+
+
+async def test_customer_list_falls_back_to_plain_text(h, monkeypatch):
+    from telegram.error import BadRequest
+    await h.text(CUSTOMER, "/start")
+    real = h.tg.do_request
+
+    async def old_api(url, method, request_data=None, **kw):
+        rich = "rich_message" in (request_data.parameters if request_data else {})
+        if url.endswith("/sendRichMessage") or (rich and url.endswith("/editMessageText")):
+            raise BadRequest("Bad Request: method not found")
+        return await real(url, method, request_data, **kw)
+
+    monkeypatch.setattr(h.tg, "do_request", old_api)
+    await h.press(OWNER, "a:cl:0")
+    assert "👥 <b>العملاء</b>" in h.tg.last_text(OWNER)
+    assert f"a:cc:{CUSTOMER}" in [b.get("callback_data") for b in h.tg.last_buttons(OWNER)]
+
+
+async def test_customer_cannot_open_customer_lists(h):
+    await h.text(CUSTOMER, "/start")
+    for data in ("a:cl:0", "a:cb:0", f"a:bq:{STRANGER}", f"a:cc:{STRANGER}"):
+        await h.press(CUSTOMER, data)
+    assert not _rich_pages(h, CUSTOMER)
