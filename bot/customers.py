@@ -198,3 +198,99 @@ async def banned_page(repo: Repo, page: int, currency: str) -> tuple[str, str, I
         keyboard.append(nav)
     keyboard.append([b("👥 العملاء", callback_data="a:cl:0"), b("🔙 لوحة المالك", callback_data="a:home")])
     return rich, "\n".join(plain), InlineKeyboardMarkup(keyboard)
+
+
+# -- invoices per customer ---------------------------------------------------------------
+TOP_INVOICES = 10       # customers listed
+LAST_INVOICES = 10      # invoices shown under each one
+
+
+def _invoice_state(topup, now: datetime) -> str:
+    if topup.status == "paid":
+        return "✅ مدفوعة"
+    if topup.expired(now):
+        return "❌ انرفض الدفع" if topup.last_error else "⌛ منتهية"
+    return "⏳ بانتظار الدفع"
+
+
+async def invoices_page(repo: Repo, currency: str, owner_ids: frozenset[int] = frozenset(),
+                        now: datetime | None = None
+                        ) -> tuple[str, str, InlineKeyboardMarkup, list[User]]:
+    """(rich HTML, plain fallback, keyboard, listed customers): the 10 customers
+    with the most top-up invoices, each with their counts, amounts and last invoices."""
+    now = now or utcnow()
+    users = {u.hash: u for u, _ in await repo.all_users()}
+    owners = {repo.user_hash(i) for i in owner_ids}
+    by_user: dict[str, list] = {}
+    for t in await repo.all_topups():
+        if t.user_hash not in owners:
+            by_user.setdefault(t.user_hash, []).append(t)
+
+    def total(items) -> Decimal:
+        return sum((t.amount for t in items), ZERO)
+
+    everything = [t for items in by_user.values() for t in items]
+    paid_all = [t for t in everything if t.status == "paid"]
+    ranked = sorted(by_user.items(), key=lambda kv: (len(kv[1]), total(kv[1])), reverse=True)
+    top = ranked[:TOP_INVOICES]
+
+    head = (f"<h2>🧾 فواتير العملاء</h2><p>أعلى {TOP_INVOICES} عملاء بعدد فواتير الشحن · "
+            f"من البداية · المبالغ بـ {esc(currency)}</p>")
+    summary = table(["", "العدد", "المبلغ"], [
+        ["🧾 كل الفواتير", str(len(everything)), _n(total(everything))],
+        ["✅ المدفوعة", str(len(paid_all)), f"<b>{_n(total(paid_all))}</b>"],
+        ["👥 عملاء سوّوا فواتير", str(len(by_user)), ""],
+    ])
+
+    def who(uhash: str) -> tuple[str, str, str]:
+        u = users.get(uhash)
+        if u is None:
+            return "—", "—", "—"
+        name = esc(u.first_name or "—") + (" ⛔" if u.banned else "")
+        return name, esc(_username(u)), str(u.telegram_id)
+
+    listing_rows, sections, plain = [], [], [f"🧾 <b>فواتير العملاء</b> — أعلى {TOP_INVOICES}", ""]
+    for i, (uhash, items) in enumerate(top, 1):
+        items.sort(key=lambda t: t.created_at or now, reverse=True)
+        paid = [t for t in items if t.status == "paid"]
+        open_ = [t for t in items if t.status != "paid" and not t.expired(now)]
+        declined = [t for t in items if t.status != "paid" and t.expired(now) and t.last_error]
+        expired = [t for t in items if t.status != "paid" and t.expired(now) and not t.last_error]
+        rate = f"{round(100 * len(paid) / len(items))}%"
+        name, username, uid = who(uhash)
+        listing_rows.append([str(i), name, username, str(len(items)), _n(total(items)),
+                             f"{len(paid)} · {_n(total(paid))}"])
+        rows = [
+            ["🧾 الفواتير", f"{len(items)} · {_n(total(items))}"],
+            ["✅ مدفوعة", f"{len(paid)} · <b>{_n(total(paid))}</b>"],
+            ["⌛ منتهية بدون دفع", f"{len(expired)} · {_n(total(expired))}"],
+            ["❌ انرفض الدفع", f"{len(declined)} · {_n(total(declined))}"],
+            ["⏳ بانتظار الدفع", f"{len(open_)} · {_n(total(open_))}"],
+            ["📈 نسبة الدفع", rate],
+            ["🕒 آخر فاتورة", _time(items[0].created_at)],
+        ]
+        last = table(["التاريخ", "المبلغ", "الحالة"],
+                     [[_time(t.created_at), _n(t.amount), _invoice_state(t, now)]
+                      for t in items[:LAST_INVOICES]])
+        card = (f'<p><tg-button type="callback_data" data="a:cc:{uid}">👤 البطاقة</tg-button></p>'
+                if uid != "—" else "")
+        sections.append(f"<details><summary>{i}. {name} ({username}) — 🧾 {len(items)} · "
+                        f"{_n(total(items))}</summary>" + table(["", ""], rows)
+                        + f"<details><summary>📋 آخر {LAST_INVOICES} فواتير</summary>{last}</details>"
+                        + card + "</details>")
+        plain.append(f"{i}. {name} {username} — <code>{uid}</code> — 🧾 {len(items)} · "
+                     f"{_n(total(items))} — ✅ {len(paid)} · {_n(total(paid))}")
+
+    if top:
+        rich = (head + summary
+                + table(["#", "الاسم", "اليوزر", "الفواتير", "المبلغ", "المدفوع"], listing_rows)
+                + "<h3>📂 فواتير كل عميل</h3>" + "".join(sections)
+                + "<footer>اضغط على اسم العميل لفتح فواتيره</footer>")
+    else:
+        rich = head + "<p>ما فيه فواتير للحين.</p>"
+        plain.append("ما فيه فواتير للحين.")
+    b = InlineKeyboardButton
+    markup = InlineKeyboardMarkup([[b("🔄 تحديث", callback_data="a:ci"),
+                                    b("🔙 لوحة المالك", callback_data="a:home")]])
+    listed = [users[h] for h, _ in top if h in users]
+    return rich, "\n".join(plain), markup, listed

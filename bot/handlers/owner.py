@@ -20,7 +20,7 @@ from ..rich import edit_rich, send_rich
 from ..stats import build_stats, stats_markup
 from ..repo import InsufficientFunds, UserNotFound, utcnow
 from .common import esc, order_text, reply, svc, when
-from ..customers import banned_page, customers_page, page_users, plain_card_buttons
+from ..customers import banned_page, customers_page, invoices_page, page_users, plain_card_buttons
 
 log = logging.getLogger(__name__)
 UUID_RE = re.compile(r"^[0-9a-fA-F-]{36}$")
@@ -70,6 +70,7 @@ def _panel_markup(maintenance: bool) -> InlineKeyboardMarkup:
         [b("📊 الإحصائيات", callback_data="a:st")],
         [b("💰 شحن رصيد عميل", callback_data="a:cr"), b("➖ خصم من عميل", callback_data="a:db")],
         [b("👥 العملاء", callback_data="a:cl:0"), b("⛔ العملاء المحظورين", callback_data="a:cb:0")],
+        [b("🧾 فواتير العملاء", callback_data="a:ci")],
         [b("👤 إدارة عميل", callback_data="a:us"), b("🚫 آيديات محظورة", callback_data="a:bl")],
         [b("🔄 التحويل بين العملاء", callback_data="a:tf")],
         [b("💳 الدفع الإلكتروني", callback_data="a:py")],
@@ -950,6 +951,7 @@ _BUTTONS = {
     "cl": lambda u, c, a: _customers(u, c, a, banned=False),
     "cb": lambda u, c, a: _customers(u, c, a, banned=True),
     "cc": lambda u, c, a: _btn_customer_card(u, c, a),
+    "ci": lambda u, c, a: _invoices(u, c),
     "bq": lambda u, c, a: _btn_ban_confirm(u, c, a),
     "dr": lambda u, c, a: _btn_toggle_report(u, c),
     "nc": lambda u, c, a: _name_check_menu(u, c),
@@ -1497,6 +1499,19 @@ async def _customers(update: Update, context: ContextTypes.DEFAULT_TYPE, arg: st
         return
     await send_rich(context.bot, update.effective_chat.id, rich_html, plain_html, markup,
                     fallback_markup=plain_markup)
+
+
+async def _invoices(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    """Top 10 customers by top-up invoices (rich message, read-only)."""
+    s = svc(context)
+    rich_html, plain_html, markup, listed = await invoices_page(
+        s.repo, s.settings.currency_symbol, owner_ids=s.settings.owner_ids)
+    q = update.callback_query
+    if q and q.message and await edit_rich(context.bot, q.message.chat_id, q.message.message_id,
+                                           rich_html, markup):
+        return
+    await send_rich(context.bot, update.effective_chat.id, rich_html, plain_html, markup,
+                    fallback_markup=plain_card_buttons(markup, listed))
 
 
 async def _btn_customer_card(update: Update, context: ContextTypes.DEFAULT_TYPE, arg: str) -> None:

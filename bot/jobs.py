@@ -82,6 +82,17 @@ async def cleanup_job(context: ContextTypes.DEFAULT_TYPE) -> None:
         s.user_cache.pop(key, None)
 
 
+async def invoice_messages_job(context: ContextTypes.DEFAULT_TYPE) -> None:
+    """Invoices that ran out: their message in the bot says "⌛ انتهت" and loses the pay button."""
+    s: Services = context.application.bot_data["svc"]
+    if not (s.payments and s.payments.ready):
+        return
+    try:
+        await s.payments.close_expired()
+    except Exception:
+        log.exception("Invoice messages job failed")
+
+
 async def daily_report_job(context: ContextTypes.DEFAULT_TYPE) -> None:
     """Just after midnight (Riyadh): yesterday's numbers to every owner."""
     s: Services = context.application.bot_data["svc"]

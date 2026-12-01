@@ -14,8 +14,8 @@ from telegram.ext import ApplicationHandlerStop, ContextTypes
 
 from ..catalog import category_key
 from ..g4s import G4SError, G4SUnavailable, Product
-from ..money import ZERO, InvalidAmount, fmt, parse_user_amount, to_decimal
-from ..pages import item_name, short_amount
+from ..money import ZERO, InvalidAmount, parse_user_amount, to_decimal
+from ..pages import short_amount
 from ..orders import PLAYER_BLOCKED_TEXT, OrderRejectedBeforeDebit, PlayerBlocked, PriceChanged
 from ..repo import (InsufficientFunds, TransferLimit, TransferNotAllowed, UserBanned,
                     utcnow)
@@ -860,10 +860,24 @@ async def _send_invoice(update: Update, context: ContextTypes.DEFAULT_TYPE, amou
         await _show(update, "لحظة، فواتير كثيرة. جرّب بعد دقيقة.", home_markup())
         return
     topup = await s.payments.create_invoice(tg_id, amount)
-    await _show(update, f"💳 <b>فاتورة شحن رصيد</b>\n\n"
-                        f"{item_name(amount)}\n"
-                        f"المبلغ: <b>{fmt(amount, 'ر.س')}</b>\n"
-                        f"⏱ صالحة {s.settings.topup_minutes} دقيقة\n\n"
-                        "اضغط «💳 ادفع الآن»، وادفع بمدى أو Apple Pay أو البطاقة.\n"
-                        "بعد الدفع ينشحن رصيدك تلقائياً ويوصلك إشعار هنا ✅",
-                home_markup([InlineKeyboardButton("💳 ادفع الآن", url=s.payments.link(topup))]))
+    text = s.payments.invoice_text(amount, s.settings.topup_minutes)
+    markup = home_markup([InlineKeyboardButton("💳 ادفع الآن", url=s.payments.link(topup))])
+    # Same screen as before (edit the tapped message, else a new one), but the
+    # message is remembered so it can say "✅ مدفوعة" / "⌛ انتهت" later.
+    where = None
+    q = update.callback_query
+    if q and q.message:
+        try:
+            await q.edit_message_text(text, reply_markup=markup, parse_mode="HTML")
+            where = (q.message.chat_id, q.message.message_id)
+        except BadRequest as exc:
+            if "not modified" in str(exc).lower():
+                where = (q.message.chat_id, q.message.message_id)
+    if where is None:
+        sent = await context.bot.send_message(update.effective_chat.id, text, parse_mode="HTML",
+                                              reply_markup=markup)
+        where = (sent.chat_id, sent.message_id)
+    try:
+        await s.payments.remember_message(topup.id, *where)
+    except Exception:  # the invoice works without it
+        log.exception("Could not remember the invoice message of %s", topup.id)

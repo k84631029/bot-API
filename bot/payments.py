@@ -11,6 +11,7 @@ from __future__ import annotations
 import logging
 import re
 import secrets
+from datetime import datetime, timedelta
 from decimal import Decimal
 from urllib.parse import urlparse
 
@@ -76,6 +77,52 @@ class PaymentService:
         return f"tg{telegram_id}@{host}"
 
     # -- invoices -------------------------------------------------------------
+    @staticmethod
+    def invoice_text(amount: Decimal, minutes: int) -> str:
+        return (f"💳 <b>فاتورة شحن رصيد</b>\n\n"
+                f"{pages.item_name(amount)}\n"
+                f"المبلغ: <b>{fmt(amount, 'ر.س')}</b>\n"
+                f"⏱ صالحة {minutes} دقيقة\n\n"
+                "اضغط «💳 ادفع الآن»، وادفع بمدى أو Apple Pay أو البطاقة.\n"
+                "بعد الدفع ينشحن رصيدك تلقائياً ويوصلك إشعار هنا ✅")
+
+    async def remember_message(self, topup_id: str, chat_id: int, message_id: int) -> None:
+        await self.repo.set_topup_message(topup_id, chat_id, message_id)
+
+    async def close_message(self, topup: Topup, state: str) -> bool:
+        """Turn the invoice message into "✅ مدفوعة" / "⌛ انتهت" and drop its
+        pay button. Each state is written once; "paid" is final."""
+        if topup.message is None or topup.message_state in (state, "paid"):
+            return False
+        head = (f"💳 <b>فاتورة شحن رصيد</b>\n\n{pages.item_name(topup.amount)}\n"
+                f"المبلغ: <b>{fmt(topup.amount, 'ر.س')}</b>\n\n")
+        b = InlineKeyboardButton
+        if state == "paid":
+            text = head + "✅ <b>مدفوعة</b>، وانشحن رصيدك."
+            markup = InlineKeyboardMarkup([[b("🛒 المنتجات", callback_data="m:shop"),
+                                            b("🏠 القائمة", callback_data="m:home")]])
+        else:
+            text = head + "⌛ <b>انتهت صلاحية الفاتورة</b>\nما انخصم منك شي. تقدر تسوي فاتورة جديدة."
+            markup = InlineKeyboardMarkup([[b("➕ شحن الرصيد", callback_data="m:top"),
+                                            b("🏠 القائمة", callback_data="m:home")]])
+        chat_id, message_id = topup.message
+        try:
+            await self.app.bot.edit_message_text(text, chat_id=chat_id, message_id=message_id,
+                                                 parse_mode="HTML", reply_markup=markup)
+        except Exception as exc:  # deleted by the customer, chat blocked, ...
+            log.info("Could not update the invoice message of %s: %s", topup.id, exc)
+        await self.repo.set_topup_message_state(topup.id, state)
+        return True
+
+    async def close_expired(self, now: datetime | None = None) -> int:
+        """Mark the messages of invoices that ran out in the last two hours."""
+        now = now or utcnow()
+        done = 0
+        for topup in await self.repo.topups_expiring(now - timedelta(hours=2), now):
+            if topup.status != "paid" and topup.message_state is None and topup.message:
+                done += await self.close_message(topup, "expired")
+        return done
+
     async def create_invoice(self, telegram_id: int, amount: Decimal) -> Topup:
         topup = await self.repo.create_topup(secrets.token_hex(16), telegram_id, amount,
                                              self.settings.topup_minutes)
@@ -171,6 +218,10 @@ class PaymentService:
         txn = pages.esc(event["txn"] or "-")
         b = InlineKeyboardButton
         if outcome.result == "paid":
+            try:  # the invoice first, then the news below it
+                await self.close_message(topup, "paid")
+            except Exception:
+                log.exception("Could not update the invoice message of %s", topup.id)
             if user:
                 await self._send(user.telegram_id,
                                  "✅ <b>تم شحن محفظتك</b>\n\n"

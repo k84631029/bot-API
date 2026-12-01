@@ -64,5 +64,7 @@ async def edit_rich(bot, chat_id: int, message_id: int, rich_html: str,
         await bot.do_api_request("editMessageText", api_kwargs=params)
         return True
     except TelegramError as exc:
+        if "not modified" in str(exc).lower():
+            return True  # "🔄 تحديث" with nothing new: the screen is already right
         log.info("Rich edit refused, sending a new message: %s", exc)
         return False

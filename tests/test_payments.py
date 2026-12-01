@@ -222,6 +222,72 @@ async def test_expired_invoice_but_late_payment_still_credits(p):
     assert await balance(p, CUSTOMER) == Decimal("50.00")
 
 
+def _edits(h, chat_id, message_id=None):
+    return [prm for n, prm in h.tg.calls
+            if n == "editMessageText" and "text" in prm and prm.get("chat_id") == chat_id
+            and (message_id is None or prm.get("message_id") == message_id)]
+
+
+def _buttons(params):
+    return [b for row in params["reply_markup"]["inline_keyboard"] for b in row]
+
+
+async def test_invoice_message_says_paid_and_loses_its_pay_button(p):
+    tid = await open_invoice(p)  # the menu message (id 1) became the invoice
+    await web.pay(p.pay, tid, VALID_FORM)
+    raw, sig = signed(f"{tid}-1")
+    assert (await p.pay.handle_notice(raw, sig))[1]["result"] == "paid"
+    edit = _edits(p, CUSTOMER, 1)[-1]
+    assert "✅ <b>مدفوعة</b>" in edit["text"] and "بطاقة رصيد 50" in edit["text"]
+    assert not any(b.get("url") for b in _buttons(edit))
+    assert "تم شحن محفظتك" in p.tg.last_text(CUSTOMER)  # the news comes below it
+    assert await p.pay.close_expired(utcnow() + timedelta(hours=1)) == 0  # paid stays paid
+
+
+async def test_invoice_message_says_expired_and_paid_if_money_comes_late(p):
+    tid = await open_invoice(p)
+    await web.pay(p.pay, tid, VALID_FORM)
+    assert await p.pay.close_expired() == 0  # still running
+    p.store.data["topups"][tid]["expires_at"] = utcnow() - timedelta(minutes=1)
+    assert await p.pay.close_expired() == 1
+    edit = _edits(p, CUSTOMER, 1)[-1]
+    assert "انتهت صلاحية الفاتورة" in edit["text"]
+    assert not any(b.get("url") for b in _buttons(edit))
+    assert "m:top" in [b.get("callback_data") for b in _buttons(edit)]
+    assert await p.pay.close_expired() == 0  # changed once
+    raw, sig = signed(f"{tid}-1")
+    assert (await p.pay.handle_notice(raw, sig))[1]["result"] == "paid"
+    assert "✅ <b>مدفوعة</b>" in _edits(p, CUSTOMER, 1)[-1]["text"]
+
+    # A typed amount sends a new invoice message; that one is remembered too.
+    await p.press(CUSTOMER, "y:o")
+    await p.text(CUSTOMER, "75")
+    typed = next(t for t in await p.svc.repo.recent_topups(5) if t.amount == Decimal("75"))
+    assert typed.message is not None and typed.message[0] == CUSTOMER and typed.message[1] != 1
+
+
+async def test_owner_invoices_list(p):
+    tid = await open_invoice(p)  # 50, paid
+    await web.pay(p.pay, tid, VALID_FORM)
+    raw, sig = signed(f"{tid}-1")
+    await p.pay.handle_notice(raw, sig)
+    await open_invoice(p, "20")  # left open
+    await p.text(OWNER, "/start")
+    await p.press(OWNER, "y:a:100")  # the owner's own invoice is not counted
+
+    await p.press(OWNER, "a:ci")
+    page = [prm for n, prm in p.tg.calls if "rich_message" in prm
+            and prm.get("chat_id") == OWNER][-1]["rich_message"]["html"]
+    assert "<h2>🧾 فواتير العملاء</h2>" in page
+    assert "<td>🧾 كل الفواتير</td><td>2</td><td>70.00</td>" in page
+    assert "<td>✅ المدفوعة</td><td>1</td><td><b>50.00</b></td>" in page
+    assert "🧾 2 · 70.00</summary>" in page and "<td>50%</td>" in page
+    assert "✅ مدفوعة" in page and "⏳ بانتظار الدفع" in page
+    assert f'data="a:cc:{CUSTOMER}"' in page
+    data = [b.get("callback_data") for b in p.tg.last_buttons(OWNER)]
+    assert "a:ci" in data and "a:home" in data
+
+
 async def test_typed_amount_and_limits(p):
     await p.text(CUSTOMER, "/start")
     await p.press(CUSTOMER, "y:o")
@@ -272,8 +338,9 @@ async def test_owner_payments_menu_limits_and_switch(p):
 
 async def test_customer_cannot_use_payment_owner_buttons(p):
     await p.text(CUSTOMER, "/start")
-    for data in ("a:py", "a:yt", "a:ys:x500", "a:yc:x"):
+    for data in ("a:py", "a:yt", "a:ys:x500", "a:yc:x", "a:ci"):
         await p.press(CUSTOMER, data)
+    assert not any("rich_message" in prm for _, prm in p.tg.calls if prm.get("chat_id") == CUSTOMER)
     assert await p.pay.limits() == (Decimal("10"), Decimal("150"))
     assert await p.svc.runtime.payments_enabled()
 
