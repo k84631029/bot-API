@@ -218,6 +218,14 @@ class Health(_Base):
         self.set_status(200)
 
 
+class Robots(_Base):
+    """Search engines ask for this; without it every visit logs a 404. Nothing here is for indexing."""
+
+    def get(self) -> None:
+        self.set_header("Content-Type", "text/plain; charset=utf-8")
+        self.write("User-agent: *\nDisallow: /\n")
+
+
 def make_web_app(app: Application, payments: PaymentService, telegram_path: str,
                  secret: str) -> WebApp:
     ctx = {"app": app, "payments": payments, "secret": secret,
@@ -232,6 +240,7 @@ def make_web_app(app: Application, payments: PaymentService, telegram_path: str,
         (rf"/p/{tid}/state", StateJson, {"ctx": ctx}),
         (r"/(terms|refund)/?", PolicyPage, {"ctx": ctx}),
         (r"/", Health, {"ctx": ctx}),
+        (r"/robots\.txt", Robots, {"ctx": ctx}),
     ])
 
 

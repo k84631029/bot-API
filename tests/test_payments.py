@@ -326,6 +326,8 @@ async def test_http_server_routes(p):
         assert r.code == 200 and "إتمام الدفع" in r.body.decode()
         r = await client.fetch(f"{url}/p/{'0' * 32}", raise_error=False)
         assert r.code == 404
+        r = await client.fetch(f"{url}/robots.txt", raise_error=False)
+        assert r.code == 200 and r.body == b"User-agent: *\nDisallow: /\n"
         r = await client.fetch(f"{url}/terms", raise_error=False)
         assert r.code == 200 and "الشروط والأحكام" in r.body.decode()
         r = await client.fetch(f"{url}/p/{tid}/pay", method="POST", body=urlencode(VALID_FORM),

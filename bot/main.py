@@ -140,6 +140,8 @@ def main() -> None:
     logging.getLogger("httpx").setLevel(logging.WARNING)
     # Access logs would print the webhook path, which contains the secret.
     logging.getLogger("tornado.access").setLevel(logging.WARNING)
+    # The scheduler logs two lines per job run (every minute); job errors are still logged.
+    logging.getLogger("apscheduler").setLevel(logging.WARNING)
 
     settings = load_settings()
     app = build_app(settings)
