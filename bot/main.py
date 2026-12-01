@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+from datetime import time as dtime
 
 import httpx
 from telegram import BotCommand, Update
@@ -20,7 +21,9 @@ from .edfapay import EdfaPay
 from .g4s import G4SClient
 from .handlers import owner, user
 from .handlers.common import BTN_ADMIN, Services
-from .jobs import cleanup_job, make_notifiers, provider_balance_job, reconcile_job
+from .jobs import (cleanup_job, daily_report_job, make_notifiers, provider_balance_job,
+                   reconcile_job)
+from .stats import RIYADH
 from .orders import OrderService
 from .payments import PaymentService
 from .ratelimit import RateLimiter
@@ -104,6 +107,7 @@ def build_app(settings: Settings, store: Store | None = None, api: G4SClient | N
     app.add_handler(CommandHandler("refund", owner.refund))
     app.add_handler(CommandHandler("recheck", owner.recheck))
     app.add_handler(CommandHandler("logs", owner.logs))
+    app.add_handler(CommandHandler("stats", owner.stats_cmd))
 
     app.add_handler(CallbackQueryHandler(user.menu, pattern=r"^m:(home|shop|bal|top|acc|ord|led|xfer)$"))
     app.add_handler(CallbackQueryHandler(user.pay_button,
@@ -126,6 +130,7 @@ def build_app(settings: Settings, store: Store | None = None, api: G4SClient | N
     jq.run_repeating(reconcile_job, interval=settings.order_poll_seconds, first=15)
     jq.run_repeating(provider_balance_job, interval=settings.balance_check_seconds, first=30)
     jq.run_repeating(cleanup_job, interval=600, first=600)
+    jq.run_daily(daily_report_job, time=dtime(0, 1, tzinfo=RIYADH), name="daily_report")
     return app
 
 

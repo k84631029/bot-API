@@ -918,3 +918,75 @@ async def test_customer_cannot_set_product_margin(h):
     await h.press(CUSTOMER, f"a:pc:{key}:0:18")
     await h.text(CUSTOMER, "50")
     assert await h.svc.runtime.product_margin(18) is None
+
+
+def _rich_to(h, chat_id):
+    return [p for n, p in h.tg.calls if n == "sendRichMessage" and p.get("chat_id") == chat_id]
+
+
+async def test_owner_stats_rich_message(h):
+    await h.text(CUSTOMER, "/start")
+    await h.text(OWNER, "/start")
+    await h.text(OWNER, f"/credit {CUSTOMER} 10")
+    await h.press(CUSTOMER, "p:18")
+    await h.text(CUSTOMER, "5123456789")
+    confirm = next(b for b in h.tg.last_buttons(CUSTOMER) if b["callback_data"].startswith("o:"))
+    await h.press(CUSTOMER, confirm["callback_data"])
+    h.g4s.behaviours.append("reject")
+    await h.press(CUSTOMER, "p:18")
+    await h.text(CUSTOMER, "5123456789")
+    confirm = next(b for b in h.tg.last_buttons(CUSTOMER) if b["callback_data"].startswith("o:"))
+    await h.press(CUSTOMER, confirm["callback_data"])
+
+    await h.press(OWNER, "a:st")
+    [sent] = _rich_to(h, OWNER)
+    rich = sent["rich_message"]
+    assert rich["is_rtl"] is True
+    page = rich["html"]
+    assert "<h2>📊 الإحصائيات</h2>" in page and "<table" in page
+    # one completed order: sold 1.21, provider 1.094 -> profit 0.12; one rejected
+    assert "<td>💰 المبيعات</td><td>1.21</td>" in page
+    assert "<td>🏭 للمزود</td><td>1.09</td>" in page
+    assert "<td>📈 الربح الصافي</td><td><b>0.12</b></td>" in page
+    assert "<td>❌ طلبات مرفوضة</td><td>1</td>" in page
+    assert "<td>🏦 شحن يدوي</td><td>10.00 (1)</td>" in page
+    assert "<td>👥 عملاء جدد</td><td>2</td>" in page
+    assert "UC 60" in page and "<details>" in page
+    buttons = [b["callback_data"] for row in sent["reply_markup"]["inline_keyboard"] for b in row]
+    assert buttons == ["a:st", "a:dr", "a:home"]
+
+    await h.press(OWNER, "a:dr")
+    assert not await h.svc.runtime.daily_report()
+    assert "التقرير اليومي 🔴 متوقف" in h.tg.last_text(OWNER)
+    assert "daily_report" in [a for _, _, a, _ in await h.svc.repo.owner_logs()]
+
+    await h.text(CUSTOMER, "/stats")  # owners only
+    assert not _rich_to(h, CUSTOMER)
+
+
+async def test_stats_fall_back_to_plain_text(h, monkeypatch):
+    from telegram.error import BadRequest
+    real = h.tg.do_request
+
+    async def old_api(url, method, request_data=None, **kw):
+        if url.endswith("/sendRichMessage"):
+            raise BadRequest("Bad Request: method not found")
+        return await real(url, method, request_data, **kw)
+
+    monkeypatch.setattr(h.tg, "do_request", old_api)
+    await h.text(OWNER, "/stats")
+    text = h.tg.last_text(OWNER)
+    assert "📊 <b>الإحصائيات</b>" in text and "📈 الربح الصافي" in text
+
+
+async def test_daily_report_job(h):
+    from types import SimpleNamespace
+    from bot.jobs import daily_report_job
+    context = SimpleNamespace(application=h.app, bot=h.app.bot)
+    await daily_report_job(context)
+    [sent] = _rich_to(h, OWNER)
+    assert "📩 تقرير يوم" in sent["rich_message"]["html"]
+    await h.svc.repo.update_settings(daily_report=False)
+    h.svc.runtime.invalidate()
+    await daily_report_job(context)
+    assert len(_rich_to(h, OWNER)) == 1  # switched off: nothing more

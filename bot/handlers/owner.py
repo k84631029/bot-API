@@ -16,6 +16,8 @@ from telegram.ext import ContextTypes
 from ..g4s import G4SError, G4SUnavailable
 from ..money import InvalidAmount, parse_user_amount, sell_total, to_decimal
 from ..pages import short_amount
+from ..rich import send_rich
+from ..stats import build_stats, stats_markup
 from ..repo import InsufficientFunds, UserNotFound, utcnow
 from .common import esc, order_text, reply, svc, when
 
@@ -28,7 +30,8 @@ COMMANDS_HELP = """<b>الأوامر</b> (اختيارية، الأزرار تس
 <code>/credit ID المبلغ [ملاحظة]</code> · <code>/debit ID المبلغ</code>
 <code>/user ID</code> · <code>/ban ID</code> · <code>/unban ID</code>
 <code>/products</code> · <code>/margin 10</code> · <code>/maintenance on|off</code>
-<code>/order UUID</code> · <code>/refund UUID</code> · <code>/recheck</code> · <code>/logs</code>"""
+<code>/order UUID</code> · <code>/refund UUID</code> · <code>/recheck</code> · <code>/logs</code>
+<code>/stats</code> الإحصائيات"""
 
 # How long a "send me the ID / amount" prompt stays active.
 STEP_TTL_SECONDS = 600
@@ -63,6 +66,7 @@ async def _audit(context, update: Update, action: str, details: str) -> None:
 def _panel_markup(maintenance: bool) -> InlineKeyboardMarkup:
     b = InlineKeyboardButton
     return InlineKeyboardMarkup([
+        [b("📊 الإحصائيات", callback_data="a:st")],
         [b("💰 شحن رصيد عميل", callback_data="a:cr"), b("➖ خصم من عميل", callback_data="a:db")],
         [b("👤 إدارة عميل", callback_data="a:us"), b("🚫 آيديات محظورة", callback_data="a:bl")],
         [b("🔄 التحويل بين العملاء", callback_data="a:tf")],
@@ -940,6 +944,8 @@ _BUTTONS = {
     "tr": lambda u, c, a: _btn_decide(u, c, a, approve=False, from_list=False),
     "la": lambda u, c, a: _btn_decide(u, c, a, approve=True, from_list=True),
     "lr": lambda u, c, a: _btn_decide(u, c, a, approve=False, from_list=True),
+    "st": lambda u, c, a: _send_stats(u, c),
+    "dr": lambda u, c, a: _btn_toggle_report(u, c),
     "nc": lambda u, c, a: _name_check_menu(u, c),
     "nt": lambda u, c, a: _btn_toggle_name_check(u, c, a),
     "py": lambda u, c, a: _payments_menu(u, c, edit=True),
@@ -1431,3 +1437,32 @@ async def _set_product_margin(update: Update, context: ContextTypes.DEFAULT_TYPE
                  f"{product_id} {p.name} -> {value if value is not None else 'عامة'}")
     await _product_margin_menu(update, context, key, page, product_id,
                                edit=update.callback_query is not None)
+
+
+# ---------------------------------------------------------------------------
+# Statistics (rich message) and the nightly report switch
+# ---------------------------------------------------------------------------
+async def _send_stats(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    s = svc(context)
+    rich_html, plain_html = await build_stats(s.repo, s.settings.currency_symbol)
+    await send_rich(context.bot, update.effective_chat.id, rich_html, plain_html,
+                    stats_markup(await s.runtime.daily_report()))
+
+
+@owner_only
+async def stats_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    await _send_stats(update, context)
+
+
+async def _btn_toggle_report(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    s = svc(context)
+    on = not await s.runtime.daily_report()
+    await s.repo.update_settings(daily_report=on)
+    s.runtime.invalidate()
+    await _audit(context, update, "daily_report", "on" if on else "off")
+    try:
+        await update.callback_query.edit_message_reply_markup(stats_markup(on))
+    except BadRequest:
+        pass
+    await reply(update, "📩 التقرير اليومي " + ("🟢 شغّال، يوصلك كل يوم الساعة 12 بالليل."
+                                              if on else "🔴 متوقف."))

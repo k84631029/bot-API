@@ -9,6 +9,8 @@ from telegram.ext import Application, ContextTypes
 from .g4s import G4SError, G4SUnavailable
 from .handlers.common import Services, home_markup, order_text
 from .repo import Order
+from .rich import send_rich
+from .stats import build_report
 
 log = logging.getLogger(__name__)
 LOW_BALANCE_REPEAT_SECONDS = 6 * 3600
@@ -78,3 +80,20 @@ async def cleanup_job(context: ContextTypes.DEFAULT_TYPE) -> None:
     now = time.monotonic()
     for key in [k for k, (exp, _) in s.user_cache.items() if exp < now]:
         s.user_cache.pop(key, None)
+
+
+async def daily_report_job(context: ContextTypes.DEFAULT_TYPE) -> None:
+    """Just after midnight (Riyadh): yesterday's numbers to every owner."""
+    s: Services = context.application.bot_data["svc"]
+    try:
+        if not await s.runtime.daily_report():
+            return
+        rich_html, plain_html = await build_report(s.repo, s.settings.currency_symbol)
+    except Exception:
+        log.exception("Daily report failed")
+        return
+    for owner_id in s.settings.owner_ids:
+        try:
+            await send_rich(context.bot, owner_id, rich_html, plain_html)
+        except Exception as exc:
+            log.warning("Could not send the daily report to %s: %s", owner_id, exc)

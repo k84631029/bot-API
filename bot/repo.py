@@ -266,6 +266,29 @@ class Repo:
 
         return await self.store.run_transaction(fn)
 
+    # -- reports (single-field date ranges: no extra Firestore index) ------------
+    async def orders_since(self, start: datetime, limit: int = 5000) -> list[Order]:
+        rows = await self.store.query(ORDERS, [("created_at", ">=", start)],
+                                      order_by="created_at", limit=limit)
+        return [self._order(i, d) for i, d in rows]
+
+    async def ledger_since(self, start: datetime, limit: int = 10000) -> list[LedgerEntry]:
+        rows = await self.store.query(LEDGER, [("created_at", ">=", start)],
+                                      order_by="created_at", limit=limit)
+        return [
+            LedgerEntry(
+                id=i, type=d["type"],
+                amount=to_decimal(self._dec(LEDGER, i, "amount", d.get("amount_enc"), "0")),
+                balance_after=ZERO, ref=d.get("ref"), note="", created_at=d.get("created_at"))
+            for i, d in rows
+        ]
+
+    async def users_since(self, start: datetime, limit: int = 10000) -> list[datetime]:
+        """Sign-up times of the users who joined since `start`."""
+        rows = await self.store.query(USERS, [("created_at", ">=", start)],
+                                      order_by="created_at", limit=limit)
+        return [d["created_at"] for _, d in rows if d.get("created_at")]
+
     async def ledger_for_user(self, telegram_id: int, limit: int = 10) -> list[LedgerEntry]:
         uhash = self.user_hash(telegram_id)
         rows = await self.store.query(LEDGER, [("user_hash", "==", uhash)],

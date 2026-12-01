@@ -146,6 +146,10 @@ class RuntimeSettings:
         """Show the PUBG player name for this category's orders."""
         return cat_key in ((await self._get()).get("name_check") or [])
 
+    async def daily_report(self) -> bool:
+        """Owner's nightly report (on by default)."""
+        return bool((await self._get()).get("daily_report", True))
+
     async def payments_enabled(self) -> bool:
         """Online top-up switch (on by default once EdfaPay is configured)."""
         return bool((await self._get()).get("payments_enabled", True))
