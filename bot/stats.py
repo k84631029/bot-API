@@ -1,7 +1,8 @@
 """Owner statistics and the nightly report.
 
 Everything is read with date-range queries on `created_at` (single-field, so no
-extra Firestore index) and added up here. Days follow Riyadh time.
+extra Firestore index) and added up here. The stats screen uses rolling windows
+(last 24 hours / 7 days / 30 days); the nightly report covers the Riyadh day.
 
   sales    = what customers paid for completed orders
   provider = the provider's price at order time for those orders
@@ -50,10 +51,10 @@ def day_start(moment: datetime) -> datetime:
 
 
 def periods(now: datetime) -> dict[str, tuple[datetime, datetime]]:
-    today = day_start(now)
-    local = today.astimezone(RIYADH)
-    month = local.replace(day=1).astimezone(timezone.utc)
-    return {"day": (today, now), "week": (today - timedelta(days=6), now), "month": (month, now)}
+    """Rolling windows ending now, so each one always contains the shorter ones."""
+    return {"day": (now - timedelta(hours=24), now),
+            "week": (now - timedelta(days=7), now),
+            "month": (now - timedelta(days=30), now)}
 
 
 async def collect(repo: Repo, ranges: dict[str, tuple[datetime, datetime]]) -> dict[str, Totals]:
@@ -129,24 +130,25 @@ def stats_messages(totals: dict[str, Totals], now: datetime, currency: str) -> t
     rows = [[label, fn(day), fn(week), fn(month)] for label, fn in ROWS]
     top = _top(month)
     rich = [f"<h2>📊 الإحصائيات</h2><p>المبالغ بـ {esc(currency)} · آخر تحديث {_stamp(now)}</p>",
-            table(["", "اليوم", "آخر 7 أيام", "هذا الشهر"], rows)]
+            table(["", "آخر 24 ساعة", "آخر 7 أيام", "آخر 30 يوم"], rows)]
     if top:
-        rich.append("<h3>🏆 أكثر المنتجات مبيعاً هذا الشهر</h3>")
+        rich.append("<h3>🏆 أكثر المنتجات مبيعاً (آخر 30 يوم)</h3>")
         rich.append(table(["#", "المنتج", "طلبات", "مبيعات"],
                           [[str(i), esc(name), str(count), _n(amount)]
                            for i, (name, count, amount) in enumerate(top, 1)]))
     if month.open:
         rich.append(f"<p>⏳ طلبات قيد التنفيذ الآن: <b>{month.open}</b></p>")
     rich.append(f"<details><summary>ℹ️ كيف تنحسب الأرقام</summary><p>{esc(HOW)}</p></details>")
-    rich.append("<footer>اليوم والشهر حسب توقيت الرياض</footer>")
+    rich.append(f"<footer>كل فترة تنتهي وقت التحديث ({_stamp(now)}) وتبدأ قبلها "
+                "بـ 24 ساعة أو 7 أيام أو 30 يوم</footer>")
 
     plain = [f"📊 <b>الإحصائيات</b> (المبالغ بـ {esc(currency)})\n"]
-    for title, t in (("اليوم", day), ("آخر 7 أيام", week), ("هذا الشهر", month)):
+    for title, t in (("آخر 24 ساعة", day), ("آخر 7 أيام", week), ("آخر 30 يوم", month)):
         plain.append(f"<b>{title}</b>")
         plain += [f"{label}: {fn(t)}" for label, fn in ROWS]
         plain.append("")
     if top:
-        plain.append("<b>🏆 الأكثر مبيعاً هذا الشهر</b>")
+        plain.append("<b>🏆 الأكثر مبيعاً (آخر 30 يوم)</b>")
         plain += [f"{i}. {esc(name)} — {count} طلب — {_n(amount)}"
                   for i, (name, count, amount) in enumerate(top, 1)]
     return "".join(rich), "\n".join(plain)
@@ -163,7 +165,7 @@ def report_messages(t: Totals, month: Totals, day: datetime, currency: str) -> t
         rich.append("<h3>🏆 الأكثر مبيعاً اليوم</h3>")
         rich.append(table(["المنتج", "طلبات", "مبيعات"],
                           [[esc(name), str(count), _n(amount)] for name, count, amount in top]))
-    rich.append(f"<p>📅 من بداية الشهر: مبيعات <b>{_n(month.sales)}</b> · "
+    rich.append(f"<p>📅 آخر 30 يوم: مبيعات <b>{_n(month.sales)}</b> · "
                 f"ربح <b>{_n(month.profit)}</b> · طلبات {month.ok}</p>")
     rich.append("<footer>توقفه أو تشغّله من 📊 الإحصائيات</footer>")
 
@@ -172,7 +174,7 @@ def report_messages(t: Totals, month: Totals, day: datetime, currency: str) -> t
     if top:
         plain.append("\n<b>🏆 الأكثر مبيعاً اليوم</b>")
         plain += [f"• {esc(name)} — {count} طلب — {_n(amount)}" for name, count, amount in top]
-    plain.append(f"\n📅 من بداية الشهر: مبيعات {_n(month.sales)} · ربح {_n(month.profit)} · "
+    plain.append(f"\n📅 آخر 30 يوم: مبيعات {_n(month.sales)} · ربح {_n(month.profit)} · "
                  f"طلبات {month.ok}")
     return "".join(rich), "\n".join(plain)
 
@@ -196,6 +198,5 @@ async def build_report(repo: Repo, currency: str, now: datetime | None = None) -
     now = now or utcnow()
     end = day_start(now)
     start = end - timedelta(days=1)
-    month_start = start.astimezone(RIYADH).replace(day=1).astimezone(timezone.utc)
-    totals = await collect(repo, {"day": (start, end), "month": (month_start, end)})
+    totals = await collect(repo, {"day": (start, end), "month": (end - timedelta(days=30), end)})
     return report_messages(totals["day"], totals["month"], start, currency)
