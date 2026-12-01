@@ -10,7 +10,7 @@ confirmation; banning asks for a confirmation first).
 from __future__ import annotations
 
 from collections import Counter
-from datetime import datetime, timedelta
+from datetime import datetime
 from decimal import ROUND_HALF_UP, Decimal
 
 from telegram import InlineKeyboardButton, InlineKeyboardMarkup
@@ -130,31 +130,19 @@ async def customers_page(repo: Repo, page: int, currency: str,
     pages = pages_of(len(everyone), PAGE)
     page = min(max(page, 0), pages - 1)
     chunk = everyone[page * PAGE:(page + 1) * PAGE]
-    balances = sum((u.balance for u, _ in everyone), ZERO)
-
-    recent = [o for o in await repo.orders_since(now - timedelta(days=30)) if o.status == "accept"]
-    buyers = {o.user_hash for o in recent}
-    average = (sum((o.amount for o in recent), ZERO) / len(buyers)) if buyers else ZERO
 
     head = (f"<h2>👥 العملاء</h2><p>صفحة {page + 1} من {pages} · {len(everyone)} عميل "
             f"(بدون المحظورين والمالك) · المبالغ بـ {esc(currency)}</p>")
-    summary = table(["", ""], [
-        ["👥 عدد العملاء", str(len(everyone))],
-        ["💰 مجموع أرصدتهم", f"<b>{_n(balances)}</b>"],
-        ["🛒 متوسط الشراء لكل عميل (آخر 30 يوم)", f"{_n(average)} ({len(buyers)} عميل اشترى)"],
-    ])
     listing = table(["#", "الاسم", "اليوزر", "الآيدي", "الرصيد"], [
         [str(page * PAGE + i), esc(u.first_name or "—"), esc(_username(u)), str(u.telegram_id),
          _n(u.balance)] for i, (u, _) in enumerate(chunk, 1)])
     sections = [await _section(repo, page * PAGE + i, u, d, currency)
                 for i, (u, d) in enumerate(chunk, 1)]
-    rich = (head + summary + "<p>💡 مجموع الأرصدة = فلوس للعملاء عندك، خل رصيدك عند المزود يغطيها.</p>"
-            + listing + "<h3>📂 تفاصيل كل عميل</h3>" + "".join(sections)
+    rich = (head + listing + "<h3>📂 تفاصيل كل عميل</h3>" + "".join(sections)
             + "<footer>اضغط على اسم العميل لفتح تفاصيله</footer>")
 
     plain = [f"👥 <b>العملاء</b> — صفحة {page + 1} من {pages}",
-             f"عدد العملاء: {len(everyone)} · مجموع أرصدتهم: <b>{_n(balances)}</b>",
-             f"متوسط الشراء (آخر 30 يوم): {_n(average)}", ""]
+             f"عدد العملاء: {len(everyone)}", ""]
     plain += [f"{page * PAGE + i}. {esc(u.first_name or '—')} {esc(_username(u))} — "
               f"<code>{u.telegram_id}</code> — {_n(u.balance)}" for i, (u, _) in enumerate(chunk, 1)]
 

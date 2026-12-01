@@ -1011,7 +1011,8 @@ async def test_owner_customer_list_and_banned_list(h):
     await h.press(OWNER, "a:cl:0")
     page = _rich_pages(h, OWNER)[-1]["rich_message"]["html"]
     assert "<h2>👥 العملاء</h2>" in page and "2 عميل" in page  # the owner is not listed
-    assert "مجموع أرصدتهم</td><td><b>8.79</b>" in page  # 10 - 1.21
+    assert "مجموع أرصدتهم" not in page and "متوسط الشراء" not in page
+    assert "<td>8.79</td>" in page  # balance after the order: 10 - 1.21
     assert f"<td>{CUSTOMER}</td>" in page and f"<td>{STRANGER}</td>" in page
     assert f'data="a:bq:{CUSTOMER}"' in page and f'data="a:uc:{CUSTOMER}"' in page
     assert "🛒 مجموع الشراء</td><td>1.21" in page and "UC 60 × 1" in page
