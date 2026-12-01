@@ -113,6 +113,9 @@ class OrderService:
             raise OrderRejectedBeforeDebit("الخدمة غير متاحة الحين، جرّب بعد شوي") from exc
         if product is None or not product.available:
             raise OrderRejectedBeforeDebit("المنتج غير متوفر حالياً")
+        if await self.runtime.losing(product):  # fixed price now below the provider's cost
+            await self.note_losing(product)
+            raise OrderRejectedBeforeDebit("المنتج غير متوفر حالياً")
         if (err := product.qty.validate(qty)):
             raise OrderRejectedBeforeDebit(err)
         if len(values) != len(product.params):
@@ -131,6 +134,42 @@ class OrderService:
             return PlaceResult(order, duplicate=True)
         await self.repo.log_user(telegram_id, "order_created", f"{order_uuid} {product.name} x{qty}")
         return await self._submit(order)
+
+    # -- fixed prices below the provider's cost ------------------------------------
+    async def note_losing(self, product) -> None:
+        """Tell the owner once (and again only if the cost moves) that a product
+        stopped selling because its fixed price is below the provider's cost."""
+        reported = self.runtime.losing_reported
+        if reported.get(product.id) == product.price:
+            return
+        reported[product.id] = product.price
+        fixed = await self.runtime.fixed_price(product)
+        await self.alert_owner(
+            f"⛔ منتج توقف عن البيع: {await self.runtime.product_name(product)}\n"
+            f"تكلفة المزود صارت {product.price} وسعرك الثابت {fixed}، يعني البيع بخسارة.\n"
+            "ما يظهر للعملاء لين تعدّل السعر من «🎯 أسعار المنتجات» في لوحة المالك.")
+
+    async def check_prices(self) -> int:
+        """Every few minutes: products whose fixed price fell below the provider's
+        cost stop selling (the owner hears once); when it is fine again, he hears that too."""
+        prices = await self.runtime.fixed_prices()
+        reported = self.runtime.losing_reported
+        if not prices and not reported:
+            return 0  # nothing fixed: no need to ask the provider
+        products = await self.catalog.all_products()
+        losing = await self.runtime.losing_ids(products)
+        by_id = {p.id: p for p in products}
+        for pid in losing:
+            await self.note_losing(by_id[pid])
+        for pid in [i for i in reported if i not in losing]:
+            reported.pop(pid, None)
+            product = by_id.get(pid)
+            fixed = await self.runtime.fixed_price(product) if product else None
+            if product is not None and fixed is not None:
+                await self.alert_owner(
+                    f"✅ منتج رجع للبيع: {await self.runtime.product_name(product)}\n"
+                    f"تكلفة المزود {product.price} وسعرك الثابت {fixed}.")
+        return len(losing)
 
     async def _submit(self, order: Order) -> PlaceResult:
         try:

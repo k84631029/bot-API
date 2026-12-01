@@ -16,7 +16,7 @@ from telegram.ext import ContextTypes
 from ..g4s import G4SError, G4SUnavailable
 from ..money import InvalidAmount, parse_user_amount, sell_total, to_decimal
 from ..pages import short_amount
-from ..rich import edit_rich, send_rich
+from ..rich import edit_rich, send_rich, table
 from ..stats import build_stats, stats_markup
 from ..repo import InsufficientFunds, UserNotFound, utcnow
 from .common import esc, order_text, reply, svc, when
@@ -37,6 +37,8 @@ COMMANDS_HELP = """<b>الأوامر</b> (اختيارية، الأزرار تس
 # How long a "send me the ID / amount" prompt stays active.
 STEP_TTL_SECONDS = 600
 MARGIN_PRESETS = ("5", "8", "10", "12", "15", "20", "25", "30")
+MAX_FIXED_PRICE = Decimal("100000")
+FP_PAGE = 15
 _AR_DIGITS = str.maketrans("٠١٢٣٤٥٦٧٨٩٫", "0123456789.")
 
 
@@ -75,6 +77,7 @@ def _panel_markup(maintenance: bool) -> InlineKeyboardMarkup:
         [b("🔄 التحويل بين العملاء", callback_data="a:tf")],
         [b("💳 الدفع الإلكتروني", callback_data="a:py")],
         [b("🧩 المنتجات المعروضة", callback_data="a:pv:0"), b("📈 نسبة الربح", callback_data="a:mg")],
+        [b("🎯 أسعار المنتجات", callback_data="a:fp:0")],
         [b("🔍 تحقق اسم اللاعب", callback_data="a:nc")],
         [b("📋 الطلبات المعلّقة", callback_data="a:open"), b("🔍 بحث عن طلب", callback_data="a:od")],
         [b("💳 رصيدي عند المزود", callback_data="a:bal"),
@@ -108,7 +111,7 @@ async def panel_button(update: Update, context: ContextTypes.DEFAULT_TYPE) -> No
     await q.answer()
     parts = q.data.split(":")
     action = parts[1] if len(parts) > 1 else ""
-    if action in {"pv", "pk", "pt", "pa", "cn", "pn", "pm", "pp", "pc", "pr"}:
+    if action in {"pv", "pk", "pt", "pa", "cn", "pn", "fp", "fk", "fe", "fr"}:
         await _products_button(update, context, action, parts[2:])
         return
     arg = parts[2] if len(parts) > 2 else ""
@@ -437,14 +440,17 @@ async def _products_button(update: Update, context: ContextTypes.DEFAULT_TYPE,
       a:pa:<cat>:<page>:<1|0>           show/hide the whole category
       a:cn:<cat>:<page>                 rename the category
       a:pn:<cat>:<page>:<product_id>    rename a product
-      a:pm:<cat>:<page>:<product_id>    the product's margin screen
-      a:pp:<cat>:<page>:<product_id>:<v> set a preset margin
-      a:pc:<cat>:<page>:<product_id>    type a margin
-      a:pr:<cat>:<page>:<product_id>    back to the general margin
+      a:fp:<page>                       fixed prices: categories
+      a:fk:<cat>:<page>                 fixed prices of a category
+      a:fe:<cat>:<page>:<product_id>    type a fixed price
+      a:fr:<cat>:<page>:<product_id>    back to the general margin
     """
     try:
         if action == "pv":
             await _pv_categories(update, context, int(args[0]))
+            return
+        if action == "fp":
+            await _fp_categories(update, context, int(args[0]))
             return
         key, page = args[0], int(args[1])
         if not CAT_KEY_RE.match(key) or page < 0:
@@ -459,16 +465,12 @@ async def _products_button(update: Update, context: ContextTypes.DEFAULT_TYPE,
             await _ask_rename(update, context, "category", key, page, key)
         elif action == "pn":
             await _ask_rename(update, context, "product", key, page, str(int(args[2])))
-        elif action == "pm":
-            await _product_margin_menu(update, context, key, page, int(args[2]), edit=True)
-        elif action == "pp" and args[3] in MARGIN_PRESETS:
-            await _set_product_margin(update, context, key, page, int(args[2]), Decimal(args[3]))
-        elif action == "pr":
-            await _set_product_margin(update, context, key, page, int(args[2]), None)
-        elif action == "pc":
-            _set_step(context, "product_margin", key=key, page=page, product_id=int(args[2]))
-            await reply(update, "اكتب نسبة الربح لهذا المنتج (رقم من 0 إلى 500)، مثل <code>12</code>:",
-                        reply_markup=CANCEL_MARKUP)
+        elif action == "fk":
+            await _fp_category(update, context, key, page, edit=True)
+        elif action == "fe":
+            await _fp_prompt(update, context, key, page, int(args[2]))
+        elif action == "fr":
+            await _set_fixed_price(update, context, key, page, int(args[2]), None)
     except (IndexError, ValueError):
         return
     except (G4SError, G4SUnavailable) as exc:
@@ -540,12 +542,14 @@ async def _pv_category(update: Update, context: ContextTypes.DEFAULT_TYPE, key: 
         price = await s.runtime.price(p, min_qty)
         na = " ⛔" if not p.available else ""
         name = await s.runtime.product_name(p)
-        own = await s.runtime.product_margin(p.id)
-        tag = f" · {own}%" if own is not None else ""
-        rows.append([InlineKeyboardButton(f"{mark} {name[:28]} — {s.money(price)}{tag}{na}",
-                                          callback_data=f"a:pt:{key}:{page}:{p.id}"),
-                     InlineKeyboardButton("📈", callback_data=f"a:pm:{key}:{page}:{p.id}"),
-                     InlineKeyboardButton("✏️", callback_data=f"a:pn:{key}:{page}:{p.id}")])
+        fixed = await s.runtime.fixed_price(p)
+        tag = " · 🎯" if fixed is not None else ""
+        row = [InlineKeyboardButton(f"{mark} {name[:28]} — {s.money(price)}{tag}{na}",
+                                    callback_data=f"a:pt:{key}:{page}:{p.id}")]
+        if p.qty.kind == "one":
+            row.append(InlineKeyboardButton("🎯", callback_data=f"a:fe:{key}:{page}:{p.id}"))
+        row.append(InlineKeyboardButton("✏️", callback_data=f"a:pn:{key}:{page}:{p.id}"))
+        rows.append(row)
     rows.append([InlineKeyboardButton("✅ إظهار الكل", callback_data=f"a:pa:{key}:{page}:1"),
                  InlineKeyboardButton("⬜ إخفاء الكل", callback_data=f"a:pa:{key}:{page}:0")])
     rows.append([InlineKeyboardButton("✏️ تغيير اسم القسم", callback_data=f"a:cn:{key}:{page}")])
@@ -557,7 +561,7 @@ async def _pv_category(update: Update, context: ContextTypes.DEFAULT_TYPE, key: 
     if shown_name != cat.name:
         text += f"(اسمه عند المزود: {esc(cat.name)})\n"
     text += ("اضغط على المنتج عشان تظهره للعملاء أو تخفيه.\n✅ ظاهر  ⬜ مخفي\n"
-             "📈 نسبة ربح خاصة بالمنتج · ✏️ لتغيير اسم المنتج")
+             "🎯 سعر ثابت للمنتج · ✏️ لتغيير اسم المنتج")
     if any(not p.available for p in cat.products):
         text += "\n⛔ غير متوفر عند المزود (ما يظهر للعملاء لين يتوفر)"
     await _edit_or_reply(update, text, InlineKeyboardMarkup(rows))
@@ -682,15 +686,17 @@ async def handle_text(update: Update, context: ContextTypes.DEFAULT_TYPE) -> boo
         await _set_margin(update, context, value)
         return True
 
-    if kind == "product_margin":
+    if kind == "fixed_price":
         try:
-            value = _parse_margin(text)
+            value = parse_user_amount(text)
+            if value > MAX_FIXED_PRICE:
+                raise InvalidAmount("too large")
         except InvalidAmount:
-            await reply(update, "نسبة غير صالحة. اكتب رقم من 0 إلى 500، مثل <code>12</code>:",
-                        reply_markup=CANCEL_MARKUP)
+            await reply(update, "سعر غير صالح. اكتب المبلغ بالريال، مثل <code>10</code> أو "
+                                "<code>4.50</code>:", reply_markup=CANCEL_MARKUP)
             return True
         _clear_step(context)
-        await _set_product_margin(update, context, step["key"], step["page"], step["product_id"], value)
+        await _set_fixed_price(update, context, step["key"], step["page"], step["product_id"], value)
         return True
 
     if kind == "rename":
@@ -870,9 +876,9 @@ async def _margin_menu(update: Update, context: ContextTypes.DEFAULT_TYPE, edit:
     rows = [buttons[i:i + 4] for i in range(0, len(buttons), 4)]
     rows.append([InlineKeyboardButton("✏️ اكتب نسبة ثانية", callback_data="a:mx")])
     rows.append([InlineKeyboardButton("🔙 لوحة المالك", callback_data="a:home")])
-    custom = await s.runtime.custom_margins()
+    custom = len(await s.runtime.fixed_prices())
     text = (f"📈 <b>نسبة الربح الحالية: {current}%</b>\n"
-            + (f"(ما تشمل {custom} منتج لها نسبة خاصة، تعدّلها من 🧩 المنتجات المعروضة ← 📈)\n"
+            + (f"(ما تشمل {custom} منتج لها سعر ثابت، تعدّلها من «🎯 أسعار المنتجات»)\n"
                if custom else "")
             + "\n"
             f"مثال: منتج سعره عند المزود {s.money(Decimal('10'))} "
@@ -1399,52 +1405,155 @@ async def _btn_toggle_name_check(update: Update, context: ContextTypes.DEFAULT_T
 
 
 # ---------------------------------------------------------------------------
-# Margin for one product (overrides the general margin)
+# Fixed prices (rich message): a product sold one at a time can have a fixed
+# customer price; everything else follows the general margin.
 # ---------------------------------------------------------------------------
-async def _product_margin_menu(update: Update, context: ContextTypes.DEFAULT_TYPE, key: str,
-                               page: int, product_id: int, edit: bool) -> None:
-    s = svc(context)
-    p = await s.catalog.product(product_id)
-    if p is None:
-        await _pv_category(update, context, key, page)
+async def _show_rich(update: Update, context: ContextTypes.DEFAULT_TYPE, rich_html: str,
+                     plain_html: str, markup: InlineKeyboardMarkup, edit: bool) -> None:
+    q = update.callback_query
+    if edit and q and q.message and await edit_rich(context.bot, q.message.chat_id,
+                                                    q.message.message_id, rich_html, markup):
         return
-    own = await s.runtime.product_margin(product_id)
-    general = await s.runtime.margin()
-    qty = p.qty.choices[0] if p.qty.kind == "choices" else p.qty.min
-    b = InlineKeyboardButton
-    current = (f"{own}% (خاصة بهذا المنتج)" if own is not None
-               else f"{general}% (النسبة العامة)")
-    text = (f"📈 <b>نسبة الربح: {esc(await s.runtime.product_name(p))}</b>\n\n"
-            f"سعر المزود: {s.money(p.price * qty)}\n"
-            f"النسبة الحالية: {current}\n"
-            f"سعر العميل: <b>{s.money(await s.runtime.price(p, qty))}</b>\n\n"
-            "اختر نسبة لهذا المنتج:")
-    presets = [b(("✅ " if own is not None and Decimal(v) == own else "") + f"{v}%",
-                 callback_data=f"a:pp:{key}:{page}:{product_id}:{v}") for v in MARGIN_PRESETS]
-    rows = [presets[i:i + 4] for i in range(0, len(presets), 4)]
-    rows.append([b("✏️ اكتب نسبة ثانية", callback_data=f"a:pc:{key}:{page}:{product_id}")])
-    if own is not None:
-        rows.append([b(f"↩️ رجوع للنسبة العامة ({general}%)",
-                       callback_data=f"a:pr:{key}:{page}:{product_id}")])
-    rows.append([b("🔙 القسم", callback_data=f"a:pk:{key}:{page}")])
-    if edit:
-        await _edit_or_reply(update, text, InlineKeyboardMarkup(rows))
-    else:
-        await reply(update, text, reply_markup=InlineKeyboardMarkup(rows))
+    await send_rich(context.bot, update.effective_chat.id, rich_html, plain_html, markup)
 
 
-async def _set_product_margin(update: Update, context: ContextTypes.DEFAULT_TYPE, key: str,
-                              page: int, product_id: int, value: Decimal | None) -> None:
+async def _fp_categories(update: Update, context: ContextTypes.DEFAULT_TYPE, page: int) -> None:
+    s = svc(context)
+    cats = await s.catalog.categories()  # every product, shown or not
+    named = sorted([(await s.runtime.category_name(c), c) for c in cats], key=lambda nc: nc[0])
+    prices = await s.runtime.fixed_prices()
+    losing = await s.runtime.losing_ids(await s.catalog.all_products())
+    chunk = named[page * PV_PAGE:(page + 1) * PV_PAGE]
+    rows_html, plain, buttons = [], ["🎯 <b>أسعار المنتجات</b>", ""], []
+    for i, (name, c) in enumerate(chunk, page * PV_PAGE + 1):
+        fixed = sum(1 for p in c.products if p.id in prices and p.qty.kind == "one")
+        stopped = sum(1 for p in c.products if p.id in losing)
+        rows_html.append([str(i), esc(name), str(len(c.products)), str(fixed),
+                          f"⛔ {stopped}" if stopped else "—"])
+        plain.append(f"{i}. {esc(name)} — {len(c.products)} منتج · 🎯 {fixed}"
+                     + (f" · ⛔ {stopped}" if stopped else ""))
+        buttons.append([InlineKeyboardButton(f"{'⛔ ' if stopped else ''}{name[:40]}",
+                                             callback_data=f"a:fk:{c.key}:0")])
+    margin = await s.runtime.margin()
+    rich = (f"<h2>🎯 أسعار المنتجات</h2><p>النسبة الدائمة: <b>{margin}%</b> · "
+            f"منتجات بسعر ثابت: <b>{len(prices)}</b> · المبالغ بـ {esc(s.settings.currency_symbol)}</p>"
+            + table(["#", "القسم", "المنتجات", "🎯 ثابت", "متوقف"], rows_html)
+            + "<footer>اختر القسم من الأزرار تحت</footer>")
+    if nav := _nav("a:fp", page, len(named)):
+        buttons.append(nav)
+    buttons.append([InlineKeyboardButton("🔙 لوحة المالك", callback_data="a:home")])
+    await _show_rich(update, context, rich, "\n".join(plain), InlineKeyboardMarkup(buttons),
+                     edit=True)
+
+
+async def _fp_category(update: Update, context: ContextTypes.DEFAULT_TYPE, key: str, page: int,
+                       edit: bool) -> None:
+    s = svc(context)
+    cat = await s.catalog.category(key)
+    if cat is None:
+        await _fp_categories(update, context, 0)
+        return
+    visible = await s.runtime.visible_products()
+    margin = await s.runtime.margin()
+    rows_html, plain, buttons = [], [], []
+    for p in cat.products[page * FP_PAGE:(page + 1) * FP_PAGE]:
+        qty = p.qty.choices[0] if p.qty.kind == "choices" else p.qty.min
+        name = await s.runtime.product_name(p)
+        cost = p.price * qty
+        sell = await s.runtime.price(p, qty)
+        fixed = await s.runtime.fixed_price(p)
+        if await s.runtime.losing(p):
+            kind = "⛔ متوقف (خسارة)"
+        elif fixed is not None:
+            kind = "🎯 ثابت"
+        elif p.qty.kind == "one":
+            kind = f"٪ {margin}%"
+        else:
+            kind = f"٪ {margin}% (كمية)"
+        hidden = "" if p.id in visible else " (مخفي)"
+        profit = sell - cost
+        rows_html.append([esc(name[:40]) + hidden, f"{cost.quantize(Decimal('0.001'))}",
+                          s.money(sell), f"{profit.quantize(Decimal('0.01'))}", kind])
+        plain.append(f"• {esc(name[:40])}{hidden} — التكلفة {cost.quantize(Decimal('0.001'))} · "
+                     f"البيع {s.money(sell)} · {kind}")
+        if p.qty.kind == "one":
+            buttons.append(InlineKeyboardButton(f"✏️ {name[:24]}", callback_data=f"a:fe:{key}:{page}:{p.id}"))
+    rows = [buttons[i:i + 2] for i in range(0, len(buttons), 2)]
+    if nav := _nav_size(f"a:fk:{key}", page, len(cat.products), FP_PAGE):
+        rows.append(nav)
+    rows.append([InlineKeyboardButton("🔙 الأقسام", callback_data="a:fp:0"),
+                 InlineKeyboardButton("🏠 لوحة المالك", callback_data="a:home")])
+    shown_name = await s.runtime.category_name(cat)
+    rich = (f"<h2>🎯 أسعار: {esc(shown_name)}</h2><p>النسبة الدائمة: <b>{margin}%</b> · "
+            f"المبالغ بـ {esc(s.settings.currency_symbol)}</p>"
+            + table(["المنتج", "التكلفة", "سعر البيع", "ربحك", "النوع"], rows_html)
+            + "<p>🎯 ثابت: سعر انت حددته · ٪: من النسبة الدائمة · "
+              "⛔ متوقف: السعر الثابت أقل من تكلفة المزود، ما يظهر للعملاء</p>"
+            + "<footer>✏️ اضغط على المنتج تحت عشان تحط له سعر ثابت. "
+              "المنتجات اللي فيها كمية تبقى على النسبة.</footer>")
+    plain_html = "\n".join([f"🎯 <b>أسعار: {esc(shown_name)}</b> (النسبة الدائمة {margin}%)", ""] + plain)
+    await _show_rich(update, context, rich, plain_html, InlineKeyboardMarkup(rows), edit=edit)
+
+
+def _nav_size(prefix: str, page: int, total: int, size: int) -> list[InlineKeyboardButton]:
+    nav = []
+    if page > 0:
+        nav.append(InlineKeyboardButton("⬅️ السابق", callback_data=f"{prefix}:{page - 1}"))
+    if (page + 1) * size < total:
+        nav.append(InlineKeyboardButton("التالي ➡️", callback_data=f"{prefix}:{page + 1}"))
+    return nav
+
+
+async def _fp_prompt(update: Update, context: ContextTypes.DEFAULT_TYPE, key: str, page: int,
+                     product_id: int) -> None:
     s = svc(context)
     p = await s.catalog.product(product_id)
-    if p is None:
+    if p is None or p.qty.kind != "one":
+        await reply(update, "هذا المنتج فيه كمية، فسعره يمشي على النسبة الدائمة.")
         return
-    await s.repo.set_product_margin(product_id, value)
+    fixed = await s.runtime.fixed_price(p)
+    now = (f"{s.money(fixed)} 🎯 ثابت" if fixed is not None
+           else f"{s.money(await s.runtime.price(p, 1))} (النسبة الدائمة {await s.runtime.margin()}%)")
+    _set_step(context, "fixed_price", key=key, page=page, product_id=product_id)
+    rows = []
+    if fixed is not None:
+        rows.append([InlineKeyboardButton("↩️ رجوع للنسبة الدائمة",
+                                          callback_data=f"a:fr:{key}:{page}:{product_id}")])
+    rows.append([InlineKeyboardButton("❌ إلغاء", callback_data="a:cx")])
+    await reply(update, f"🎯 <b>{esc(await s.runtime.product_name(p))}</b>\n\n"
+                        f"تكلفة المزود: {p.price}\n"
+                        f"السعر الحالي: {now}\n\n"
+                        "اكتب سعر البيع الثابت بالريال، مثل <code>10</code> أو <code>4.50</code>:",
+                reply_markup=InlineKeyboardMarkup(rows))
+
+
+async def _set_fixed_price(update: Update, context: ContextTypes.DEFAULT_TYPE, key: str, page: int,
+                           product_id: int, value: Decimal | None) -> None:
+    s = svc(context)
+    p = await s.catalog.product(product_id)
+    if p is None or p.qty.kind != "one":
+        return
+    _clear_step(context)
+    await s.repo.set_product_price(product_id, value)
     s.runtime.invalidate()
-    await _audit(context, update, "product_margin",
-                 f"{product_id} {p.name} -> {value if value is not None else 'عامة'}")
-    await _product_margin_menu(update, context, key, page, product_id,
-                               edit=update.callback_query is not None)
+    s.runtime.losing_reported.pop(product_id, None)
+    name = await s.runtime.product_name(p)
+    await _audit(context, update, "fixed_price",
+                 f"{product_id} {p.name} -> {value if value is not None else 'النسبة الدائمة'}")
+    if value is None:
+        text = (f"↩️ <b>{esc(name)}</b> رجع للنسبة الدائمة ({await s.runtime.margin()}%).\n"
+                f"سعره الحين: {s.money(await s.runtime.price(p, 1))}")
+    else:
+        text = (f"✅ سعر <b>{esc(name)}</b> صار {s.money(value)} ثابت.\n"
+                f"ربحك فيه: {s.money(value - p.price)}")
+        if p.price > value:
+            s.runtime.losing_reported[product_id] = p.price  # he knows: no alert for this cost
+            text += (f"\n\n⚠️ السعر أقل من تكلفة المزود ({p.price})، "
+                     "فالمنتج متوقف عن البيع لين ترفع السعر.")
+    if update.callback_query:
+        await _remove_buttons(update)
+    await reply(update, text)
+    await _fp_category(update, context, key, page, edit=False)
 
 
 # ---------------------------------------------------------------------------

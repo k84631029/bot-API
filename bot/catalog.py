@@ -70,6 +70,10 @@ class Catalog:
         await self._refresh()
         return self._products.get(product_id)
 
+    async def all_products(self) -> list[Product]:
+        await self._refresh()
+        return list(self._products.values())
+
     async def fresh_product(self, product_id: int) -> Product | None:
         """Live price/availability right before charging the customer."""
         found = await self.api.products([product_id])
@@ -102,6 +106,8 @@ class RuntimeSettings:
         self.ttl = ttl_seconds
         self._cache: dict = {}
         self._loaded_at = 0.0
+        # Products already reported as selling below cost: id -> provider cost.
+        self.losing_reported: dict[int, Decimal] = {}
 
     async def _get(self) -> dict:
         if time.monotonic() - self._loaded_at > self.ttl:
@@ -119,17 +125,27 @@ class RuntimeSettings:
         raw = (await self._get()).get("margin_percent")
         return to_decimal(raw) if raw is not None else self.default_margin
 
-    async def product_margin(self, product_id: int) -> Decimal | None:
-        """The owner's margin for this one product, or None (uses the general one)."""
-        raw = ((await self._get()).get("product_margins") or {}).get(str(product_id))
-        return to_decimal(raw) if raw is not None else None
+    async def fixed_prices(self) -> dict[int, Decimal]:
+        """The owner's fixed customer prices: product id -> price."""
+        raw = (await self._get()).get("product_prices") or {}
+        return {int(k): to_decimal(v) for k, v in raw.items()}
 
-    async def margin_for(self, product: Product) -> Decimal:
-        own = await self.product_margin(product.id)
-        return own if own is not None else await self.margin()
+    async def fixed_price(self, product: Product) -> Decimal | None:
+        """Only products sold one at a time have a fixed price; the others
+        always follow the general margin."""
+        if product.qty.kind != "one":
+            return None
+        return (await self.fixed_prices()).get(product.id)
 
-    async def custom_margins(self) -> int:
-        return len((await self._get()).get("product_margins") or {})
+    async def losing(self, product: Product) -> bool:
+        """A fixed price below the provider's cost: the product is not sold."""
+        fixed = await self.fixed_price(product)
+        return fixed is not None and product.price > fixed
+
+    async def losing_ids(self, products) -> frozenset[int]:
+        prices = await self.fixed_prices()
+        return frozenset(p.id for p in products
+                         if p.qty.kind == "one" and p.id in prices and p.price > prices[p.id])
 
     async def category_name(self, cat: Category) -> str:
         """Owner's custom name for the category, else the provider's."""
@@ -169,4 +185,7 @@ class RuntimeSettings:
         return product_id in await self.visible_products()
 
     async def price(self, product: Product, qty: int) -> Decimal:
-        return sell_total(product.price, qty, await self.margin_for(product))
+        fixed = await self.fixed_price(product)
+        if fixed is not None:
+            return fixed * qty  # qty is always 1 here
+        return sell_total(product.price, qty, await self.margin())

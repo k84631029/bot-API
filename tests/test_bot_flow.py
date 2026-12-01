@@ -876,48 +876,128 @@ async def _customer_price_of_18(h):
     return next(b["text"] for b in h.tg.last_buttons(CUSTOMER) if "UC 60 —" in b["text"])
 
 
-async def test_product_margin_overrides_the_general_one(h):
+def _rich_html(h, chat_id):
+    return [p for n, p in h.tg.calls
+            if "rich_message" in p and p.get("chat_id") == chat_id][-1]["rich_message"]["html"]
+
+
+async def _set_fixed(h, key, typed):
+    await h.press(OWNER, f"a:fe:{key}:0:18")
+    assert "اكتب سعر البيع الثابت" in h.tg.last_text(OWNER)
+    await h.text(OWNER, typed)
+
+
+async def test_fixed_price_replaces_the_margin_for_one_product(h):
     key = await _pubg_key(h)
     await h.text(CUSTOMER, "/start")
     await h.text(OWNER, "/start")
     assert "1.21" in await _customer_price_of_18(h)  # 1.094 + 10%
 
-    await h.press(OWNER, f"a:pk:{key}:0")
-    assert any(b.get("callback_data") == f"a:pm:{key}:0:18" for b in h.tg.last_buttons(OWNER))
-    await h.press(OWNER, f"a:pm:{key}:0:18")
-    assert "النسبة الحالية: 10% (النسبة العامة)" in h.tg.last_text(OWNER)
-    await h.press(OWNER, f"a:pp:{key}:0:18:20")
-    assert await h.svc.runtime.product_margin(18) == Decimal("20")
-    assert "20% (خاصة بهذا المنتج)" in h.tg.last_text(OWNER)
-    assert "1.32" in await _customer_price_of_18(h)  # 1.094 + 20%, rounded up
+    await h.press(OWNER, "a:fp:0")
+    assert "<h2>🎯 أسعار المنتجات</h2>" in _rich_html(h, OWNER)
+    await h.press(OWNER, f"a:fk:{key}:0")
+    page = _rich_html(h, OWNER)
+    assert "<h2>🎯 أسعار: PUBG Global ID UC</h2>" in page and "٪ 10%" in page
+    assert f"a:fe:{key}:0:18" in [b.get("callback_data") for b in h.tg.last_buttons(OWNER)]
+
+    await _set_fixed(h, key, "abc")
+    assert "سعر غير صالح" in h.tg.last_text(OWNER)
+    await h.text(OWNER, "٢")  # Arabic digits
+    assert "صار 2.00" in h.tg.last_text(OWNER)
+    assert await h.svc.runtime.fixed_prices() == {18: Decimal("2.00")}
+    assert "🎯 ثابت" in _rich_html(h, OWNER)
+    assert "2.00" in await _customer_price_of_18(h)
 
     await h.press(OWNER, "a:ms:15")  # the general margin no longer moves this product
-    assert "1.32" in await _customer_price_of_18(h)
-
-    await h.press(OWNER, f"a:pp:{key}:0:18:999")  # not a preset: ignored
-    assert await h.svc.runtime.product_margin(18) == Decimal("20")
-    await h.press(OWNER, f"a:pc:{key}:0:18")
-    await h.text(OWNER, "abc")
-    assert "نسبة غير صالحة" in h.tg.last_text(OWNER)
-    await h.text(OWNER, "٣")
-    assert await h.svc.runtime.product_margin(18) == Decimal("3")
-    assert "1.13" in await _customer_price_of_18(h)
-
+    assert "2.00" in await _customer_price_of_18(h)
     await h.press(OWNER, "a:mg")
-    assert "ما تشمل 1 منتج لها نسبة خاصة" in h.tg.last_text(OWNER)
-    await h.press(OWNER, f"a:pr:{key}:0:18")
-    assert await h.svc.runtime.product_margin(18) is None
+    assert "ما تشمل 1 منتج لها سعر ثابت" in h.tg.last_text(OWNER)
+
+    # The customer pays the fixed price; the cost stays the provider's.
+    await h.text(OWNER, f"/credit {CUSTOMER} 5")
+    await h.press(CUSTOMER, "p:18")
+    await h.text(CUSTOMER, "5123456789")
+    assert "2.00" in h.tg.last_text(CUSTOMER)
+    confirm = next(b for b in h.tg.last_buttons(CUSTOMER) if b["callback_data"].startswith("o:"))
+    await h.press(CUSTOMER, confirm["callback_data"])
+    assert "تم تنفيذ طلبك بنجاح" in h.tg.last_text(CUSTOMER)
+    assert (await h.svc.repo.get_user(CUSTOMER)).balance == Decimal("3.00")
+
+    await h.press(OWNER, f"a:fe:{key}:0:18")
+    await h.press(OWNER, f"a:fr:{key}:0:18")
+    assert "رجع للنسبة الدائمة" in h.tg.last_text(OWNER)
+    assert await h.svc.runtime.fixed_prices() == {}
+    await h.text(OWNER, f"/debit {CUSTOMER} 3")
     assert "1.26" in await _customer_price_of_18(h)  # back on the general 15%
-    assert "product_margin" in [a for _, _, a, _ in await h.svc.repo.owner_logs()]
+    assert "fixed_price" in [a for _, _, a, _ in await h.svc.repo.owner_logs()]
 
 
-async def test_customer_cannot_set_product_margin(h):
+async def test_fixed_price_below_cost_stops_the_product(h):
     key = await _pubg_key(h)
     await h.text(CUSTOMER, "/start")
-    await h.press(CUSTOMER, f"a:pp:{key}:0:18:30")
-    await h.press(CUSTOMER, f"a:pc:{key}:0:18")
-    await h.text(CUSTOMER, "50")
-    assert await h.svc.runtime.product_margin(18) is None
+    await h.text(OWNER, "/start")
+    await _set_fixed(h, key, "1")  # the provider's cost is 1.094
+    assert "أقل من تكلفة المزود" in h.tg.last_text(OWNER)
+    assert "⛔ متوقف" in _rich_html(h, OWNER)
+
+    await h.text(CUSTOMER, "🛒 المنتجات")
+    names = [b["text"] for b in h.tg.last_buttons(CUSTOMER)]
+    assert "PUBG Global ID UC" not in names  # its only product is stopped
+    await h.press(CUSTOMER, "p:18")
+    assert "غير متوفر" in h.tg.last_text(CUSTOMER)
+
+    before = len(h.tg.sent(OWNER))
+    await h.svc.orders.check_prices()  # the owner already knows: no alert
+    assert len(h.tg.sent(OWNER)) == before
+
+    h.g4s.products[0]["price"] = 1.5  # the cost moves again: one alert
+    h.svc.catalog._loaded_at = 0
+    await h.svc.orders.check_prices()
+    assert "توقف عن البيع" in h.tg.last_text(OWNER) and "1.5" in h.tg.last_text(OWNER)
+    count = len(h.tg.sent(OWNER))
+    await h.svc.orders.check_prices()
+    assert len(h.tg.sent(OWNER)) == count
+
+    h.g4s.products[0]["price"] = 0.9  # cheaper than the fixed price again
+    h.svc.catalog._loaded_at = 0
+    await h.svc.orders.check_prices()
+    assert "رجع للبيع" in h.tg.last_text(OWNER)
+    assert "1.00" in await _customer_price_of_18(h)
+
+    # The cost rises between the product screen and the confirmation: no sale.
+    await h.text(OWNER, f"/credit {CUSTOMER} 5")
+    await h.press(CUSTOMER, "p:18")
+    await h.text(CUSTOMER, "5123456789")
+    confirm = next(b for b in h.tg.last_buttons(CUSTOMER) if b["callback_data"].startswith("o:"))
+    h.g4s.products[0]["price"] = 1.5
+    await h.press(CUSTOMER, confirm["callback_data"])
+    assert "غير متوفر" in h.tg.last_text(CUSTOMER)
+    assert h.g4s.orders == {}
+    assert (await h.svc.repo.get_user(CUSTOMER)).balance == Decimal("5.00")
+    assert "توقف عن البيع" in h.tg.last_text(OWNER)
+
+
+async def test_fixed_price_only_for_products_without_quantity(h):
+    await h.text(OWNER, "/start")
+    key = next(c.key for c in await h.svc.catalog.categories() if c.name == "UC 60")
+    await h.press(OWNER, f"a:fk:{key}:0")
+    assert "(كمية)" in _rich_html(h, OWNER)
+    assert not any((b.get("callback_data") or "").startswith("a:fe:") for b in h.tg.last_buttons(OWNER))
+    await h.press(OWNER, f"a:fe:{key}:0:365")
+    assert "يمشي على النسبة الدائمة" in h.tg.last_text(OWNER)
+    await h.text(OWNER, "1")
+    assert await h.svc.runtime.fixed_prices() == {}
+
+
+async def test_customer_cannot_set_fixed_prices(h):
+    key = await _pubg_key(h)
+    await h.text(CUSTOMER, "/start")
+    await h.press(CUSTOMER, "a:fp:0")
+    await h.press(CUSTOMER, f"a:fe:{key}:0:18")
+    await h.text(CUSTOMER, "1")
+    await h.press(CUSTOMER, f"a:fr:{key}:0:18")
+    assert await h.svc.runtime.fixed_prices() == {}
+    assert not any("rich_message" in p for _, p in h.tg.calls if p.get("chat_id") == CUSTOMER)
 
 
 def _rich_to(h, chat_id):

@@ -686,17 +686,19 @@ class Repo:
 
         return await self.store.run_transaction(fn)
 
-    async def set_product_margin(self, product_id: int, value: Decimal | None) -> None:
-        """Margin (percent) for one product; None goes back to the general margin."""
+    async def set_product_price(self, product_id: int, value: Decimal | None) -> None:
+        """Fixed customer price for one product; None goes back to the general margin.
+        The old per-product margins are no longer used and are dropped here."""
         async def fn(tx: Tx):
             doc = await tx.get(SETTINGS, "global") or {}
-            margins = dict(doc.get("product_margins") or {})
+            prices = dict(doc.get("product_prices") or {})
             if value is None:
-                margins.pop(str(product_id), None)
+                prices.pop(str(product_id), None)
             else:
-                margins[str(product_id)] = str(value)
+                prices[str(product_id)] = str(value)
+            doc = {k: v for k, v in doc.items() if k != "product_margins"}
             # set (not merge): merge would keep a removed key inside the map
-            tx.set(SETTINGS, "global", {**doc, "product_margins": margins})
+            tx.set(SETTINGS, "global", {**doc, "product_prices": prices})
 
         await self.store.run_transaction(fn)
 

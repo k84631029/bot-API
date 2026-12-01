@@ -245,7 +245,7 @@ async def categories(update: Update, context: ContextTypes.DEFAULT_TYPE, page: i
             page = int(q.data.split(":")[1])
     context.user_data.pop("draft", None)
     try:
-        cats = await s.catalog.categories(await s.runtime.visible_products())
+        cats = await s.catalog.categories(await _shop_visible(s))
     except (G4SError, G4SUnavailable) as exc:
         log.warning("Catalog load failed: %s", exc)
         await reply(update, "تعذّر تحميل المنتجات الحين، جرّب بعد شوي.")
@@ -260,6 +260,15 @@ async def categories(update: Update, context: ContextTypes.DEFAULT_TYPE, page: i
         rows.append(nav)
     rows.append(HOME_ROW)
     await _show(update, "🛒 اختر القسم:", InlineKeyboardMarkup(rows))
+
+
+async def _shop_visible(s) -> frozenset[int]:
+    """Products customers may buy: shown by the owner, and not on a fixed price
+    that fell below the provider's cost."""
+    visible = await s.runtime.visible_products()
+    if not await s.runtime.fixed_prices():
+        return visible
+    return visible - await s.runtime.losing_ids(await s.catalog.all_products())
 
 
 def _min_qty(p: Product) -> int:
@@ -300,7 +309,7 @@ async def category(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     _, key, page = q.data.split(":")
     page = int(page)
     try:
-        cat = await s.catalog.category(key, await s.runtime.visible_products())
+        cat = await s.catalog.category(key, await _shop_visible(s))
     except (G4SError, G4SUnavailable) as exc:
         log.warning("Catalog load failed: %s", exc)
         await reply(update, "تعذّر تحميل المنتجات الحين، جرّب بعد شوي.")
@@ -335,7 +344,8 @@ async def product(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     s = svc(context)
     q = update.callback_query
     p = await s.catalog.product(int(q.data.split(":")[1]))
-    if p is None or not p.available or not await s.runtime.is_visible(p.id):
+    if (p is None or not p.available or not await s.runtime.is_visible(p.id)
+            or await s.runtime.losing(p)):
         await q.answer()
         await reply(update, "المنتج غير متوفر حالياً.")
         return
@@ -455,7 +465,7 @@ async def text_input(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None
                     reply_markup=menu_markup(s.settings.support_contact))
         return
     p = await s.catalog.product(draft["product_id"])
-    if p is None or not await s.runtime.is_visible(p.id):
+    if p is None or not await s.runtime.is_visible(p.id) or await s.runtime.losing(p):
         context.user_data.pop("draft", None)
         await reply(update, "المنتج غير متوفر حالياً.")
         return

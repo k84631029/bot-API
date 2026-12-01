@@ -82,6 +82,17 @@ async def cleanup_job(context: ContextTypes.DEFAULT_TYPE) -> None:
         s.user_cache.pop(key, None)
 
 
+async def price_guard_job(context: ContextTypes.DEFAULT_TYPE) -> None:
+    """Fixed prices below the provider's cost: stop selling and tell the owner."""
+    s: Services = context.application.bot_data["svc"]
+    try:
+        await s.orders.check_prices()
+    except (G4SError, G4SUnavailable) as exc:
+        log.warning("Price check skipped: %s", exc)
+    except Exception:
+        log.exception("Price check failed")
+
+
 async def invoice_messages_job(context: ContextTypes.DEFAULT_TYPE) -> None:
     """Invoices that ran out: their message in the bot says "⌛ انتهت" and loses the pay button."""
     s: Services = context.application.bot_data["svc"]
