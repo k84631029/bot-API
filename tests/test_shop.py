@@ -1,0 +1,185 @@
+"""Web store: sign-in with a code from the bot, wallet and card checkout."""
+from __future__ import annotations
+
+import re
+from decimal import Decimal
+
+import pytest
+
+from bot import shop_pages as P
+from bot.catalog import Catalog, RuntimeSettings, category_key
+from bot.config import Settings
+from bot.g4s import G4SClient
+from bot.orders import OrderService
+from bot.payments import PaymentService
+from bot.ratelimit import RateLimiter
+from bot.repo import Repo
+from bot.shop import ShopError, ShopService
+from bot.shop_web import _flatten, _params_of
+from bot.store import MemoryStore
+from tests.fakes import FakeG4S, make_crypto
+
+TG = 5551234
+PLAYER = "5398770941"
+
+
+class _Bot:
+    first_name = "TR Store"
+    username = "trstore_bot"
+
+    def __init__(self):
+        self.sent: list[tuple[int, str]] = []
+
+    async def send_message(self, chat_id, text, **kwargs):
+        self.sent.append((chat_id, text))
+
+
+class _App:
+    def __init__(self):
+        self.bot = _Bot()
+
+
+class Env:
+    def __init__(self):
+        self.fake = FakeG4S()
+        self.store = MemoryStore()
+        self.repo = Repo(self.store, make_crypto())
+        self.api = G4SClient("test-token", transport=self.fake.transport())
+        self.catalog = Catalog(self.api)
+        self.runtime = RuntimeSettings(self.repo, Decimal("10"))
+        self.app = _App()
+        self.settings = Settings(bot_token="t", g4s_api_token="test-token", owner_ids=frozenset({1}),
+                                 encryption_keys="x", hmac_key="y",
+                                 webhook_base_url="https://bot.example.com", currency_symbol="ر.س",
+                                 web_store=True)
+        self.orders = OrderService(self.repo, self.api, self.catalog, self.runtime)
+        self.payments = PaymentService(self.settings, self.repo, self.runtime, object(), self.app)
+        self.shop = ShopService(self.settings, self.repo, self.catalog, self.runtime, self.orders,
+                                self.payments, self.api, self.app)
+        self.shop.checkout_limiter = RateLimiter(100)
+        self.payments.after_paid = self.shop.after_paid
+
+    async def login(self) -> str:
+        await self.repo.ensure_user(TG, "ziad", "زياد")
+        assert await self.shop.send_code(TG) == ("sent", 0)
+        code = re.search(r"<code>(\d{6})</code>", self.app.bot.sent[-1][1]).group(1)
+        token, error = await self.shop.verify_code(TG, code)
+        assert token and not error
+        return token
+
+
+@pytest.fixture
+async def env():
+    e = Env()
+    await e.repo.set_products_visible([18, 365], True)
+    yield e
+    await e.api.aclose()
+
+
+async def test_login_with_code_from_bot(env):
+    assert (await env.shop.send_code(TG))[0] == "no_account"
+    await env.repo.ensure_user(TG, "ziad", "زياد")
+    assert await env.shop.send_code(TG) == ("sent", 0)
+    assert (await env.shop.send_code(TG))[0] == "wait"  # one code a minute
+    code = re.search(r"<code>(\d{6})</code>", env.app.bot.sent[-1][1]).group(1)
+    wrong = "000000" if code != "000000" else "111111"
+    assert (await env.shop.verify_code(TG, wrong))[0] is None
+    token, _ = await env.shop.verify_code(TG, code)
+    assert token
+    assert (await env.shop.verify_code(TG, code))[0] is None  # a code works once
+    user = await env.shop.session_user(token)
+    assert user.telegram_id == TG
+    await env.shop.logout(token)
+    assert await env.shop.session_user(token) is None
+
+
+async def test_quote_flags_bad_lines_and_shows_player_name(env):
+    await env.repo.update_settings(name_check=[category_key("PUBG Global ID UC")])
+    quote = await env.shop.quote([
+        {"pid": 18, "qty": 1, "values": [PLAYER]},
+        {"pid": 999, "qty": 1, "values": ["1"]},
+        {"pid": 365, "qty": 100, "values": [""]},
+    ])
+    assert [line.product.id for line in quote.lines] == [18]
+    assert quote.lines[0].player_name
+    assert {e["index"] for e in quote.errors} == {1, 2}
+    with pytest.raises(ShopError):
+        await env.shop.quote([])
+
+
+async def test_wallet_checkout_places_once(env):
+    token = await env.login()
+    items = [{"pid": 18, "qty": 1, "values": [PLAYER]}, {"pid": 365, "qty": 100, "values": [PLAYER]}]
+    total = (await env.shop.quote(items)).total
+    user = await env.shop.session_user(token)
+    with pytest.raises(ShopError):
+        await env.shop.checkout(user, items, str(total), "wallet", "11111111-1111-4111-8111-111111111111")
+    await env.repo.adjust_balance(TG, Decimal("50"), "owner_credit")
+    user = await env.shop.session_user(token)
+    changed = await env.shop.checkout(user, items, "0.01", "wallet", "11111111-1111-4111-8111-111111111111")
+    assert changed["state"] == "price_changed"
+    cid = "22222222-2222-4222-8222-222222222222"
+    result = await env.shop.checkout(user, items, str(total), "wallet", cid)
+    assert result["state"] == "done"
+    assert [r["status"] for r in result["results"]] == ["accept", "accept"]
+    balance = (await env.repo.get_user(TG)).balance
+    assert balance == Decimal("50") - total
+    await env.shop.checkout(user, items, str(total), "wallet", cid)  # double submit
+    assert (await env.repo.get_user(TG)).balance == balance
+    assert len(env.fake.orders) == 2
+
+
+async def test_card_checkout_places_cart_after_payment(env):
+    token = await env.login()
+    await env.repo.adjust_balance(TG, Decimal("5"), "owner_credit")
+    items = [{"pid": 365, "qty": 100, "values": [PLAYER]}]
+    total = (await env.shop.quote(items)).total
+    user = await env.shop.session_user(token)
+    result = await env.shop.checkout(user, items, str(total), "card", "33333333-3333-4333-8333-333333333333")
+    assert result["state"] == "pay"
+    topup_id = result["url"].rsplit("/", 1)[1]
+    topup = await env.repo.get_topup(topup_id)
+    assert topup.amount == max(total - Decimal("5"), env.settings.topup_min)
+    assert await env.shop.return_url(topup_id) == f"/checkout/{topup_id}"
+    assert not env.fake.orders  # nothing placed before the money arrives
+
+    paid = await env.repo.apply_payment({"order_id": f"{topup_id}-1", "txn": "T1", "type": "PURCHASE",
+                                         "status": "Approved", "amount": topup.amount, "reason": ""})
+    assert paid.result == "paid"
+    await env.shop.after_paid(paid.topup)
+    await env.shop.after_paid(paid.topup)  # a repeated notice places nothing more
+    assert len(env.fake.orders) == 1
+    assert await env.shop.checkout_state(topup_id, user) == "done"
+    assert (await env.repo.get_user(TG)).balance == Decimal("5") + topup.amount - total
+
+
+async def test_pages_render(env):
+    token = await env.login()
+    user = await env.shop.session_user(token)
+    cats = await env.shop.categories()
+    info, cat = await env.shop.product(365)
+    ctx = {"store": "TR Store", "bot_username": "trstore_bot",
+           "user": {"name": user.first_name, "balance_text": env.shop.money(user.balance)}}
+    pages = [
+        P.home(ctx, cats, env.shop.money), P.games(ctx, cats), P.category(ctx, cat, env.shop.money),
+        P.product(ctx, info, cat, env.shop.money), P.cart(ctx, True, "10"), P.login(ctx, "/cart"),
+        P.orders(ctx, [], env.shop.money, _params_of, _flatten),
+        P.account(ctx, user, [], env.shop.money), P.waiting(ctx, "a" * 32),
+        P.home({"store": "S", "bot_username": "", "user": None}, [], env.shop.money),
+    ]
+    for body in pages:
+        assert body.startswith("<!doctype html>") and body.rstrip().endswith("</html>")
+        assert "<script>" not in body  # strict CSP: no inline scripts
+
+
+async def test_closed_store_refuses_checkout(env):
+    token = await env.login()
+    user = await env.shop.session_user(token)
+    await env.repo.update_settings(store_open=False)
+    env.runtime.invalidate()
+    with pytest.raises(ShopError):
+        await env.shop.checkout(user, [{"pid": 18, "qty": 1, "values": [PLAYER]}], "1.21", "wallet",
+                                "0" * 8 + "-0000-4000-8000-" + "0" * 12)
+    await env.repo.update_settings(category_images={category_key("PUBG Global ID UC"): "/img/abc"})
+    env.runtime.invalidate()
+    assert any(c["image"] == "/img/abc" for c in await env.shop.categories())

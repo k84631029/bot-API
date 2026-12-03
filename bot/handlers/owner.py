@@ -66,9 +66,18 @@ async def _audit(context, update: Update, action: str, details: str) -> None:
     await svc(context).repo.log_owner(update.effective_user.id, action, details)
 
 
-def _panel_markup(maintenance: bool) -> InlineKeyboardMarkup:
+def _web_panel_url(context) -> str:
+    """The owner web panel's address, when the bot runs it."""
+    base = (svc(context).settings.webhook_base_url or "").rstrip("/")
+    if "admin" not in context.application.bot_data or not base.startswith("https://"):
+        return ""
+    return base + "/admin"
+
+
+def _panel_markup(maintenance: bool, web_url: str = "") -> InlineKeyboardMarkup:
     b = InlineKeyboardButton
-    return InlineKeyboardMarkup([
+    web = [[b("🌐 لوحة المالك على الموقع", url=web_url)]] if web_url else []
+    return InlineKeyboardMarkup(web + [
         [b("📊 الإحصائيات", callback_data="a:st")],
         [b("💰 شحن رصيد عميل", callback_data="a:cr"), b("➖ خصم من عميل", callback_data="a:db")],
         [b("👥 العملاء", callback_data="a:cl:0"), b("⛔ العملاء المحظورين", callback_data="a:cb:0")],
@@ -102,7 +111,7 @@ async def panel(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     await reply(update, "🛠 <b>لوحة المالك</b>\n\n"
                         f"الحالة: {status}\nنسبة الربح: {margin}%\n"
                         f"المنتجات المعروضة للعملاء: {shown}\n\nاختر من الأزرار:",
-                reply_markup=_panel_markup(maintenance))
+                reply_markup=_panel_markup(maintenance, _web_panel_url(context)))
 
 
 @owner_only
@@ -126,7 +135,7 @@ async def panel_button(update: Update, context: ContextTypes.DEFAULT_TYPE) -> No
         s = svc(context)
         new = not await s.runtime.maintenance()
         await _set_maintenance(update, context, new)
-        await q.edit_message_reply_markup(_panel_markup(new))
+        await q.edit_message_reply_markup(_panel_markup(new, _web_panel_url(context)))
     elif action == "logs":
         await logs(update, context)
     elif action == "rf" and UUID_RE.match(arg):
@@ -968,7 +977,34 @@ _BUTTONS = {
     "ys": lambda u, c, a: _btn_set_limit(u, c, a),
     "yc": lambda u, c, a: _btn_custom_limit(u, c, a),
     "yl": lambda u, c, a: _topups_list(u, c),
+    "wk": lambda u, c, a: _web_action(u, c, a, approve=True),
+    "wx": lambda u, c, a: _web_action(u, c, a, approve=False),
+    "wl": lambda u, c, a: _web_logout_all(u, c),
 }
+
+
+async def _web_logout_all(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    admin = context.application.bot_data.get("admin")
+    if admin is None:
+        return
+    count = await admin.logout_all()
+    await admin.log(update.effective_user.id, "logout_all", str(count))
+    await reply(update, f"🚪 انتهت كل جلسات لوحة الموقع ({count}). أي أحد داخل لازم يسجّل من جديد.")
+
+
+async def _web_action(update: Update, context: ContextTypes.DEFAULT_TYPE, action_id: str,
+                      approve: bool) -> None:
+    """✅ / ❌ on an action asked from the owner web panel."""
+    admin = context.application.bot_data.get("admin")
+    if admin is None:
+        return
+    result = await admin.decide(action_id, update.effective_user.id, approve)
+    q = update.callback_query
+    try:
+        await q.edit_message_text((q.message.text_html if q.message else "") + "\n\n" + esc(result),
+                                  parse_mode="HTML")
+    except BadRequest:
+        await reply(update, esc(result))
 
 
 

@@ -116,6 +116,10 @@ class Settings:
     # me+<telegram id>@gmail.com; empty = an address on the bot's own host
     # that receives nothing.
     topup_email: str = ""
+    # The website store (same accounts and wallet as the bot). Needs online
+    # payments to be ready, since it is served by the same web server. The
+    # owner opens / closes it from the web panel; WEB_STORE=0 removes it.
+    web_store: bool = False
 
     @property
     def use_webhook(self) -> bool:
@@ -184,4 +188,5 @@ def load_settings() -> Settings:
         topup_presets=tuple(p for p in presets if p > 0),
         topup_minutes=max(5, _int("TOPUP_MINUTES", 30)),
         topup_email=os.environ.get("TOPUP_EMAIL", "").strip(),
+        web_store=os.environ.get("WEB_STORE", "1").strip().lower() not in ("0", "false", "no", "off"),
     )

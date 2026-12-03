@@ -1,0 +1,248 @@
+"""HTML pieces of the owner web panel. Same tokens as the store (shop_assets);
+the panel's own rules are in ADMIN_CSS, served from /s/admin.css. Every value
+that comes from data is escaped by the caller with esc()."""
+from __future__ import annotations
+
+import hashlib
+
+from .shop_pages import esc, icon
+
+ADMIN_CSS = r"""
+body{padding-bottom:32px}
+.wrap{max-width:980px}
+.adm-bar{position:sticky;top:0;z-index:20;background:var(--surface);border-bottom:1px solid var(--line)}
+.adm-bar .bar__in{height:60px}
+.adm-title{font:700 24px/32px var(--f-head);margin:20px 0 16px}
+main>.back{margin-top:16px;margin-bottom:0}
+main>.back+.adm-title{margin-top:8px}
+.tbl td:first-child{min-width:96px}
+.adm-sub{color:var(--muted);font-size:14px;line-height:22px;margin-bottom:20px}
+.tiles{display:grid;grid-template-columns:repeat(2,1fr);gap:12px;list-style:none;margin:0;padding:0}
+@media (min-width:640px){.tiles{grid-template-columns:repeat(3,1fr)}}
+@media (min-width:900px){.tiles{grid-template-columns:repeat(4,1fr)}}
+.tile{display:grid;gap:8px;align-content:start;min-height:112px;padding:16px;border-radius:var(--r-card);background:var(--surface);
+  box-shadow:var(--shadow);transition:transform .15s var(--ease)}
+.tile:active{transform:scale(.98)}
+.tile__ic{display:grid;place-items:center;width:40px;height:40px;border-radius:12px;background:var(--primary-tint);color:var(--primary)}
+.tile b{font:600 15px/22px var(--f-head)}
+.tile small{color:var(--muted);font-size:12px;line-height:18px}
+.tile--warn .tile__ic{background:var(--bad-bg);color:var(--bad)}
+.group{font:600 13px/20px var(--f-text);color:var(--muted);margin:24px 0 10px}
+.panel{background:var(--surface);border-radius:var(--r-card);box-shadow:var(--shadow);padding:16px;margin-bottom:16px}
+.panel h2{font-size:17px;line-height:26px;margin-bottom:12px}
+.panel p+p{margin-top:8px}
+.kpis{display:grid;grid-template-columns:repeat(2,1fr);gap:10px;margin-bottom:16px}
+@media (min-width:640px){.kpis{grid-template-columns:repeat(4,1fr)}}
+.kpi{background:var(--surface);border-radius:var(--r-card);box-shadow:var(--shadow);padding:14px}
+.kpi small{color:var(--muted);font-size:13px}
+.kpi b{display:block;font:700 22px/30px var(--f-head);font-variant-numeric:tabular-nums}
+.tbl-wrap{overflow-x:auto;margin:0 -16px;padding:0 16px}
+.tbl{width:100%;border-collapse:collapse;font-size:14px;line-height:22px}
+.tbl th{text-align:start;color:var(--muted);font-weight:600;padding:8px 10px;border-bottom:1px solid var(--line);white-space:nowrap}
+.tbl td{padding:10px;border-bottom:1px solid var(--line);vertical-align:middle}
+.tbl tr:last-child td{border-bottom:0}
+.tbl .n{font-family:var(--f-head);font-variant-numeric:tabular-nums;white-space:nowrap}
+.tbl a{color:var(--primary);font-weight:600}
+.row-actions{display:flex;flex-wrap:wrap;gap:6px}
+.inline{display:inline-flex;gap:6px;align-items:center;margin:0}
+.inline input{height:40px;padding:0 10px;border:1px solid var(--line);border-radius:var(--r-field);width:120px;font:500 15px/1 var(--f-text);background:var(--surface)}
+.inline input:focus{outline:none;border-color:var(--primary);box-shadow:0 0 0 3px var(--primary-tint)}
+.btn--danger{background:var(--bad);border-color:var(--bad);color:#fff}
+.btn--ok{background:var(--ok);border-color:var(--ok);color:#fff}
+.btn--xs{height:36px;padding:0 12px;font-size:13px;border-radius:10px}
+.form{display:grid;gap:14px;max-width:480px}
+.flash{display:flex;gap:8px;align-items:flex-start;padding:12px 14px;border-radius:var(--r-card);margin-bottom:16px;font-size:14px;line-height:22px}
+.flash--ok{background:var(--ok-bg);color:var(--ok)}
+.flash--bad{background:var(--bad-bg);color:var(--bad)}
+.flash--wait{background:var(--warn-bg);color:var(--warn)}
+.state{display:inline-flex;align-items:center;gap:6px;height:28px;padding:0 12px;border-radius:var(--r-pill);font:700 13px/1 var(--f-text)}
+.state--on{background:var(--ok-bg);color:var(--ok)}
+.state--off{background:var(--bad-bg);color:var(--bad)}
+.switch-row{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.pager{display:flex;gap:8px;justify-content:center;margin-top:12px}
+.thumb{width:44px;height:44px;border-radius:22%;object-fit:cover;background:var(--bg)}
+details.more-box summary{cursor:pointer;color:var(--primary);font-weight:600;list-style:none}
+details.more-box summary::-webkit-details-marker{display:none}
+.hint-box{color:var(--muted);font-size:13px;line-height:20px}
+.mono{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:13px}
+"""
+
+ADMIN_CSS_VERSION = hashlib.sha1(ADMIN_CSS.encode()).hexdigest()[:10]
+
+# The panel's pages, in the same groups as the bot's owner panel.
+TILES = [
+    ("الأرقام", [
+        ("/admin/stats", "📊", "الإحصائيات", "المبيعات والربح والتقرير اليومي", "bolt"),
+        ("/admin/provider", "💳", "رصيدي عند المزود", "الرصيد والتحقق من المعلّقة", "wallet"),
+    ]),
+    ("العملاء والأرصدة", [
+        ("/admin/credit", "💰", "شحن رصيد عميل", "يتأكد من البوت قبل التنفيذ", "plus"),
+        ("/admin/debit", "➖", "خصم من عميل", "يتأكد من البوت قبل التنفيذ", "wallet"),
+        ("/admin/customers", "👥", "العملاء", "القائمة وبطاقة كل عميل", "user"),
+        ("/admin/find", "👤", "إدارة عميل", "ابحث بالآيدي", "search"),
+        ("/admin/banned", "⛔", "العملاء المحظورين", "وفك الحظر", "lock"),
+        ("/admin/invoices", "🧾", "فواتير العملاء", "أعلى 10 بالفواتير", "card"),
+        ("/admin/transfers", "🔄", "التحويل بين العملاء", "التشغيل والقرارات", "send"),
+        ("/admin/blocked", "🚫", "آيديات محظورة", "آيديات لاعبين ممنوعة", "shield"),
+    ]),
+    ("المنتجات والأسعار", [
+        ("/admin/products", "🧩", "المنتجات المعروضة", "الإظهار والأسماء", "apps"),
+        ("/admin/margin", "📈", "نسبة الربح", "النسبة الدائمة", "bolt"),
+        ("/admin/prices", "🎯", "أسعار المنتجات", "السعر الثابت", "coin"),
+        ("/admin/name-check", "🔍", "تحقق اسم اللاعب", "لكل قسم", "search"),
+    ]),
+    ("الطلبات", [
+        ("/admin/open-orders", "📋", "الطلبات المعلّقة", "اللي ما اكتملت", "box"),
+        ("/admin/order", "🔎", "بحث عن طلب", "برقم الطلب", "search"),
+    ]),
+    ("الدفع والمتجر", [
+        ("/admin/payments", "💳", "الدفع الإلكتروني", "التشغيل والحدود والفواتير", "card"),
+        ("/admin/store", "🛍️", "المتجر على الموقع", "الفتح والإغلاق وصور الألعاب", "bag"),
+    ]),
+    ("النظام", [
+        ("/admin/maintenance", "🛠️", "الصيانة", "إيقاف البيع مؤقتاً", "lock"),
+        ("/admin/logs", "📜", "سجل المالك", "كل اللي تغيّر", "box"),
+    ]),
+]
+
+FLASH = {
+    "saved": ("ok", "تم الحفظ."),
+    "on": ("ok", "تم التشغيل."),
+    "off": ("ok", "تم الإيقاف."),
+    "bad": ("bad", "قيمة غير صالحة."),
+    "notfound": ("bad", "غير موجود."),
+    "csrf": ("bad", "انتهت صلاحية الصفحة. حدّثها وحاول مرة ثانية."),
+    "provider": ("bad", "تعذّر الاتصال بالمزود الحين، جرّب بعد شوي."),
+    "image": ("ok", "تم رفع الصورة."),
+    "image_del": ("ok", "انحذفت الصورة."),
+    "image_bad": ("bad", "الصورة لازم تكون PNG أو JPG أو WebP، وحجمها 300 كيلوبايت أو أقل."),
+    "blocked": ("ok", "انحظر الآيدي."),
+    "exists": ("bad", "موجود من قبل."),
+    "unblocked": ("ok", "انفك حظر الآيدي."),
+    "recheck": ("ok", "تم التحقق من الطلبات المعلّقة."),
+}
+
+
+def shell(title: str, body: str, *, signed_in: bool = True, csrf: str = "", home: bool = False,
+          refresh: int | None = None, flash: str = "") -> str:
+    back = "" if home or not signed_in else (
+        f'<a class="back" href="/admin">{icon("chevron")}لوحة المالك</a>')
+    logout = (f'<form method="post" action="/admin/logout" class="inline"><input type="hidden" name="csrf" '
+              f'value="{esc(csrf)}"><button class="btn btn--sm" type="submit">{icon("logout")}خروج</button></form>'
+              if signed_in else "")
+    meta = f'<meta http-equiv="refresh" content="{refresh}">' if refresh else ""
+    note = ""
+    if flash in FLASH:
+        tone, text = FLASH[flash]
+        note = f'<div class="flash flash--{tone}" role="status">{esc(text)}</div>'
+    return f"""<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="robots" content="noindex,nofollow">
+<meta name="referrer" content="same-origin">
+{meta}
+<title>{esc(title)} | لوحة المالك</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&family=Readex+Pro:wght@500;600;700&display=swap">
+<link rel="stylesheet" href="/s/app.css">
+<link rel="stylesheet" href="/s/admin.css?v={ADMIN_CSS_VERSION}">
+</head>
+<body>
+<header class="adm-bar"><div class="wrap bar__in">
+  <a class="brand" href="/admin"><span class="brand__mark">{icon("shield")}</span><span>لوحة المالك</span></a>
+  <div class="bar__end">{logout}</div>
+</div></header>
+<main class="wrap">{back}<h1 class="adm-title">{esc(title)}</h1>{note}{body}</main>
+</body>
+</html>"""
+
+
+def home(kpis: list[tuple[str, str]], maintenance: bool, csrf: str, flash: str = "") -> str:
+    k = "".join(f'<div class="kpi"><small>{esc(a)}</small><b>{esc(b)}</b></div>' for a, b in kpis)
+    groups = ""
+    for title, items in TILES:
+        cells = ""
+        for href, _emoji, name, sub, ic in items:
+            warn = " tile--warn" if href == "/admin/maintenance" and maintenance else ""
+            sub_text = "🔴 الصيانة شغّالة الحين" if warn else sub
+            cells += (f'<li><a class="tile{warn}" href="{href}"><span class="tile__ic">{icon(ic)}</span>'
+                      f'<b>{esc(name)}</b><small>{esc(sub_text)}</small></a></li>')
+        groups += f'<p class="group">{esc(title)}</p><ul class="tiles" role="list">{cells}</ul>'
+    body = f'<p class="adm-sub">آخر 24 ساعة</p><div class="kpis">{k}</div>{groups}'
+    return shell("لوحة المالك", body, csrf=csrf, home=True, flash=flash)
+
+
+def panel(title: str, inner: str) -> str:
+    head = f"<h2>{esc(title)}</h2>" if title else ""
+    return f'<section class="panel">{head}{inner}</section>'
+
+
+def table(headers: list[str], rows: list[list[str]], empty: str = "ما فيه بيانات.") -> str:
+    """Cells are HTML that the caller already escaped."""
+    if not rows:
+        return f'<p class="muted">{esc(empty)}</p>'
+    head = ("<thead><tr>" + "".join(f"<th>{esc(h)}</th>" for h in headers) + "</tr></thead>"
+            if any(headers) else "")
+    body = "".join("<tr>" + "".join(f"<td>{c}</td>" for c in r) + "</tr>" for r in rows)
+    return f'<div class="tbl-wrap"><table class="tbl">{head}<tbody>{body}</tbody></table></div>'
+
+
+def post(action: str, csrf: str, label: str, *, fields: dict | None = None, style: str = "",
+         size: str = "btn--xs", extra: str = "") -> str:
+    """A one-button form (hidden fields + submit)."""
+    hidden = "".join(f'<input type="hidden" name="{esc(k)}" value="{esc(v)}">' for k, v in (fields or {}).items())
+    return (f'<form method="post" action="{esc(action)}" class="inline">'
+            f'<input type="hidden" name="csrf" value="{esc(csrf)}">{hidden}{extra}'
+            f'<button class="btn {size} {style}" type="submit">{label}</button></form>')
+
+
+def switch(action: str, csrf: str, on: bool, what: str) -> str:
+    state = ('<span class="state state--on">🟢 شغّال</span>' if on
+             else '<span class="state state--off">🔴 متوقف</span>')
+    button = post(action, csrf, ("إيقاف " if on else "تشغيل ") + what, fields={"on": "0" if on else "1"},
+                  style="btn--danger" if on else "btn--ok", size="btn--sm")
+    return f'<div class="switch-row"><div><b>{esc(what)}</b> {state}</div>{button}</div>'
+
+
+def field(name: str, label: str, *, value: str = "", placeholder: str = "", inputmode: str = "",
+          type_: str = "text", required: bool = True, ltr: bool = False) -> str:
+    mode = f' inputmode="{inputmode}"' if inputmode else ""
+    direction = ' dir="ltr"' if ltr else ' dir="auto"'
+    req = " required" if required else ""
+    return (f'<label class="field"><span>{esc(label)}</span><input name="{esc(name)}" type="{type_}"'
+            f' value="{esc(value)}" placeholder="{esc(placeholder)}"{mode}{direction}{req} autocomplete="off"></label>')
+
+
+def form(action: str, csrf: str, inner: str, button: str, *, style: str = "btn--primary",
+         multipart: bool = False) -> str:
+    enc = ' enctype="multipart/form-data"' if multipart else ""
+    return (f'<form method="post" action="{esc(action)}" class="form"{enc}>'
+            f'<input type="hidden" name="csrf" value="{esc(csrf)}">{inner}'
+            f'<button class="btn {style}" type="submit">{button}</button></form>')
+
+
+def pager(base: str, page: int, pages: int) -> str:
+    if pages <= 1:
+        return ""
+    prev = (f'<a class="btn btn--sm" href="{base}?page={page - 1}">السابق</a>' if page > 0 else "")
+    nxt = (f'<a class="btn btn--sm" href="{base}?page={page + 1}">التالي</a>' if page + 1 < pages else "")
+    return f'<div class="pager">{prev}<span class="muted" style="align-self:center">صفحة {page + 1} من {pages}</span>{nxt}</div>'
+
+
+def login(step: str, tg: str = "", error: str = "") -> str:
+    err = f'<p class="form-error" role="alert">{esc(error)}</p>' if error else ""
+    if step == "code":
+        inner = (f'<input type="hidden" name="tg" value="{esc(tg)}">'
+                 f'<p class="muted">إذا الآيدي لمالك، وصلك كود في البوت.</p>'
+                 + field("code", "الكود", placeholder="000000", inputmode="numeric", ltr=True) + err)
+        box = form("/admin/login/verify", "", inner, "دخول")
+    else:
+        inner = (field("tg", "آيدي تيليجرام حق المالك", placeholder="123456789", inputmode="numeric", ltr=True)
+                 + err)
+        box = form("/admin/login", "", inner, "أرسل الكود للبوت")
+    body = panel("", '<p class="muted" style="margin-bottom:16px">الدخول للمالك بس. الكود يوصلك في البوت، '
+                     'والجلسة تنتهي بعد 12 ساعة.</p>' + box)
+    return shell("دخول لوحة المالك", body, signed_in=False)

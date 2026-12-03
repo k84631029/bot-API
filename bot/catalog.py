@@ -116,7 +116,7 @@ class RuntimeSettings:
         return self._cache
 
     def invalidate(self) -> None:
-        self._loaded_at = 0.0
+        self._loaded_at = float("-inf")
 
     async def maintenance(self) -> bool:
         return bool((await self._get()).get("maintenance", False))
@@ -154,6 +154,10 @@ class RuntimeSettings:
     async def product_name(self, product: Product) -> str:
         """Owner's custom name for the product, else the provider's."""
         return ((await self._get()).get("product_names") or {}).get(str(product.id)) or product.name
+
+    async def store_open(self) -> bool:
+        """The website store; on unless the owner closed it."""
+        return bool((await self._get()).get("store_open", True))
 
     async def transfers_enabled(self) -> bool:
         return bool((await self._get()).get("transfers_enabled", False))

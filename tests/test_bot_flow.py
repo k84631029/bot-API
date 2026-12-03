@@ -951,7 +951,7 @@ async def test_fixed_price_below_cost_stops_the_product(h):
     assert len(h.tg.sent(OWNER)) == before
 
     h.g4s.products[0]["price"] = 1.5  # the cost moves again: one alert
-    h.svc.catalog._loaded_at = 0
+    h.svc.catalog._loaded_at = float("-inf")
     await h.svc.orders.check_prices()
     assert "توقف عن البيع" in h.tg.last_text(OWNER) and "1.5" in h.tg.last_text(OWNER)
     count = len(h.tg.sent(OWNER))
@@ -959,7 +959,7 @@ async def test_fixed_price_below_cost_stops_the_product(h):
     assert len(h.tg.sent(OWNER)) == count
 
     h.g4s.products[0]["price"] = 0.9  # cheaper than the fixed price again
-    h.svc.catalog._loaded_at = 0
+    h.svc.catalog._loaded_at = float("-inf")
     await h.svc.orders.check_prices()
     assert "رجع للبيع" in h.tg.last_text(OWNER)
     assert "1.00" in await _customer_price_of_18(h)
