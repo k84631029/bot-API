@@ -1,0 +1,552 @@
+"""Web store: catalog for the website, sign-in with a code sent by the bot,
+cart quotes and checkout.
+
+The website and the bot share one account and one wallet: a customer signs in
+with their Telegram ID and a one-time code the bot sends them. Checkout pays
+from the wallet; when the wallet is short, an EdfaPay invoice for the
+difference is opened, and the cart is placed from the wallet automatically
+once the signed payment notice has credited it (`after_paid`). Orders go
+through OrderService exactly like bot orders, so refunds, reconciliation and
+notifications are the same.
+"""
+from __future__ import annotations
+
+import hmac
+import json
+import logging
+import re
+import secrets
+import time
+import uuid
+from dataclasses import dataclass, field
+from datetime import timedelta
+from decimal import ROUND_UP, Decimal
+
+from .catalog import Catalog, RuntimeSettings, category_key
+from .g4s import G4SClient, G4SError, G4SUnavailable, Product
+from .money import CENT, ZERO, fmt, to_decimal
+from .orders import OrderRejectedBeforeDebit, OrderService, PlayerBlocked, PriceChanged
+from .payments import PaymentService
+from .ratelimit import RateLimiter
+from .repo import InsufficientFunds, Order, Repo, User, UserBanned, UserNotFound, utcnow
+from .store import Tx
+
+log = logging.getLogger(__name__)
+
+CODES, SESSIONS, CHECKOUTS = "web_codes", "web_sessions", "web_checkouts"
+CODE_TTL = timedelta(minutes=5)
+CODE_ATTEMPTS = 5
+CODE_RESEND_SECONDS = 60
+CODES_PER_HOUR = 6
+SESSION_TTL = timedelta(days=30)
+MAX_ITEMS = 10
+MAX_QTY_CHOICES = 30
+MAX_PARAM_LEN = 120
+NAME_CACHE_SECONDS = 600
+PLAYER_ID_LABEL = "ايدي الشحن"
+_AR_DIGITS = str.maketrans("٠١٢٣٤٥٦٧٨٩", "0123456789")
+_TG_ID_RE = re.compile(r"^\d{5,15}$")
+_CHECKOUT_NS = uuid.UUID("6f1c2b9e-3d47-4a8e-9b51-7c0e2f4a8d13")
+
+
+def field_label(provider_label: str, index: int) -> str:
+    """Same wording as the bot: the first field is always the player ID."""
+    if index == 0:
+        return PLAYER_ID_LABEL
+    return provider_label.strip().rstrip(":：").strip()
+
+
+def parse_tg_id(raw) -> int | None:
+    text = "".join(str(raw or "").split()).translate(_AR_DIGITS)
+    return int(text) if _TG_ID_RE.match(text) else None
+
+
+def parse_code(raw) -> str | None:
+    text = "".join(str(raw or "").split()).translate(_AR_DIGITS)
+    return text if re.fullmatch(r"\d{6}", text) else None
+
+
+def line_uuid(checkout_id: str, index: int) -> str:
+    """Stable order id per cart line: a repeated checkout never charges twice."""
+    return str(uuid.uuid5(_CHECKOUT_NS, f"{checkout_id}:{index}"))
+
+
+@dataclass
+class CartLine:
+    index: int
+    product: Product
+    name: str
+    category: str
+    qty: int
+    values: list[str]
+    labels: list[str]
+    total: Decimal
+    player_name: str = ""
+
+
+@dataclass
+class Quote:
+    lines: list[CartLine] = field(default_factory=list)
+    errors: list[dict] = field(default_factory=list)  # {"index", "message"}
+
+    @property
+    def total(self) -> Decimal:
+        return sum((line.total for line in self.lines), ZERO)
+
+
+class ShopError(Exception):
+    """A message for the customer (Arabic); nothing was charged."""
+
+
+class ShopService:
+    def __init__(self, settings, repo: Repo, catalog: Catalog, runtime: RuntimeSettings,
+                 orders: OrderService, payments: PaymentService, api: G4SClient, app):
+        self.settings = settings
+        self.repo = repo
+        self.catalog = catalog
+        self.runtime = runtime
+        self.orders = orders
+        self.payments = payments
+        self.api = api
+        self.app = app
+        self.checkout_limiter = RateLimiter(6)
+        self._names: dict[str, tuple[float, str]] = {}
+
+    # -- small helpers ----------------------------------------------------------
+    def money(self, amount: Decimal) -> str:
+        return fmt(amount, self.settings.currency_symbol)
+
+    def is_owner(self, telegram_id: int) -> bool:
+        return telegram_id in self.settings.owner_ids
+
+    @property
+    def store_name(self) -> str:
+        return self.payments.store_name or "TR Store"
+
+    @property
+    def bot_username(self) -> str:
+        return self.payments.bot_username
+
+    async def _send(self, chat_id: int, text: str) -> bool:
+        try:
+            await self.app.bot.send_message(chat_id, text, parse_mode="HTML",
+                                            disable_web_page_preview=True)
+            return True
+        except Exception as exc:  # blocked the bot, never started it, ...
+            log.info("Could not message %s from the web store: %s", chat_id, exc)
+            return False
+
+    # -- catalog ------------------------------------------------------------------
+    async def visible_ids(self) -> frozenset[int]:
+        """Same rule as the bot: shown by the owner and not selling below cost."""
+        visible = await self.runtime.visible_products()
+        if not await self.runtime.fixed_prices():
+            return visible
+        return visible - await self.runtime.losing_ids(await self.catalog.all_products())
+
+    @staticmethod
+    def min_qty(p: Product) -> int:
+        if p.qty.kind == "choices":
+            return p.qty.choices[0]
+        return p.qty.min if p.qty.kind == "range" else 1
+
+    async def product_info(self, p: Product) -> dict:
+        info = {
+            "id": p.id,
+            "name": await self.runtime.product_name(p),
+            "price": await self.runtime.price(p, self.min_qty(p)),
+            "qty_kind": p.qty.kind,
+            "qty_choices": list(p.qty.choices[:MAX_QTY_CHOICES]),
+            "qty_min": p.qty.min,
+            "qty_max": p.qty.max,
+            "fields": [field_label(label, i) for i, label in enumerate(p.params)],
+            "category_key": category_key(p.category_name),
+        }
+        return info
+
+    async def categories(self) -> list[dict]:
+        """Visible categories with their products, cheapest first."""
+        images = (await self.repo.get_settings()).get("category_images") or {}
+        out = []
+        for cat in await self.catalog.categories(await self.visible_ids()):
+            products = [await self.product_info(p) for p in cat.products]
+            image = str(images.get(cat.key) or "")
+            out.append({
+                "key": cat.key,
+                "name": await self.runtime.category_name(cat),
+                "image": image if image.startswith("https://") else "",
+                "products": products,
+                "from_price": min((p["price"] for p in products), default=ZERO),
+            })
+        return out
+
+    async def category(self, key: str) -> dict | None:
+        return next((c for c in await self.categories() if c["key"] == key), None)
+
+    async def product(self, product_id: int) -> tuple[dict, dict] | None:
+        """(product info, its category) for a product customers may buy."""
+        for cat in await self.categories():
+            for info in cat["products"]:
+                if info["id"] == product_id:
+                    return info, cat
+        return None
+
+    # -- sign in with a code from the bot ------------------------------------------------
+    def _code_tag(self, uhash: str, code: str) -> str:
+        return self.repo.crypto.tag("webcode", f"{uhash}:{code}")
+
+    async def send_code(self, telegram_id: int) -> tuple[str, int]:
+        """Send a sign-in code through the bot. Returns (state, seconds):
+        sent | wait (seconds until a new code may be sent) | no_account |
+        banned | limit | unreachable."""
+        user = await self.repo.get_user(telegram_id)
+        if user is None:
+            return "no_account", 0
+        if user.banned:
+            return "banned", 0
+        uhash = user.hash
+        code = f"{secrets.randbelow(1_000_000):06d}"
+        now = utcnow()
+
+        async def fn(tx: Tx):
+            doc = await tx.get(CODES, uhash) or {}
+            sent_at = doc.get("sent_at")
+            if sent_at and (now - sent_at).total_seconds() < CODE_RESEND_SECONDS:
+                return "wait", CODE_RESEND_SECONDS - int((now - sent_at).total_seconds())
+            hour_start = doc.get("hour_start")
+            count = int(doc.get("hour_count", 0))
+            if not hour_start or now - hour_start > timedelta(hours=1):
+                hour_start, count = now, 0
+            if count >= CODES_PER_HOUR:
+                return "limit", 0
+            tx.set(CODES, uhash, {
+                "code_tag": self._code_tag(uhash, code),
+                "expires_at": now + CODE_TTL,
+                "expire_at": now + timedelta(days=1),
+                "attempts": 0,
+                "sent_at": now,
+                "hour_start": hour_start,
+                "hour_count": count + 1,
+            })
+            return "sent", 0
+
+        state, seconds = await self.repo.store.run_transaction(fn)
+        if state != "sent":
+            return state, seconds
+        minutes = int(CODE_TTL.total_seconds() // 60)
+        ok = await self._send(telegram_id,
+                              f"🔐 <b>كود الدخول لموقع {self.store_name}</b>\n\n"
+                              f"<code>{code}</code>\n\n"
+                              f"صالح {minutes} دقائق. لا تعطيه لأي أحد.\n"
+                              "إذا ما طلبت الدخول تجاهل هذه الرسالة.")
+        if not ok:
+            await self.repo.store.delete(CODES, uhash)
+            return "unreachable", 0
+        await self.repo.log_user(telegram_id, "web_code_sent")
+        return "sent", 0
+
+    async def verify_code(self, telegram_id: int, code: str) -> tuple[str | None, str]:
+        """Returns (session token, "") or (None, Arabic error)."""
+        uhash = self.repo.user_hash(telegram_id)
+        now = utcnow()
+        token = secrets.token_urlsafe(32)
+        session_id = self.repo.crypto.tag("websession", token)
+        given = self._code_tag(uhash, code)
+
+        async def fn(tx: Tx):
+            doc = await tx.get(CODES, uhash)
+            user = await tx.get("users", uhash)
+            if doc is None or doc.get("used") or doc["expires_at"] <= now:
+                return "expired"
+            if user is None or user.get("banned"):
+                return "banned"
+            attempts = int(doc.get("attempts", 0))
+            if attempts >= CODE_ATTEMPTS:
+                return "too_many"
+            if not hmac.compare_digest(given, doc.get("code_tag", "")):
+                tx.merge(CODES, uhash, {"attempts": attempts + 1})
+                return "wrong"
+            tx.merge(CODES, uhash, {"used": True, "attempts": attempts + 1})
+            tx.set(SESSIONS, session_id, {"user_hash": uhash, "created_at": now,
+                                          "expires_at": now + SESSION_TTL,
+                                          "expire_at": now + SESSION_TTL})
+            return "ok"
+
+        result = await self.repo.store.run_transaction(fn)
+        errors = {
+            "expired": "الكود انتهى أو غير موجود. اطلب كود جديد.",
+            "banned": "هذا الحساب موقوف.",
+            "too_many": "محاولات كثيرة. اطلب كود جديد.",
+            "wrong": "الكود غير صحيح.",
+        }
+        if result != "ok":
+            return None, errors[result]
+        await self.repo.log_user(telegram_id, "web_login")
+        await self._send(telegram_id, f"✅ تم تسجيل الدخول لموقع {self.store_name}.\n"
+                                      "إذا ما كنت أنت، تواصل مع الدعم فوراً.")
+        return token, ""
+
+    async def session_user(self, token: str | None) -> User | None:
+        if not token or len(token) > 100:
+            return None
+        doc = await self.repo.store.get(SESSIONS, self.repo.crypto.tag("websession", token))
+        if doc is None or doc["expires_at"] <= utcnow():
+            return None
+        user = await self.repo.get_user_by_hash(doc["user_hash"])
+        if user is None or user.banned:
+            return None
+        return user
+
+    async def logout(self, token: str | None) -> None:
+        if token and len(token) <= 100:
+            await self.repo.store.delete(SESSIONS, self.repo.crypto.tag("websession", token))
+
+    # -- cart ------------------------------------------------------------------------
+    async def player_name(self, p: Product, values: list[str]) -> str:
+        """PUBG name behind the player ID, for categories where the owner turned it on."""
+        if not values or not await self.runtime.name_check(category_key(p.category_name)):
+            return ""
+        key = values[0]
+        hit = self._names.get(key)
+        if hit and time.monotonic() - hit[0] < NAME_CACHE_SECONDS:
+            return hit[1]
+        name = await self.api.check_name("pubgm", key) or ""
+        if len(self._names) > 2000:
+            self._names.clear()
+        self._names[key] = (time.monotonic(), name)
+        return name
+
+    @staticmethod
+    def _clean_items(raw) -> list[dict]:
+        if not isinstance(raw, list) or not raw:
+            raise ShopError("السلة فاضية.")
+        if len(raw) > MAX_ITEMS:
+            raise ShopError(f"أقصى عدد في السلة {MAX_ITEMS} منتجات.")
+        items = []
+        for item in raw:
+            if not isinstance(item, dict):
+                raise ShopError("السلة فيها بيانات غير صالحة.")
+            try:
+                pid, qty = int(item.get("pid")), int(item.get("qty", 1))
+            except (TypeError, ValueError):
+                raise ShopError("السلة فيها بيانات غير صالحة.") from None
+            values = item.get("values") or []
+            if not isinstance(values, list):
+                raise ShopError("السلة فيها بيانات غير صالحة.")
+            items.append({"pid": pid, "qty": qty,
+                          "values": [" ".join(str(v).split()) for v in values][:5]})
+        return items
+
+    async def quote(self, raw_items, fresh: bool = False, with_names: bool = True) -> Quote:
+        """Price every cart line now. fresh=True asks the provider for live prices
+        (right before charging); otherwise the cached catalog is used."""
+        items = self._clean_items(raw_items)
+        visible = await self.visible_ids()
+        out = Quote()
+        for index, item in enumerate(items):
+            def fail(message: str) -> None:
+                out.errors.append({"index": index, "message": message})
+
+            if item["pid"] not in visible:
+                fail("المنتج غير متوفر حالياً")
+                continue
+            try:
+                p = (await self.catalog.fresh_product(item["pid"]) if fresh
+                     else await self.catalog.product(item["pid"]))
+            except (G4SError, G4SUnavailable):
+                raise ShopError("الخدمة غير متاحة الحين، جرّب بعد شوي.") from None
+            if p is None or not p.available or await self.runtime.losing(p):
+                fail("المنتج غير متوفر حالياً")
+                continue
+            if (err := p.qty.validate(item["qty"])):
+                fail(err)
+                continue
+            values = item["values"]
+            if len(values) != len(p.params) or any(not v for v in values):
+                fail("أكمل البيانات المطلوبة")
+                continue
+            if any(len(v) > MAX_PARAM_LEN for v in values):
+                fail("قيمة طويلة جداً")
+                continue
+            if await self.repo.first_blocked(values) is not None:
+                fail("هذا الآيدي محظور ولا يمكن الشحن له")
+                continue
+            out.lines.append(CartLine(
+                index=index, product=p, name=await self.runtime.product_name(p),
+                category=p.category_name, qty=item["qty"], values=values,
+                labels=[field_label(label, i) for i, label in enumerate(p.params)],
+                total=await self.runtime.price(p, item["qty"]),
+                player_name=await self.player_name(p, values) if with_names else ""))
+        return out
+
+    def quote_json(self, quote: Quote, user: User | None) -> dict:
+        lines = [{
+            "index": line.index, "pid": line.product.id, "name": line.name, "qty": line.qty,
+            "values": line.values, "labels": line.labels, "player_name": line.player_name,
+            "total": str(line.total), "total_text": self.money(line.total),
+        } for line in quote.lines]
+        data = {"lines": lines, "errors": quote.errors, "total": str(quote.total),
+                "total_text": self.money(quote.total), "signed_in": user is not None}
+        if user is not None:
+            data["balance"] = str(user.balance)
+            data["balance_text"] = self.money(user.balance)
+        return data
+
+    # -- checkout ------------------------------------------------------------------
+    async def checkout(self, user: User, raw_items, expected_total: str, method: str,
+                       checkout_id: str) -> dict:
+        """method: "wallet" (balance must cover the total) or "card" (EdfaPay pays
+        what the wallet does not cover, then the cart is placed from the wallet).
+        Returns {"state": "done"|"pay"|"price_changed", ...}; raises ShopError."""
+        if await self.runtime.maintenance() and not self.is_owner(user.telegram_id):
+            raise ShopError("المتجر تحت الصيانة حالياً، نرجع قريب.")
+        if not re.fullmatch(r"[0-9a-f-]{36}", checkout_id or ""):
+            raise ShopError("طلب غير صالح، حدّث الصفحة وحاول مرة ثانية.")
+        if not self.is_owner(user.telegram_id) and not self.checkout_limiter.allow(user.telegram_id):
+            raise ShopError("طلبات كثيرة، انتظر دقيقة.")
+        quote = await self.quote(raw_items, fresh=True)
+        if quote.errors or not quote.lines:
+            return {"state": "price_changed", "quote": self.quote_json(quote, user),
+                    "message": "في منتجات تحتاج مراجعة."}
+        try:
+            expected = to_decimal(expected_total)
+        except Exception:
+            expected = None
+        if expected != quote.total:
+            return {"state": "price_changed", "quote": self.quote_json(quote, user),
+                    "message": "الأسعار تغيّرت، راجع الإجمالي الجديد."}
+
+        fresh_user = await self.repo.get_user_by_hash(user.hash) or user
+        if method == "wallet":
+            if fresh_user.balance < quote.total:
+                raise ShopError("رصيدك ما يكفي، اختر الدفع بالبطاقة.")
+            results = await self.place(fresh_user.telegram_id, checkout_id, quote)
+            return {"state": "done", "results": results}
+        if method != "card":
+            raise ShopError("اختر طريقة الدفع.")
+        if not await self.payments.enabled():
+            raise ShopError("الدفع الإلكتروني غير متاح الحين. اشحن رصيدك من البوت أو تواصل مع الدعم.")
+        low, high = await self.payments.limits()
+        covered = min(fresh_user.balance, quote.total) if fresh_user.balance > 0 else ZERO
+        amount = (quote.total - covered).quantize(CENT, rounding=ROUND_UP)
+        if amount <= 0:
+            amount = quote.total
+        amount = max(amount, low)
+        if amount > high:
+            raise ShopError(f"المبلغ المطلوب {self.money(amount)} أكبر من حد الدفع الواحد "
+                            f"({self.money(high)}). قلّل السلة أو اشحن رصيدك على دفعات.")
+        topup = await self.payments.create_invoice(fresh_user.telegram_id, amount)
+        cart = [{"pid": line.product.id, "qty": line.qty, "values": line.values,
+                 "total": str(line.total), "player_name": line.player_name}
+                for line in quote.lines]
+        await self.repo.store.set(CHECKOUTS, topup.id, {
+            "user_hash": fresh_user.hash,
+            "checkout_id": checkout_id,
+            "status": "pending",
+            "cart_enc": self.repo._enc(CHECKOUTS, topup.id, "cart", json.dumps(cart, ensure_ascii=False)),
+            "created_at": utcnow(),
+        })
+        await self.repo.log_user(fresh_user.telegram_id, "web_checkout_card",
+                                 f"{topup.id} {amount} total={quote.total}")
+        return {"state": "pay", "url": self.payments.link(topup), "amount_text": self.money(amount)}
+
+    async def place(self, telegram_id: int, checkout_id: str, quote: Quote) -> list[dict]:
+        """Place every line from the wallet, in order. Stops at the first line
+        the wallet cannot cover; earlier lines stay placed."""
+        results = []
+        stop_reason = ""
+        for line in quote.lines:
+            if stop_reason:
+                results.append({"name": line.name, "status": "skipped", "message": stop_reason})
+                continue
+            order_uuid = line_uuid(checkout_id, line.index)
+            try:
+                res = await self.orders.place(telegram_id, order_uuid, line.product.id, line.qty,
+                                              line.values, line.total, player_name=line.player_name)
+                results.append(self._result(res.order))
+            except InsufficientFunds:
+                stop_reason = "رصيدك ما كفّى لباقي السلة."
+                results.append({"name": line.name, "status": "skipped", "message": stop_reason})
+            except PriceChanged as exc:
+                results.append({"name": line.name, "status": "skipped",
+                                "message": f"السعر تغيّر إلى {self.money(exc.new_total)}، أضفه من جديد."})
+            except PlayerBlocked:
+                results.append({"name": line.name, "status": "skipped",
+                                "message": "هذا الآيدي محظور ولا يمكن الشحن له."})
+                await self.orders.alert_owner(f"⚠️ عميل من الموقع حاول يشحن لآيدي محظور\n"
+                                              f"العميل: {telegram_id}\nالمنتج: {line.name}")
+            except OrderRejectedBeforeDebit as exc:
+                results.append({"name": line.name, "status": "skipped", "message": str(exc)})
+            except (UserBanned, UserNotFound):
+                stop_reason = "الحساب غير متاح."
+                results.append({"name": line.name, "status": "skipped", "message": stop_reason})
+        await self.repo.log_user(telegram_id, "web_checkout",
+                                 f"{checkout_id} {len(quote.lines)} lines")
+        return results
+
+    def _result(self, order: Order) -> dict:
+        return {"name": order.product_name, "status": order.status, "uuid": order.uuid,
+                "amount_text": self.money(order.amount)}
+
+    async def after_paid(self, topup) -> None:
+        """Called once an EdfaPay notice credited a top-up. If that top-up paid
+        for a website cart, place the cart now from the wallet."""
+        doc_id = topup.id
+        now = utcnow()
+
+        async def claim(tx: Tx):
+            doc = await tx.get(CHECKOUTS, doc_id)
+            if doc is None or doc.get("status") != "pending":
+                return None
+            tx.merge(CHECKOUTS, doc_id, {"status": "placing", "paid_at": now})
+            return doc
+
+        doc = await self.repo.store.run_transaction(claim)
+        if doc is None:
+            return
+        user = await self.repo.get_user_by_hash(doc["user_hash"])
+        if user is None:
+            return
+        cart = json.loads(self.repo._dec(CHECKOUTS, doc_id, "cart", doc.get("cart_enc"), "[]"))
+        lines = []
+        for index, item in enumerate(cart):
+            p = await self.catalog.product(int(item["pid"]))
+            if p is None:
+                continue
+            lines.append(CartLine(index=index, product=p, name=await self.runtime.product_name(p),
+                                  category=p.category_name, qty=int(item["qty"]),
+                                  values=list(item["values"]), labels=[],
+                                  total=to_decimal(item["total"]),
+                                  player_name=item.get("player_name", "")))
+        results = await self.place(user.telegram_id, doc["checkout_id"], Quote(lines=lines))
+        await self.repo.store.merge(CHECKOUTS, doc_id, {"status": "done", "done_at": utcnow()})
+        await self._send(user.telegram_id, self.results_text(results))
+
+    def results_text(self, results: list[dict]) -> str:
+        icons = {"accept": "✅", "reject": "❌", "skipped": "⚠️"}
+        lines = ["🛒 <b>طلبك من الموقع</b>\n"]
+        for r in results:
+            icon = icons.get(r["status"], "⏳")
+            extra = f" — {r['message']}" if r.get("message") else ""
+            lines.append(f"{icon} {_esc(r['name'])}{_esc(extra)}")
+        lines.append("\nتابع حالة طلباتك من «📦 طلباتي» هنا أو من صفحة طلباتي في الموقع.")
+        return "\n".join(lines)
+
+    async def checkout_state(self, topup_id: str, user: User) -> str | None:
+        """pending | placing | done for the customer's own website checkout."""
+        doc = await self.repo.store.get(CHECKOUTS, topup_id)
+        if doc is None or doc.get("user_hash") != user.hash:
+            return None
+        return doc.get("status")
+
+    async def is_web_checkout(self, topup_id: str) -> bool:
+        return await self.repo.store.get(CHECKOUTS, topup_id) is not None
+
+    async def return_url(self, topup_id: str) -> str | None:
+        """Where the customer lands after paying a website cart (None: a bot top-up)."""
+        return f"/checkout/{topup_id}" if await self.is_web_checkout(topup_id) else None
+
+
+def _esc(value) -> str:
+    import html
+    return html.escape(str(value), quote=False)

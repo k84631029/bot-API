@@ -90,6 +90,11 @@ async def done(payments: PaymentService, topup_id: str, result: str) -> Response
     if topup is None:
         return _not_found()
     store, bot = payments.store_name, payments.bot_username
+    web_return = getattr(payments, "web_return", None)
+    if web_return is not None and result != "fail":
+        target = await web_return(topup.id)  # a website cart: show its order status
+        if target:
+            return Response(303, location=target)
     if topup.status == "paid":
         return Response(200, pages.paid_page(topup.amount, bot, store))
     if result == "fail":
@@ -227,11 +232,13 @@ class Robots(_Base):
 
 
 def make_web_app(app: Application, payments: PaymentService, telegram_path: str,
-                 secret: str) -> WebApp:
+                 secret: str, shop=None) -> WebApp:
+    """shop: the web store (bot.shop.ShopService) when WEB_STORE is on. If its
+    pages cannot load, the bot and the payment pages keep working without it."""
     ctx = {"app": app, "payments": payments, "secret": secret,
            "limits": {"pages": _Limiter(60), "pay": _Limiter(10)}}
     tid = r"([0-9a-f]{32})"
-    return WebApp([
+    routes = [
         (rf"/{telegram_path}/?", TelegramHook, {"ctx": ctx}),
         (rf"{NOTICE_PATH}/?", PaymentNotice, {"ctx": ctx}),
         (rf"/p/{tid}/?", InvoicePage, {"ctx": ctx}),
@@ -239,13 +246,26 @@ def make_web_app(app: Application, payments: PaymentService, telegram_path: str,
         (rf"/p/{tid}/done/?", DonePage, {"ctx": ctx}),
         (rf"/p/{tid}/state", StateJson, {"ctx": ctx}),
         (r"/(terms|refund)/?", PolicyPage, {"ctx": ctx}),
-        (r"/", Health, {"ctx": ctx}),
         (r"/robots\.txt", Robots, {"ctx": ctx}),
-    ])
+        (r"/healthz", Health, {"ctx": ctx}),
+    ]
+    store_routes = []
+    if shop is not None:
+        try:
+            from .shop_web import shop_routes
+
+            store_routes = shop_routes(shop)
+        except Exception:
+            log.exception("Web store could not load; serving the bot without it")
+            payments.web_return = None
+            payments.after_paid = None
+    if not store_routes:
+        routes.append((r"/", Health, {"ctx": ctx}))
+    return WebApp(routes + store_routes)
 
 
 async def serve(app: Application, payments: PaymentService, *, port: int, base_url: str,
-                secret: str, allowed_updates: list[str]) -> None:
+                secret: str, allowed_updates: list[str], shop=None) -> None:
     """Run the bot with this server until SIGTERM / SIGINT (what run_webhook does,
     plus the payment paths)."""
     path = f"tg/{secret}"
@@ -259,7 +279,7 @@ async def serve(app: Application, payments: PaymentService, *, port: int, base_u
     await app.initialize()
     if app.post_init:
         await app.post_init(app)
-    server = HTTPServer(make_web_app(app, payments, path, secret), xheaders=True,
+    server = HTTPServer(make_web_app(app, payments, path, secret, shop), xheaders=True,
                         max_body_size=MAX_BODY)
     server.listen(port, "0.0.0.0")
     log.info("Web server (Telegram + payment pages) on port %s", port)
