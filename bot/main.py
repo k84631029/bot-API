@@ -90,14 +90,6 @@ def build_app(settings: Settings, store: Store | None = None, api: G4SClient | N
         order_limiter=RateLimiter(settings.orders_per_minute),
         payments=PaymentService(settings, repo, runtime, gateway, app),
     )
-    payments = app.bot_data["svc"].payments
-    if settings.web_store and payments.ready:
-        from .shop import ShopService
-
-        shop = ShopService(settings, repo, catalog, runtime, orders, payments, api, app)
-        payments.after_paid = shop.after_paid
-        payments.web_return = shop.return_url
-        app.bot_data["shop"] = shop
 
     app.add_handler(TypeHandler(Update, user.gate), group=-1)
 
@@ -162,8 +154,7 @@ def main() -> None:
         from .web import serve
 
         asyncio.run(serve(app, payments, port=settings.port, base_url=settings.webhook_base_url,
-                          secret=settings.webhook_secret, allowed_updates=updates,
-                          shop=app.bot_data.get("shop")))
+                          secret=settings.webhook_secret, allowed_updates=updates))
     elif settings.use_webhook:
         path = f"tg/{settings.webhook_secret}"
         log.info("Starting webhook on port %s", settings.port)

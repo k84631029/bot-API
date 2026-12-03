@@ -41,6 +41,3 @@ services:
         sync: false
       - key: EDFAPAY_WEBHOOK_SECRET
         sync: false
-      # Website store on the same address ("1" = on). Needs online payments.
-      - key: WEB_STORE
-        value: "0"

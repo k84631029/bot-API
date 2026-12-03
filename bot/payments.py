@@ -37,10 +37,6 @@ class PaymentService:
         self.runtime = runtime
         self.gateway = gateway
         self.app = app
-        # Set by the web store (bot.shop): place a website cart once its top-up is
-        # paid, and send the customer back to the website after paying.
-        self.after_paid = None
-        self.web_return = None
 
     @property
     def ready(self) -> bool:
@@ -197,11 +193,6 @@ class PaymentService:
             await self._announce(event, outcome)
         except Exception:  # the payment stands even if a message fails
             log.exception("Could not send payment messages")
-        if outcome.result == "paid" and outcome.topup is not None and self.after_paid is not None:
-            try:
-                await self.after_paid(outcome.topup)
-            except Exception:  # the wallet keeps the money; the customer can order again
-                log.exception("Could not place the website cart of %s", outcome.topup.id)
         return 200, {"ok": True, "result": outcome.result}
 
     def _money(self, amount: Decimal) -> str:
