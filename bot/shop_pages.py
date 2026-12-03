@@ -240,6 +240,10 @@ def games(ctx: dict, cats: list[dict]) -> str:
 
 
 def category(ctx: dict, cat: dict, money) -> str:
+    from . import shop_br
+
+    if shop_br.is_br(cat):
+        return shop_br.category(ctx, cat, money)
     cards = "".join(_product_card(p, cat, money) for p in cat["products"])
     body = (f'<div class="wrap page"><div class="cat-head">{_tile(cat, "tile--lg")}'
             f'<div><h1 class="page__title" dir="auto">{esc(cat["name"])}</h1>'
@@ -264,10 +268,16 @@ def product(ctx: dict, info: dict, cat: dict, money) -> str:
                f'max="{info["qty_max"]}" value="{info["qty_min"]}" required></label>')
     else:
         qty = '<input type="hidden" name="qty" value="1">'
+    from . import shop_br
+
     ic, g1, g2 = look(cat["key"], cat["name"])
     media = (f'<img src="{esc(cat["image"])}" alt="">' if cat.get("image") else icon(ic))
+    br = shop_br.is_br(cat)
+    if br:
+        media = shop_br.product_media(cat)
+        g1, g2 = "#3d4b3a", "#1d2420"
     body = f"""
-<div class="wrap page">
+<div class="wrap page{' page--br' if br else ''}">
   <a class="back" href="/c/{cat["key"]}">{icon("chevron")}<span dir="auto">{esc(cat["name"])}</span></a>
   <div class="pcard" style="--g1:{g1};--g2:{g2}">
     <div class="pcard__media">{media}</div>
