@@ -83,7 +83,8 @@ class _Shop(RequestHandler):
         user = None
         if self.user is not None:
             user = {"name": self.user.first_name, "balance_text": self.shop.money(self.user.balance)}
-        return {"store": self.shop.store_name, "bot_username": self.shop.bot_username, "user": user}
+        return {"store": self.shop.store_name, "bot_username": self.shop.bot_username, "user": user,
+                "tg_login": getattr(self.shop, "tg_login", False)}
 
     def html(self, body: str, status: int = 200) -> None:
         self.set_status(status)

@@ -232,7 +232,7 @@ def pager(base: str, page: int, pages: int) -> str:
     return f'<div class="pager">{prev}<span class="muted" style="align-self:center">صفحة {page + 1} من {pages}</span>{nxt}</div>'
 
 
-def login(step: str, tg: str = "", error: str = "") -> str:
+def login(step: str, tg: str = "", error: str = "", tg_login: bool = False) -> str:
     err = f'<p class="form-error" role="alert">{esc(error)}</p>' if error else ""
     if step == "code":
         inner = (f'<input type="hidden" name="tg" value="{esc(tg)}">'
@@ -243,6 +243,9 @@ def login(step: str, tg: str = "", error: str = "") -> str:
         inner = (field("tg", "آيدي تيليجرام حق المالك", placeholder="123456789", inputmode="numeric", ltr=True)
                  + err)
         box = form("/admin/login", "", inner, "أرسل الكود للبوت")
-    body = panel("", '<p class="muted" style="margin-bottom:16px">الدخول للمالك بس. الكود يوصلك في البوت، '
-                     'والجلسة تنتهي بعد 12 ساعة.</p>' + box)
+    quick = ('<a class="btn btn--tg btn--block" href="/auth/telegram/start?to=admin">'
+             f'{icon("send")}دخول عبر تيليجرام</a><p class="or"><span>أو بكود يوصلك في البوت</span></p>'
+             if tg_login and step != "code" else "")
+    body = panel("", '<p class="muted" style="margin-bottom:16px">الدخول للمالك بس، '
+                     'والجلسة تنتهي بعد 12 ساعة.</p>' + quick + box)
     return shell("دخول لوحة المالك", body, signed_in=False)

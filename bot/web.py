@@ -232,7 +232,7 @@ class Robots(_Base):
 
 
 def make_web_app(app: Application, payments: PaymentService, telegram_path: str,
-                 secret: str, shop=None, admin=None) -> WebApp:
+                 secret: str, shop=None, admin=None, tglogin=None) -> WebApp:
     """shop: the web store (bot.shop.ShopService) when WEB_STORE is on; admin:
     the owner web panel (bot.admin.AdminService). If either cannot load, the bot
     and the payment pages keep working without it."""
@@ -268,13 +268,27 @@ def make_web_app(app: Application, payments: PaymentService, telegram_path: str,
             panel_routes = admin_routes(admin, with_app_css=not store_routes)
         except Exception:
             log.exception("Owner web panel could not load; serving the bot without it")
+    login_routes = []
+    if tglogin is not None and (store_routes or panel_routes):
+        try:
+            from .tglogin_web import tglogin_routes
+
+            login_routes = tglogin_routes(tglogin, shop if store_routes else None,
+                                          admin if panel_routes else None)
+        except Exception:
+            log.exception("Telegram login could not load; the code login still works")
+    if not login_routes:  # no dead "دخول عبر تيليجرام" buttons
+        for service in (shop, admin):
+            if service is not None:
+                service.tg_login = False
     if not store_routes:
         routes.append((r"/", Health, {"ctx": ctx}))
-    return WebApp(panel_routes + routes + store_routes)
+    return WebApp(panel_routes + login_routes + routes + store_routes)
 
 
 async def serve(app: Application, payments: PaymentService, *, port: int, base_url: str,
-                secret: str, allowed_updates: list[str], shop=None, admin=None) -> None:
+                secret: str, allowed_updates: list[str], shop=None, admin=None,
+                tglogin=None) -> None:
     """Run the bot with this server until SIGTERM / SIGINT (what run_webhook does,
     plus the payment paths)."""
     path = f"tg/{secret}"
@@ -288,7 +302,7 @@ async def serve(app: Application, payments: PaymentService, *, port: int, base_u
     await app.initialize()
     if app.post_init:
         await app.post_init(app)
-    server = HTTPServer(make_web_app(app, payments, path, secret, shop, admin), xheaders=True,
+    server = HTTPServer(make_web_app(app, payments, path, secret, shop, admin, tglogin), xheaders=True,
                         max_body_size=MAX_BODY)
     server.listen(port, "0.0.0.0")
     log.info("Web server (Telegram + payment pages) on port %s", port)

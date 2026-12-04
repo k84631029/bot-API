@@ -9,6 +9,7 @@ import html
 import json
 import re
 from datetime import timedelta, timezone
+from urllib.parse import quote
 
 from .shop_assets import APP_CSS, APP_JS
 
@@ -316,6 +317,11 @@ def cart(ctx: dict, payments_on: bool, card_min: str = "0") -> str:
 
 def login(ctx: dict, next_url: str) -> str:
     bot = ctx.get("bot_username") or ""
+    tg = ""
+    if ctx.get("tg_login"):
+        tg = (f'<a class="btn btn--tg btn--block" href="/auth/telegram/start?next={quote(next_url, safe="/")}">'
+              f'{icon("send")}دخول عبر تيليجرام</a>'
+              '<p class="or"><span>أو بكود يوصلك في البوت</span></p>')
     open_bot = (f'<a class="btn btn--block" href="https://t.me/{esc(bot)}?start=id" target="_blank" rel="noopener">'
                 f'{icon("send")}افتح البوت <bdi dir="ltr">@{esc(bot)}</bdi></a>') if bot else ""
     body = f"""
@@ -323,6 +329,7 @@ def login(ctx: dict, next_url: str) -> str:
   <div class="auth rise" data-login data-next="{esc(next_url)}">
     <span class="auth__ic">{icon("user")}</span>
     <div><h1>تسجيل الدخول</h1><p class="muted">نفس حسابك ومحفظتك في البوت.</p></div>
+    {tg}
     <form data-step="id" novalidate>
       <ol class="steps"><li><span>افتح البوت واضغط <bdi dir="ltr">/start</bdi></span></li><li>انسخ رقم الآيدي اللي يطلع لك في رسالة البوت</li><li>الصقه هنا، ويوصلك كود في تيليجرام</li></ol>
       {open_bot}

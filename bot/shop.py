@@ -286,6 +286,22 @@ class ShopService:
                                       "إذا ما كنت أنت، تواصل مع الدعم فوراً.")
         return token, ""
 
+    async def session_for(self, telegram_id: int, username: str, name: str) -> tuple[str | None, str]:
+        """Sign in someone Telegram vouched for (Log In With Telegram).
+        New people get an account, like /start in the bot."""
+        user, _ = await self.repo.ensure_user(telegram_id, username or None, name or None)
+        if user.banned:
+            return None, "هذا الحساب موقوف."
+        token = secrets.token_urlsafe(32)
+        now = utcnow()
+        await self.repo.store.set(SESSIONS, self.repo.crypto.tag("websession", token), {
+            "user_hash": user.hash, "created_at": now, "expires_at": now + SESSION_TTL,
+            "expire_at": now + SESSION_TTL})
+        await self.repo.log_user(telegram_id, "web_login_telegram")
+        await self._send(telegram_id, f"✅ تم تسجيل الدخول لموقع {self.store_name} عبر تيليجرام.\n"
+                                      "إذا ما كنت أنت، تواصل مع الدعم فوراً.")
+        return token, ""
+
     async def session_user(self, token: str | None) -> User | None:
         if not token or len(token) > 100:
             return None

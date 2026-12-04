@@ -242,6 +242,10 @@ p{margin:0}
 .steps li{display:flex;gap:10px;align-items:flex-start;color:var(--ink-2);font-size:15px;line-height:24px}
 .steps li::before{counter-increment:s;content:counter(s);flex:none;display:grid;place-items:center;width:24px;height:24px;border-radius:50%;
   background:var(--bg);border:1px solid var(--line);font:700 12px/1 var(--f-head);color:var(--ink)}
+.btn--tg{background:#229ED9;border-color:#229ED9;color:#fff}
+.btn--tg:hover{background:#1B86BA}
+.or{display:flex;align-items:center;gap:10px;margin:16px 0;color:var(--muted);font-size:13px;line-height:20px}
+.or::before,.or::after{content:"";flex:1;height:1px;background:var(--line)}
 .code{letter-spacing:.5em;text-align:center;font:700 24px/1 var(--f-head)!important}
 
 /* orders */

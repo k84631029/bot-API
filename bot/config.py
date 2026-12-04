@@ -120,6 +120,10 @@ class Settings:
     # payments to be ready, since it is served by the same web server. The
     # owner opens / closes it from the web panel; WEB_STORE=0 removes it.
     web_store: bool = False
+    # Log In With Telegram (BotFather > Bot Settings > Web Login > OpenID Connect).
+    # Both set: the store and the owner panel get a "دخول عبر تيليجرام" button.
+    tg_login_client_id: str = ""
+    tg_login_client_secret: str = ""
 
     @property
     def use_webhook(self) -> bool:
@@ -189,4 +193,6 @@ def load_settings() -> Settings:
         topup_minutes=max(5, _int("TOPUP_MINUTES", 30)),
         topup_email=os.environ.get("TOPUP_EMAIL", "").strip(),
         web_store=os.environ.get("WEB_STORE", "1").strip().lower() not in ("0", "false", "no", "off"),
+        tg_login_client_id=os.environ.get("TG_LOGIN_CLIENT_ID", "").strip(),
+        tg_login_client_secret=os.environ.get("TG_LOGIN_CLIENT_SECRET", "").strip(),
     )

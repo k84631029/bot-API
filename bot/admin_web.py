@@ -60,6 +60,10 @@ class _Admin(RequestHandler):
         self.limits = limits
         self.session = None
 
+    @property
+    def tg_login(self) -> bool:
+        return bool(getattr(self.admin, "tg_login", False))
+
     def set_default_headers(self) -> None:
         self.set_header("Cache-Control", "no-store")
         self.set_header("X-Content-Type-Options", "nosniff")
@@ -148,7 +152,7 @@ class Login(_Admin):
         if self.session is not None:
             return self.redirect("/admin")
         self.set_header("Content-Type", "text/html; charset=utf-8")
-        self.finish(A.login("id"))
+        self.finish(A.login("id", tg_login=self.tg_login))
 
     async def post(self) -> None:
         if not self.limits["login"].allow(self.request.remote_ip or "?"):
@@ -168,7 +172,7 @@ class Login(_Admin):
 
     def _login(self, step: str, tg: str, error: str = "") -> None:
         self.set_header("Content-Type", "text/html; charset=utf-8")
-        self.finish(A.login(step, tg, error))
+        self.finish(A.login(step, tg, error, self.tg_login))
 
 
 class LoginVerify(_Admin):
@@ -177,7 +181,7 @@ class LoginVerify(_Admin):
     async def post(self) -> None:
         if not self.limits["verify"].allow(self.request.remote_ip or "?"):
             self.set_header("Content-Type", "text/html; charset=utf-8")
-            return self.finish(A.login("id", "", "محاولات كثيرة، انتظر دقيقة."))
+            return self.finish(A.login("id", "", "محاولات كثيرة، انتظر دقيقة.", self.tg_login))
         tg_id = parse_tg_id(self.get_body_argument("tg", ""))
         code = "".join(self.get_body_argument("code", "").split()).translate(
             str.maketrans("٠١٢٣٤٥٦٧٨٩", "0123456789"))

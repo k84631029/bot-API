@@ -62,6 +62,8 @@ def build_app(settings: Settings, store: Store | None = None, api: G4SClient | N
 
     async def post_shutdown(app: Application) -> None:
         await api.aclose()
+        if "tglogin" in app.bot_data:
+            await app.bot_data["tglogin"].aclose()
         if gateway is not None:
             await gateway.aclose()
 
@@ -104,6 +106,17 @@ def build_app(settings: Settings, store: Store | None = None, api: G4SClient | N
         payments.after_paid = shop.after_paid
         payments.web_return = shop.return_url
         app.bot_data["shop"] = shop
+    if payments.ready and settings.tg_login_client_id and settings.tg_login_client_secret:
+        from .tglogin import TelegramLogin
+
+        login = TelegramLogin(settings.tg_login_client_id, settings.tg_login_client_secret,
+                              f"{settings.webhook_base_url}/auth/telegram", repo,
+                              bot_id=settings.bot_token.split(":", 1)[0])
+        if login.ready:
+            app.bot_data["tglogin"] = login
+            for service in ("shop", "admin"):
+                if service in app.bot_data:
+                    app.bot_data[service].tg_login = True
 
     app.add_handler(TypeHandler(Update, user.gate), group=-1)
 
@@ -169,7 +182,8 @@ def main() -> None:
 
         asyncio.run(serve(app, payments, port=settings.port, base_url=settings.webhook_base_url,
                           secret=settings.webhook_secret, allowed_updates=updates,
-                          shop=app.bot_data.get("shop"), admin=app.bot_data.get("admin")))
+                          shop=app.bot_data.get("shop"), admin=app.bot_data.get("admin"),
+                          tglogin=app.bot_data.get("tglogin")))
     elif settings.use_webhook:
         path = f"tg/{settings.webhook_secret}"
         log.info("Starting webhook on port %s", settings.port)

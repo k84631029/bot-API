@@ -161,9 +161,7 @@ class AdminService:
                 tx.merge(CODES, key, {"attempts": attempts + 1})
                 return "wrong"
             tx.merge(CODES, key, {"used": True, "attempts": attempts + 1})
-            tx.set(SESSIONS, self._tag("adminsession", token), {
-                "owner_id": telegram_id, "csrf": secrets.token_urlsafe(24), "created_at": now,
-                "expires_at": now + SESSION_TTL, "expire_at": now + SESSION_TTL})
+            tx.set(SESSIONS, self._tag("adminsession", token), self._session_doc(telegram_id, now))
             return "ok"
 
         state = await self.repo.store.run_transaction(fn)
@@ -171,10 +169,27 @@ class AdminService:
             return None, {"expired": "الكود انتهى. اطلب كود جديد.",
                           "locked": "محاولات كثيرة. اطلب كود جديد.",
                           "wrong": "الكود غير صحيح."}[state]
-        await self.log(telegram_id, "login", "")
-        await self._send(telegram_id, "✅ دخلت لوحة المالك على الموقع.\nإذا ما كنت أنت، اضغط الزر تحت.",
+        await self._signed_in(telegram_id, "login")
+        return token, ""
+
+    def _session_doc(self, owner_id: int, now) -> dict:
+        return {"owner_id": owner_id, "csrf": secrets.token_urlsafe(24), "created_at": now,
+                "expires_at": now + SESSION_TTL, "expire_at": now + SESSION_TTL}
+
+    async def _signed_in(self, owner_id: int, how: str) -> None:
+        await self.log(owner_id, how, "")
+        await self._send(owner_id, "✅ دخلت لوحة المالك على الموقع.\nإذا ما كنت أنت، اضغط الزر تحت.",
                          InlineKeyboardMarkup([[InlineKeyboardButton("🚪 إنهاء كل جلسات الموقع",
                                                                      callback_data="a:wl")]]))
+
+    async def session_for(self, telegram_id: int) -> tuple[str | None, str]:
+        """Log In With Telegram: owners only."""
+        if not self.is_owner(telegram_id):
+            return None, "هذا الحساب ما له صلاحية لوحة المالك."
+        token = secrets.token_urlsafe(32)
+        await self.repo.store.set(SESSIONS, self._tag("adminsession", token),
+                                  self._session_doc(telegram_id, utcnow()))
+        await self._signed_in(telegram_id, "login_telegram")
         return token, ""
 
     async def session(self, token: str | None) -> Session | None:
