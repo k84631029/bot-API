@@ -33,6 +33,7 @@ from .store import Store, Tx, new_id
 USERS, ORDERS, LEDGER, LOGS, OWNER_LOGS, SETTINGS, BLOCKED, TRANSFERS = (
     "users", "orders", "ledger", "logs", "owner_logs", "settings", "blocked_players", "transfers")
 TOPUPS, PAY_EVENTS = "topups", "pay_events"
+PREBANS = "prebans"  # banned before they ever opened the bot (keyed by user hash)
 TOPUP_ID_RE = re.compile(r"^[0-9a-f]{32}$")
 _AR_DIGITS = str.maketrans("٠١٢٣٤٥٦٧٨٩", "0123456789")
 
@@ -202,14 +203,17 @@ class Repo:
             doc = await tx.get(USERS, uhash)
             profile = {
                 "username_enc": self._enc(USERS, uhash, "username", username or ""),
+                "username_tag": self.username_tag(username) if username else None,
                 "first_name_enc": self._enc(USERS, uhash, "first_name", first_name or ""),
                 "last_seen": now,
             }
             if doc is None:
+                pre = await tx.get(PREBANS, uhash)
                 doc = {
                     "tg_id_enc": self._enc(USERS, uhash, "tg_id", str(telegram_id)),
                     "balance_enc": self._enc(USERS, uhash, "balance", "0"),
-                    "banned": False,
+                    "banned": pre is not None,
+                    "banned_at": pre.get("at") if pre else None,
                     "created_at": now,
                     **profile,
                 }
@@ -229,12 +233,45 @@ class Repo:
         doc = await self.store.get(USERS, uhash)
         return self._user(uhash, doc) if doc else None
 
-    async def set_banned(self, telegram_id: int, banned: bool) -> None:
+    async def set_banned(self, telegram_id: int, banned: bool) -> bool:
+        """Ban or unban. Someone who never opened the bot is banned in advance:
+        their account starts banned. Returns True for such a ban in advance
+        (or its removal); raises UserNotFound to unban someone unknown."""
         uhash = self.user_hash(telegram_id)
-        if not await self.store.get(USERS, uhash):
+        if await self.store.get(USERS, uhash):
+            await self.store.merge(USERS, uhash, {"banned": banned,
+                                                  "banned_at": utcnow() if banned else None})
+            if not banned:
+                await self.store.delete(PREBANS, uhash)
+            return False
+        if banned:
+            await self.store.set(PREBANS, uhash, {
+                "tg_id_enc": self._enc(PREBANS, uhash, "tg_id", str(telegram_id)), "at": utcnow()})
+            return True
+        if not await self.store.get(PREBANS, uhash):
             raise UserNotFound(telegram_id)
-        await self.store.merge(USERS, uhash, {"banned": banned,
-                                              "banned_at": utcnow() if banned else None})
+        await self.store.delete(PREBANS, uhash)
+        return True
+
+    async def is_prebanned(self, telegram_id: int) -> bool:
+        return await self.store.get(PREBANS, self.user_hash(telegram_id)) is not None
+
+    async def prebanned(self) -> list[tuple[int, datetime | None]]:
+        """(Telegram ID, when) of everyone banned before they opened the bot, newest first."""
+        rows = await self.store.query(PREBANS, limit=1000)
+        out = [(int(self._dec(PREBANS, i, "tg_id", d.get("tg_id_enc"), "0")), d.get("at")) for i, d in rows]
+        return sorted(out, key=lambda r: r[1] or utcnow(), reverse=True)
+
+    def username_tag(self, username: str) -> str:
+        return self.crypto.tag("username", username.lstrip("@").lower())
+
+    async def find_by_username(self, username: str) -> User | None:
+        """A customer by @username, if they have used the bot with it (usernames are
+        stored encrypted, so they are found by a keyed hash, not by their text)."""
+        rows = await self.store.query(USERS, [("username_tag", "==", self.username_tag(username))], limit=2)
+        if len(rows) != 1:
+            return None
+        return self._user(*rows[0])
 
     # -- wallet --------------------------------------------------------------
     def _ledger_doc(self, entry_id: str, uhash: str, kind: str, amount: Decimal,

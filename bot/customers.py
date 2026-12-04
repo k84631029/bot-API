@@ -23,6 +23,7 @@ from .stats import RIYADH
 
 PAGE = 10           # customers per page (each one carries a full section)
 BANNED_PAGE = 20
+PREBANNED_SHOWN = 10  # banned in advance, listed under the banned customers
 MANY_PLAYER_IDS = 3  # more distinct player IDs than this gets a ⚠️
 
 
@@ -190,9 +191,17 @@ async def banned_page(repo: Repo, page: int, currency: str) -> tuple[str, str, I
     plain += [f"{r[0]}. {r[1]} {r[2]} — <code>{r[3]}</code> — {r[4]} — {r[5]}" for r in rows_html]
     if not chunk:
         plain.append("ما فيه عملاء محظورين ✅")
+    early = await repo.prebanned() if page == 0 else []
+    if early:  # banned before they opened the bot
+        shown = early[:PREBANNED_SHOWN]
+        rich += (f"<h3>🕒 حظر مسبق ({len(early)})</h3><p>ما دخلوا البوت للحين، وأول ما يدخلون يكونون موقوفين.</p>"
+                 + table(["الآيدي", "تاريخ الحظر"], [[str(i), _day(at)] for i, at in shown]))
+        plain.append(f"\n🕒 <b>حظر مسبق</b> — {len(early)}")
+        plain += [f"<code>{i}</code> — {_day(at)}" for i, at in shown]
     b = InlineKeyboardButton
     keyboard = [[b(f"✅ فك حظر {(u.first_name or str(u.telegram_id))[:20]}",
                    callback_data=f"a:ub:{u.telegram_id}")] for u, _ in chunk]
+    keyboard += [[b(f"✅ شيل الحظر المسبق {i}", callback_data=f"a:ub:{i}")] for i, _ in early[:PREBANNED_SHOWN]]
     nav = _nav("cb", page, pages)
     if nav:
         keyboard.append(nav)

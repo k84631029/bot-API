@@ -124,6 +124,10 @@ class Settings:
     # Both set: the store and the owner panel get a "دخول عبر تيليجرام" button.
     tg_login_client_id: str = ""
     tg_login_client_secret: str = ""
+    # my.telegram.org > API development tools. Lets owner commands take a @username
+    # of someone who never opened the bot (/ban @name). Optional.
+    tg_api_id: int = 0
+    tg_api_hash: str = ""
 
     @property
     def use_webhook(self) -> bool:
@@ -132,6 +136,11 @@ class Settings:
     @property
     def payments_ready(self) -> bool:
         return bool(self.edfapay_api_key and self.edfapay_webhook_secret and self.webhook_base_url)
+
+
+def _whole_number(name: str) -> int:
+    raw = os.environ.get(name, "").strip()
+    return int(raw) if raw.isdigit() else 0
 
 
 def load_settings() -> Settings:
@@ -195,4 +204,6 @@ def load_settings() -> Settings:
         web_store=os.environ.get("WEB_STORE", "1").strip().lower() not in ("0", "false", "no", "off"),
         tg_login_client_id=os.environ.get("TG_LOGIN_CLIENT_ID", "").strip(),
         tg_login_client_secret=os.environ.get("TG_LOGIN_CLIENT_SECRET", "").strip(),
+        tg_api_id=_whole_number("TG_API_ID"),
+        tg_api_hash=os.environ.get("TG_API_HASH", "").strip(),
     )

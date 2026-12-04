@@ -29,7 +29,7 @@ PV_PAGE = 10
 
 COMMANDS_HELP = """<b>الأوامر</b> (اختيارية، الأزرار تسوي نفس الشي)
 <code>/credit ID المبلغ [ملاحظة]</code> · <code>/debit ID المبلغ</code>
-<code>/user ID</code> · <code>/ban ID</code> · <code>/unban ID</code>
+<code>/user ID</code> · <code>/ban ID</code> · <code>/unban ID</code> (أو @يوزر بدل الآيدي)
 <code>/products</code> · <code>/margin 10</code> · <code>/maintenance on|off</code>
 <code>/order UUID</code> · <code>/refund UUID</code> · <code>/recheck</code> · <code>/logs</code>
 <code>/stats</code> الإحصائيات"""
@@ -60,6 +60,36 @@ def _parse_tg_id(raw: str) -> int:
     if not raw.isdigit():
         raise ValueError
     return int(raw)
+
+
+async def _target(context, raw: str) -> tuple[int | None, str]:
+    """(Telegram ID, "") from an ID or a @username; (None, why) if not found.
+    A username is found among customers first, then by asking Telegram (needs
+    TG_API_ID / TG_API_HASH), which works for people who never opened the bot."""
+    from ..tgresolve import ResolveError, clean_username
+
+    try:
+        return _parse_tg_id(raw), ""
+    except ValueError:
+        pass
+    name = clean_username(raw)
+    if name is None:
+        return None, "اكتب آيدي (أرقام) أو يوزر مثل @ahmed."
+    s = svc(context)
+    known = await s.repo.find_by_username(name)
+    if known is not None:
+        return known.telegram_id, ""
+    resolver = context.application.bot_data.get("resolver")
+    if resolver is None:
+        return None, (f"@{esc(name)} مو من عملاء البوت، فما أعرف آيديه. استخدم الآيدي، "
+                      "أو أضف TG_API_ID و TG_API_HASH في Render عشان أبحث في تيليجرام.")
+    try:
+        found = await resolver.resolve(name)
+    except ResolveError as exc:
+        return None, esc(str(exc))
+    if found is None:
+        return None, f"ما فيه حساب في تيليجرام باليوزر @{esc(name)}."
+    return found, ""
 
 
 async def _audit(context, update: Update, action: str, details: str) -> None:
@@ -212,13 +242,16 @@ async def _set_margin(update: Update, context: ContextTypes.DEFAULT_TYPE, value:
 async def _adjust(update: Update, context: ContextTypes.DEFAULT_TYPE, sign: int) -> None:
     cmd = "credit" if sign > 0 else "debit"
     if len(context.args) < 2:
-        await reply(update, f"الاستخدام: <code>/{cmd} ID المبلغ [ملاحظة]</code>")
+        await reply(update, f"الاستخدام: <code>/{cmd} ID المبلغ [ملاحظة]</code> (أو @يوزر بدل الآيدي)")
         return
     try:
-        tg_id = _parse_tg_id(context.args[0])
         amount = parse_user_amount(context.args[1])
-    except (ValueError, InvalidAmount):
-        await reply(update, "رقم العميل أو المبلغ غير صالح (المبلغ موجب وبحد أقصى خانتين عشريتين).")
+    except InvalidAmount:
+        await reply(update, "المبلغ غير صالح (موجب وبحد أقصى خانتين عشريتين).")
+        return
+    tg_id, why = await _target(context, context.args[0])
+    if tg_id is None:
+        await reply(update, why)
         return
     note = " ".join(context.args[2:])[:200]
     await _apply_adjust(update, context, tg_id, amount, sign, note)
@@ -261,11 +294,12 @@ async def debit(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
 
 @owner_only
 async def user_info(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
-    s = svc(context)
-    try:
-        tg_id = _parse_tg_id(context.args[0])
-    except (IndexError, ValueError):
-        await reply(update, "الاستخدام: <code>/user ID</code>")
+    if not context.args:
+        await reply(update, "الاستخدام: <code>/user ID</code> أو <code>/user @يوزر</code>")
+        return
+    tg_id, why = await _target(context, context.args[0])
+    if tg_id is None:
+        await reply(update, why)
         return
     await _user_card(update, context, tg_id)
 
@@ -275,7 +309,13 @@ async def _user_card(update: Update, context: ContextTypes.DEFAULT_TYPE, tg_id: 
     s = svc(context)
     user = await s.repo.get_user(tg_id)
     if user is None:
-        await reply(update, "العميل غير مسجّل.")
+        early = await s.repo.is_prebanned(tg_id)
+        b = InlineKeyboardButton
+        await reply(update, f"👤 <code>{tg_id}</code> ما دخل البوت للحين.\n"
+                            + ("⛔ محظور مسبقاً: أول ما يدخل يكون حسابه موقوف." if early
+                               else "تقدر تحظره من الحين، قبل ما يدخل."),
+                    reply_markup=InlineKeyboardMarkup([[b(
+                        "✅ شيل الحظر المسبق" if early else "🚫 حظر مسبق", callback_data=f"a:ub:{tg_id}")]]))
         return
     orders = await s.repo.orders_for_user(tg_id, limit=5)
     lines = [
@@ -303,22 +343,31 @@ async def _user_card(update: Update, context: ContextTypes.DEFAULT_TYPE, tg_id: 
 
 async def _ban(update: Update, context: ContextTypes.DEFAULT_TYPE, banned: bool) -> None:
     s = svc(context)
-    try:
-        tg_id = _parse_tg_id(context.args[0])
-    except (IndexError, ValueError):
-        await reply(update, f"الاستخدام: <code>/{'ban' if banned else 'unban'} ID</code>")
+    cmd = "ban" if banned else "unban"
+    if not context.args:
+        await reply(update, f"الاستخدام: <code>/{cmd} ID</code> أو <code>/{cmd} @يوزر</code>")
+        return
+    tg_id, why = await _target(context, context.args[0])
+    if tg_id is None:
+        await reply(update, why)
         return
     if banned and s.is_owner(tg_id):
         await reply(update, "ما تقدر تحظر مالك.")
         return
     try:
-        await s.repo.set_banned(tg_id, banned)
+        early = await s.repo.set_banned(tg_id, banned)
     except UserNotFound:
-        await reply(update, "العميل غير مسجّل.")
+        await reply(update, f"<code>{tg_id}</code> مو محظور ولا دخل البوت.")
         return
     s.forget_user(tg_id)
-    await _audit(context, update, "ban" if banned else "unban", str(tg_id))
-    await reply(update, f"✅ تم {'حظر' if banned else 'فك حظر'} {tg_id}")
+    await _audit(context, update, cmd + ("_early" if early else ""), str(tg_id))
+    if early and banned:
+        await reply(update, f"✅ تم حظر <code>{tg_id}</code> مسبقاً: ما دخل البوت للحين، "
+                            "وأول ما يدخل يكون حسابه موقوف.")
+    elif early:
+        await reply(update, f"✅ انشال الحظر المسبق عن <code>{tg_id}</code>.")
+    else:
+        await reply(update, f"✅ تم {'حظر' if banned else 'فك حظر'} <code>{tg_id}</code>")
 
 
 @owner_only
@@ -860,10 +909,7 @@ async def _btn_toggle_ban(update: Update, context: ContextTypes.DEFAULT_TYPE, ar
     except ValueError:
         return
     target = await s.repo.get_user(tg_id)
-    if target is None:
-        await reply(update, "العميل غير مسجّل.")
-        return
-    banned = not target.banned
+    banned = not (target.banned if target is not None else await s.repo.is_prebanned(tg_id))
     if banned and s.is_owner(tg_id):
         await reply(update, "ما تقدر تحظر مالك.")
         return

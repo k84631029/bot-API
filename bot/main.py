@@ -64,6 +64,8 @@ def build_app(settings: Settings, store: Store | None = None, api: G4SClient | N
         await api.aclose()
         if "tglogin" in app.bot_data:
             await app.bot_data["tglogin"].aclose()
+        if "resolver" in app.bot_data:
+            await app.bot_data["resolver"].aclose()
         if gateway is not None:
             await gateway.aclose()
 
@@ -107,6 +109,11 @@ def build_app(settings: Settings, store: Store | None = None, api: G4SClient | N
         payments.web_return = shop.return_url
         payments.invoice_lines = shop.invoice_lines
         app.bot_data["shop"] = shop
+    if settings.tg_api_id and settings.tg_api_hash:
+        from .tgresolve import UsernameResolver
+
+        app.bot_data["resolver"] = UsernameResolver(settings.tg_api_id, settings.tg_api_hash,
+                                                    settings.bot_token)
     if payments.ready and settings.tg_login_client_id and settings.tg_login_client_secret:
         from .tglogin import TelegramLogin
 
