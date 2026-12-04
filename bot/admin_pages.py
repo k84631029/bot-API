@@ -147,6 +147,7 @@ def shell(title: str, body: str, *, signed_in: bool = True, csrf: str = "", home
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&family=Readex+Pro:wght@500;600;700&display=swap">
+<link rel="icon" href="/icon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="/s/app.css">
 <link rel="stylesheet" href="/s/admin.css?v={ADMIN_CSS_VERSION}">
 </head>

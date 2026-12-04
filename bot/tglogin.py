@@ -63,6 +63,49 @@ def _unb64url(text: str) -> bytes:
     return base64.urlsafe_b64decode(text + "=" * (-len(text) % 4))
 
 
+BUTTON_MAX_AGE = 600
+BUTTON_USED = "tg_button_logins"
+
+
+def check_button(params: dict[str, str], bot_token: str, now: float | None = None) -> dict | None:
+    """The fields Telegram adds when someone taps a login_url button in the bot,
+    if they are real (signed with this bot's token) and fresh; else None.
+    https://core.telegram.org/widgets/login#checking-authorization"""
+    given = params.get("hash", "")
+    if not given or not bot_token or len(params) > 12:
+        return None
+    fields = {k: v for k, v in params.items() if k != "hash"}
+    check = "\n".join(f"{k}={fields[k]}" for k in sorted(fields))
+    secret = hashlib.sha256(bot_token.encode()).digest()
+    expected = hmac.new(secret, check.encode(), hashlib.sha256).hexdigest()
+    if not hmac.compare_digest(expected, given.lower()):
+        return None
+    try:
+        age = (time.time() if now is None else now) - int(fields.get("auth_date", ""))
+        telegram_id = int(fields.get("id", ""))
+    except ValueError:
+        return None
+    if not -SKEW <= age <= BUTTON_MAX_AGE or telegram_id <= 0:
+        return None
+    return {"telegram_id": telegram_id, "hash": given.lower(),
+            "name": " ".join(filter(None, (fields.get("first_name"), fields.get("last_name"))))[:64],
+            "username": fields.get("username", "")[:32]}
+
+
+async def claim_button(repo: Repo, signed: str) -> bool:
+    """Each tap works once: a copied link can't sign anyone in again."""
+    key = repo.crypto.tag("tgbutton", signed)
+    now = utcnow()
+
+    async def fn(tx: Tx):
+        if await tx.get(BUTTON_USED, key):
+            return False
+        tx.set(BUTTON_USED, key, {"at": now, "expire_at": now + timedelta(days=1)})
+        return True
+
+    return await repo.store.run_transaction(fn)
+
+
 def safe_next(url: str, default: str = "/") -> str:
     """Only paths on this site (no //other.site, no backslashes)."""
     if not url or not url.startswith("/") or url.startswith("//") or "\\" in url or len(url) > 200:

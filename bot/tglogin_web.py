@@ -9,7 +9,7 @@ from . import admin_pages as A
 from . import shop_pages as P
 from .admin_web import COOKIE as ADMIN_COOKIE
 from .shop_web import COOKIE as SHOP_COOKIE
-from .tglogin import TelegramLogin, TelegramLoginError, safe_next
+from .tglogin import TelegramLogin, TelegramLoginError, check_button, claim_button, safe_next
 from .web import _Limiter
 
 log = logging.getLogger(__name__)
@@ -19,8 +19,11 @@ STATE_PATH = "/auth/telegram"
 
 
 class _Auth(RequestHandler):
-    def initialize(self, login: TelegramLogin, shop, admin, limits: dict) -> None:
+    def initialize(self, login: TelegramLogin | None, shop, admin, limits: dict,
+                   bot_token: str = "", repo=None) -> None:
         self.login = login
+        self.bot_token = bot_token
+        self.repo = repo
         self.shop = shop
         self.admin = admin
         self.limits = limits
@@ -34,6 +37,12 @@ class _Auth(RequestHandler):
                         "default-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; "
                         "font-src https://fonts.gstatic.com; img-src 'self' data:; script-src 'none'; "
                         "frame-ancestors 'none'; base-uri 'none'; form-action 'self'")
+
+    def _hop(self, target: str) -> None:
+        self.set_header("Content-Type", "text/html; charset=utf-8")
+        self.finish(f'<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8">'
+                    f'<meta http-equiv="refresh" content="0;url={A.esc(target)}"><title>…</title></head>'
+                    f'<body><a href="{A.esc(target)}">متابعة</a></body></html>')
 
     def fail(self, purpose: str, message: str, status: int = 400) -> None:
         self.set_status(status)
@@ -95,14 +104,50 @@ class Callback(_Auth):
                         expires_days=30)
         self.redirect(safe_next(who.next_url, "/"))
 
-    def _hop(self, target: str) -> None:
-        self.set_header("Content-Type", "text/html; charset=utf-8")
-        self.finish(f'<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8">'
-                    f'<meta http-equiv="refresh" content="0;url={A.esc(target)}"><title>…</title></head>'
-                    f'<body><a href="{A.esc(target)}">متابعة</a></body></html>')
+
+class Button(_Auth):
+    """/auth/tg/<shop|admin>: a login_url button in the bot. Telegram adds the
+    person's signed details to the link, so they arrive already signed in."""
+
+    async def get(self, where: str) -> None:
+        purpose = "admin" if where == "admin" else "shop"
+        if not self.limits["finish"].allow(self.request.remote_ip or "?"):
+            return self.fail(purpose, "طلبات كثيرة، انتظر دقيقة.", 429)
+        service = self.admin if purpose == "admin" else self.shop
+        if service is None:
+            return self.fail(purpose, "الدخول غير متاح.", 404)
+        params = {k: self.get_query_argument(k, "") for k in self.request.query_arguments}
+        who = check_button(params, self.bot_token)
+        if who is None or not await claim_button(self.repo, who["hash"]):
+            # Old or copied link: the normal sign-in page still works.
+            return self.redirect("/admin/login" if purpose == "admin" else "/login")
+        if purpose == "admin":
+            token, error = await self.admin.session_for(who["telegram_id"])
+            if token is None:
+                return self.fail("admin", error, 403)
+            self.set_cookie(ADMIN_COOKIE, token, path="/admin", httponly=True, secure=True,
+                            samesite="Strict", expires_days=0.5)
+            return self._hop("/admin")
+        current = await self.shop.session_user(self.get_cookie(SHOP_COOKIE))
+        if current is None or current.telegram_id != who["telegram_id"]:
+            token, error = await self.shop.session_for(who["telegram_id"], who["username"], who["name"],
+                                                       notify=False)
+            if token is None:
+                return self.fail("shop", error, 403)
+            self.set_cookie(SHOP_COOKIE, token, path="/", httponly=True, secure=True, samesite="Lax",
+                            expires_days=30)
+        self.redirect("/")
 
 
-def tglogin_routes(login: TelegramLogin, shop=None, admin=None) -> list:
-    kw = {"login": login, "shop": shop, "admin": admin,
+def tglogin_routes(login: TelegramLogin | None, shop=None, admin=None, bot_token: str = "",
+                   repo=None) -> list:
+    """login: the OpenID Connect sign-in (needs TG_LOGIN_* settings);
+    bot_token + repo: the sign-in buttons inside the bot (always on)."""
+    kw = {"login": login, "shop": shop, "admin": admin, "bot_token": bot_token, "repo": repo,
           "limits": {"start": _Limiter(20), "finish": _Limiter(20)}}
-    return [(r"/auth/telegram/start", Start, kw), (r"/auth/telegram/?", Callback, kw)]
+    routes = []
+    if bot_token and repo is not None:
+        routes.append((r"/auth/tg/(shop|admin)/?", Button, kw))
+    if login is not None:
+        routes += [(r"/auth/telegram/start", Start, kw), (r"/auth/telegram/?", Callback, kw)]
+    return routes

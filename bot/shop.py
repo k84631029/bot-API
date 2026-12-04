@@ -286,7 +286,8 @@ class ShopService:
                                       "إذا ما كنت أنت، تواصل مع الدعم فوراً.")
         return token, ""
 
-    async def session_for(self, telegram_id: int, username: str, name: str) -> tuple[str | None, str]:
+    async def session_for(self, telegram_id: int, username: str, name: str,
+                          notify: bool = True) -> tuple[str | None, str]:
         """Sign in someone Telegram vouched for (Log In With Telegram).
         New people get an account, like /start in the bot."""
         user, _ = await self.repo.ensure_user(telegram_id, username or None, name or None)
@@ -298,7 +299,8 @@ class ShopService:
             "user_hash": user.hash, "created_at": now, "expires_at": now + SESSION_TTL,
             "expire_at": now + SESSION_TTL})
         await self.repo.log_user(telegram_id, "web_login_telegram")
-        await self._send(telegram_id, f"✅ تم تسجيل الدخول لموقع {self.store_name} عبر تيليجرام.\n"
+        if notify:  # a tap on the bot's own store button needs no "was this you?"
+            await self._send(telegram_id, f"✅ تم تسجيل الدخول لموقع {self.store_name} عبر تيليجرام.\n"
                                       "إذا ما كنت أنت، تواصل مع الدعم فوراً.")
         return token, ""
 

@@ -2,13 +2,15 @@
 from __future__ import annotations
 
 import html
+import logging
 import re
 import time
 from dataclasses import dataclass, field
 from datetime import datetime, timezone, timedelta
 
-from telegram import (InlineKeyboardButton, InlineKeyboardMarkup, KeyboardButton,
+from telegram import (InlineKeyboardButton, InlineKeyboardMarkup, KeyboardButton, LoginUrl,
                       ReplyKeyboardMarkup, ReplyKeyboardRemove, Update)
+from telegram.error import BadRequest
 from telegram.ext import ContextTypes
 
 from ..catalog import Catalog, RuntimeSettings
@@ -29,6 +31,9 @@ BTN_ADMIN = "🛠 لوحة المالك"
 BTN_ACCOUNT = "👤 حسابي"
 BTN_TRANSFER = "🔄 تحويل لصديق"
 BTN_SUPPORT = "🆘 الدعم الفني"
+BTN_STORE = "🛍️ المتجر على الموقع"
+
+log = logging.getLogger(__name__)
 # What customers see for the first field of every product (the player ID),
 # whatever name the provider gives it.
 PLAYER_ID_LABEL = "ايدي الشحن"
@@ -131,13 +136,68 @@ def support_url(contact: str) -> str | None:
     return None
 
 
-def menu_markup(support: str = "") -> InlineKeyboardMarkup:
+# ---------------------------------------------------------------------------
+# Buttons that open the website already signed in (Telegram "login_url").
+# Telegram refuses them if the bot's domain isn't set with /setdomain; then
+# they become plain links for the rest of the run, so no menu ever breaks.
+# ---------------------------------------------------------------------------
+_login_url = {"ok": True}
+
+
+def site_link(context: ContextTypes.DEFAULT_TYPE, where: str) -> str:
+    """https://…/auth/tg/<shop|admin> when the website serves it, else ""."""
+    base = (context.application.bot_data["svc"].settings.webhook_base_url or "").rstrip("/")
+    if where not in context.application.bot_data or not base.startswith("https://"):
+        return ""
+    return f"{base}/auth/tg/{where}"
+
+
+def site_button(text: str, url: str) -> InlineKeyboardButton:
+    if _login_url["ok"]:
+        return InlineKeyboardButton(text, login_url=LoginUrl(url, request_write_access=False))
+    return InlineKeyboardButton(text, url=url)
+
+
+def without_login_url(markup) -> InlineKeyboardMarkup | None:
+    """The same keyboard with plain links instead of sign-in buttons; None if it had none."""
+    if not isinstance(markup, InlineKeyboardMarkup):
+        return None
+    found = False
+    rows = []
+    for row in markup.inline_keyboard:
+        new_row = []
+        for button in row:
+            if button.login_url is not None:
+                found = True
+                button = InlineKeyboardButton(button.text, url=button.login_url.url)
+            new_row.append(button)
+        rows.append(new_row)
+    return InlineKeyboardMarkup(rows) if found else None
+
+
+async def send_with_fallback(send, markup):
+    """send(markup); if Telegram refuses a sign-in button, again with plain links."""
+    try:
+        return await send(markup)
+    except BadRequest as exc:
+        plain = without_login_url(markup)
+        if plain is None:
+            raise
+        _login_url["ok"] = False
+        log.warning("Telegram refused the sign-in button (%s); using plain links. "
+                    "Set the domain with /setdomain in @BotFather.", exc)
+        return await send(plain)
+
+
+def menu_markup(support: str = "", store: str = "") -> InlineKeyboardMarkup:
     b = InlineKeyboardButton
     rows = [
         [b(BTN_PRODUCTS, callback_data="m:shop")],
         [b(BTN_BALANCE, callback_data="m:bal"), TOPUP_BUTTON],
         [b(BTN_ACCOUNT, callback_data="m:acc")],
     ]
+    if store:
+        rows.append([site_button(BTN_STORE, store)])
     if url := support_url(support):
         rows.append([b(BTN_SUPPORT, url=url)])
     return InlineKeyboardMarkup(rows)
@@ -214,6 +274,10 @@ def _flatten(replay) -> str:
 async def reply(update: Update, text: str, **kwargs) -> None:
     kwargs.setdefault("parse_mode", "HTML")
     if update.callback_query and update.callback_query.message:
-        await update.callback_query.message.reply_text(text, **kwargs)
+        target = update.callback_query.message
     elif update.effective_message:
-        await update.effective_message.reply_text(text, **kwargs)
+        target = update.effective_message
+    else:
+        return
+    markup = kwargs.pop("reply_markup", None)
+    await send_with_fallback(lambda m: target.reply_text(text, reply_markup=m, **kwargs), markup)

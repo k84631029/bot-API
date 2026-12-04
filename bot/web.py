@@ -8,6 +8,8 @@ return a Response, so tests can call them without a server.
 """
 from __future__ import annotations
 
+import html
+
 import asyncio
 import hmac
 import json
@@ -231,6 +233,24 @@ class Robots(_Base):
         self.write("User-agent: *\nDisallow: /\n")
 
 
+class Favicon(_Base):
+    """The tab icon browsers ask for (/favicon.ico): the store's two letters,
+    like the mark on the site. Without it every visit logs a 404."""
+
+    def get(self) -> None:
+        store = (self.ctx["payments"].store_name or "TR").split()
+        first = store[0] if store else "TR"
+        mark = html.escape(first[:2].upper() if first.isascii() else first[0])
+        self.set_header("Content-Type", "image/svg+xml")
+        self.set_header("Cache-Control", "public, max-age=86400")
+        self.set_header("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'")
+        self.write('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">'
+                   '<rect width="64" height="64" rx="18" fill="#0E1116"/>'
+                   '<text x="32" y="34" text-anchor="middle" dominant-baseline="middle" fill="#fff" '
+                   'font-family="Readex Pro,Segoe UI,Arial,sans-serif" font-weight="700" font-size="26">'
+                   f'{mark}</text></svg>')
+
+
 def make_web_app(app: Application, payments: PaymentService, telegram_path: str,
                  secret: str, shop=None, admin=None, tglogin=None) -> WebApp:
     """shop: the web store (bot.shop.ShopService) when WEB_STORE is on; admin:
@@ -248,6 +268,7 @@ def make_web_app(app: Application, payments: PaymentService, telegram_path: str,
         (rf"/p/{tid}/state", StateJson, {"ctx": ctx}),
         (r"/(terms|refund)/?", PolicyPage, {"ctx": ctx}),
         (r"/robots\.txt", Robots, {"ctx": ctx}),
+        (r"/(?:favicon\.ico|icon\.svg)", Favicon, {"ctx": ctx}),
         (r"/healthz", Health, {"ctx": ctx}),
     ]
     store_routes = []
@@ -269,15 +290,17 @@ def make_web_app(app: Application, payments: PaymentService, telegram_path: str,
         except Exception:
             log.exception("Owner web panel could not load; serving the bot without it")
     login_routes = []
-    if tglogin is not None and (store_routes or panel_routes):
+    if store_routes or panel_routes:
         try:
             from .tglogin_web import tglogin_routes
 
-            login_routes = tglogin_routes(tglogin, shop if store_routes else None,
-                                          admin if panel_routes else None)
+            site_shop = shop if store_routes else None
+            site_admin = admin if panel_routes else None
+            login_routes = tglogin_routes(tglogin, site_shop, site_admin, bot_token=app.bot.token,
+                                          repo=(site_shop or site_admin).repo)
         except Exception:
             log.exception("Telegram login could not load; the code login still works")
-    if not login_routes:  # no dead "دخول عبر تيليجرام" buttons
+    if not any("/auth/telegram" in r[0] for r in login_routes):  # no dead "دخول عبر تيليجرام" buttons
         for service in (shop, admin):
             if service is not None:
                 service.tg_login = False

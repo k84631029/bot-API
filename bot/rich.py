@@ -10,11 +10,17 @@ from __future__ import annotations
 
 import html
 import logging
+import warnings
 
 from telegram import InlineKeyboardMarkup
 from telegram.error import TelegramError
+from telegram.warnings import PTBUserWarning
 
 log = logging.getLogger(__name__)
+# PTB suggests Bot.edit_message_text for "editMessageText", but that method
+# can't carry rich_message yet; going through do_api_request is on purpose.
+warnings.filterwarnings("ignore", message=r"Please use 'Bot\.editMessageText' instead of",
+                        category=PTBUserWarning)
 MAX_LENGTH = 32000  # Telegram allows 32768 characters
 
 

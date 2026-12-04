@@ -19,7 +19,7 @@ from ..pages import short_amount
 from ..rich import edit_rich, send_rich, table
 from ..stats import build_stats, stats_markup
 from ..repo import InsufficientFunds, UserNotFound, utcnow
-from .common import esc, order_text, reply, svc, when
+from .common import esc, order_text, reply, send_with_fallback, site_button, site_link, svc, when
 from ..customers import banned_page, customers_page, invoices_page, page_users, plain_card_buttons
 
 log = logging.getLogger(__name__)
@@ -67,16 +67,13 @@ async def _audit(context, update: Update, action: str, details: str) -> None:
 
 
 def _web_panel_url(context) -> str:
-    """The owner web panel's address, when the bot runs it."""
-    base = (svc(context).settings.webhook_base_url or "").rstrip("/")
-    if "admin" not in context.application.bot_data or not base.startswith("https://"):
-        return ""
-    return base + "/admin"
+    """Opens the owner web panel already signed in, when the bot runs it."""
+    return site_link(context, "admin")
 
 
 def _panel_markup(maintenance: bool, web_url: str = "") -> InlineKeyboardMarkup:
     b = InlineKeyboardButton
-    web = [[b("🌐 لوحة المالك على الموقع", url=web_url)]] if web_url else []
+    web = [[site_button("🌐 لوحة المالك على الموقع", web_url)]] if web_url else []
     return InlineKeyboardMarkup(web + [
         [b("📊 الإحصائيات", callback_data="a:st")],
         [b("💰 شحن رصيد عميل", callback_data="a:cr"), b("➖ خصم من عميل", callback_data="a:db")],
@@ -135,7 +132,7 @@ async def panel_button(update: Update, context: ContextTypes.DEFAULT_TYPE) -> No
         s = svc(context)
         new = not await s.runtime.maintenance()
         await _set_maintenance(update, context, new)
-        await q.edit_message_reply_markup(_panel_markup(new, _web_panel_url(context)))
+        await send_with_fallback(q.edit_message_reply_markup, _panel_markup(new, _web_panel_url(context)))
     elif action == "logs":
         await logs(update, context)
     elif action == "rf" and UUID_RE.match(arg):

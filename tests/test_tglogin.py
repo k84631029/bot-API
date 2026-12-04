@@ -6,6 +6,7 @@ from __future__ import annotations
 import base64
 import dataclasses
 import hashlib
+import hmac
 import json
 import time
 from urllib.parse import parse_qs, urlencode, urlparse
@@ -240,3 +241,100 @@ async def test_buttons_hidden_without_telegram_login():
         assert not getattr(h.app.bot_data["shop"], "tg_login", False)
     finally:
         await h.app.shutdown()
+
+
+# --- sign-in buttons inside the bot (login_url) -----------------------------------------------
+BOT_TOKEN = "123:TEST"
+
+
+def tapped(telegram_id: int, age: int = 0, token: str = BOT_TOKEN, **extra) -> str:
+    """The query Telegram adds to a login_url link when someone taps the button."""
+    fields = {"id": str(telegram_id), "first_name": "Sara", "username": "sara",
+              "auth_date": str(int(time.time()) - age), **extra}
+    check = "\n".join(f"{k}={fields[k]}" for k in sorted(fields))
+    secret = hashlib.sha256(token.encode()).digest()
+    fields["hash"] = hmac.new(secret, check.encode(), hashlib.sha256).hexdigest()
+    return urlencode(fields)
+
+
+@pytest.fixture(autouse=True)
+def _login_buttons_on():
+    from bot.handlers import common
+    common._login_url["ok"] = True
+    yield
+    common._login_url["ok"] = True
+
+
+async def test_store_button_in_the_bot_signs_in(env):
+    site, _ = env
+    h = site.h
+    await h.text(CUSTOMER, "/start")
+    [store] = [b for b in h.tg.last_buttons(CUSTOMER) if "المتجر" in b["text"]]
+    assert store["login_url"]["url"] == f"{BASE}/auth/tg/shop" and "url" not in store
+
+    before = len(h.tg.sent(CUSTOMER))
+    query = tapped(CUSTOMER)
+    r = await site.get("/auth/tg/shop?" + query)
+    assert r.code == 302 and r.headers["Location"] == "/"
+    session = cookie_of(r, "trs")
+    assert session and (await site.get("/orders", session)).code == 200
+    assert len(h.tg.sent(CUSTOMER)) == before  # no "was this you?" for the bot's own button
+
+    # The same link again (copied, shared, from history): back to the normal sign-in.
+    r = await site.get("/auth/tg/shop?" + query)
+    assert r.code == 302 and r.headers["Location"] == "/login" and not cookie_of(r, "trs")
+    # Forged, signed by another bot, or old.
+    for bad in (query.replace("sara", "evil"), tapped(CUSTOMER, token="456:OTHER"),
+                tapped(CUSTOMER, age=3600), "id=1"):
+        r = await site.get("/auth/tg/shop?" + bad)
+        assert r.headers["Location"] == "/login" and not cookie_of(r, "trs")
+    # Tapping again while signed in keeps the same session.
+    r = await site.get("/auth/tg/shop?" + tapped(CUSTOMER, last_name="A"), session)
+    assert r.headers["Location"] == "/" and not cookie_of(r, "trs")
+
+
+async def test_owner_panel_button_in_the_bot(env):
+    site, _ = env
+    h = site.h
+    await h.text(OWNER, "/admin")
+    [web_btn] = [b for b in h.tg.last_buttons(OWNER) if "على الموقع" in b["text"]]
+    assert web_btn["login_url"]["url"] == f"{BASE}/auth/tg/admin"
+
+    r = await site.get("/auth/tg/admin?" + tapped(CUSTOMER))
+    assert r.code == 403 and not cookie_of(r, "tra")
+    r = await site.get("/auth/tg/admin?" + tapped(OWNER))
+    assert r.code == 200 and 'url=/admin"' in r.body.decode()
+    panel = cookie_of(r, "tra")
+    assert (await site.get("/admin", panel)).code == 200
+    assert "دخلت لوحة المالك" in h.tg.last_text(OWNER)
+
+
+async def test_buttons_become_links_if_telegram_refuses(env, monkeypatch):
+    from telegram.error import BadRequest
+    site, _ = env
+    h = site.h
+    real = h.tg.do_request
+
+    async def no_domain(url, method, request_data=None, **kw):
+        markup = (request_data.parameters if request_data else {}).get("reply_markup") or {}
+        if any("login_url" in b for row in markup.get("inline_keyboard", []) for b in row):
+            raise BadRequest("Bad Request: BOT_DOMAIN_INVALID")
+        return await real(url, method, request_data, **kw)
+
+    monkeypatch.setattr(h.tg, "do_request", no_domain)
+    await h.text(CUSTOMER, "/start")
+    [store] = [b for b in h.tg.last_buttons(CUSTOMER) if "المتجر" in b["text"]]
+    assert store["url"] == f"{BASE}/auth/tg/shop"
+    await h.text(OWNER, "/admin")  # later menus go straight to plain links
+    [web_btn] = [b for b in h.tg.last_buttons(OWNER) if "على الموقع" in b["text"]]
+    assert web_btn["url"] == f"{BASE}/auth/tg/admin"
+    # A plain link (no Telegram details) lands on the normal sign-in.
+    assert (await site.get("/auth/tg/shop")).headers["Location"] == "/login"
+
+
+async def test_tab_icon(env):
+    site, _ = env
+    r = await site.get("/favicon.ico")
+    assert r.code == 200 and r.headers["Content-Type"] == "image/svg+xml"
+    assert b"<svg" in r.body and b">BO<" in r.body  # the bot's name in tests is "Bot"
+    assert 'rel="icon" href="/icon.svg"' in (await site.get("/login")).body.decode()
