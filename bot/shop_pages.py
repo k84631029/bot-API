@@ -270,15 +270,15 @@ def _game(ctx: dict, cat: dict, money, selected: int | None) -> str:
         <div data-qty><input type="hidden" name="qty" value="1"></div>
         <p class="hint">{icon("shield")}تأكد من الآيدي، الشحن ينفذ مباشرة وما يتلغى بعد الدفع.</p>
         <p class="form-error" data-error role="alert"></p></div></section>
-    <div class="buybar"><div class="wrap buybar__in">
+    <div class="buybar"><div class="buybar__in">
       <div class="buybar__sum"><small data-sel-name dir="auto">{esc(pick["name"] if pick else "")}</small>
         <b data-price>{esc(money(pick["price"])) if pick else ""}</b></div>
-      <button class="iconbtn" type="submit" name="go" value="add" aria-label="أضف للسلة">{icon("plus")}</button>
+      <button class="iconbtn" type="submit" name="go" value="add" aria-label="أضف للسلة" title="أضف للسلة">{icon("bag")}<b class="plus-dot" aria-hidden="true">+</b></button>
       <button class="btn btn--primary" type="submit" name="go" value="buy">{icon("bolt")}اشحن الحين</button>
     </div></div>
   </form>
 </div>"""
-    return shell(ctx, cat["name"], body, "games", "has-buybar")
+    return shell(ctx, cat["name"], body, "games")
 
 
 def category(ctx: dict, cat: dict, money) -> str:

@@ -184,14 +184,21 @@ p{margin:0}
 .pack:has(input:checked) .pack__check .ic{opacity:1}
 .pack:has(input:focus-visible){outline:3px solid color-mix(in srgb,var(--primary) 45%,transparent);outline-offset:2px}
 .card{background:var(--surface);border-radius:var(--r-card);padding:16px;box-shadow:var(--shadow);display:grid;gap:14px}
-.buybar{position:fixed;inset-inline:0;bottom:calc(var(--tabbar) + env(safe-area-inset-bottom));z-index:25;background:var(--surface);box-shadow:var(--shadow-bar)}
-.buybar__in{display:flex;align-items:center;gap:10px;height:76px}
+/* the buy bar sits after the form and sticks above the tabs while the form scrolls,
+   so it never covers the player ID field at the end */
+.buybar{position:sticky;bottom:calc(var(--tabbar) + env(safe-area-inset-bottom));z-index:25;margin:8px -16px 0;
+  padding:12px 16px;background:var(--surface);border-top:1px solid var(--line);box-shadow:var(--shadow-bar)}
+.buybar__in{display:flex;align-items:center;gap:10px}
 .buybar__sum{flex:1;min-width:0;display:grid}
 .buybar__sum small{color:var(--muted);font-size:13px;line-height:18px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.buybar__sum b{font:700 20px/28px var(--f-head);font-variant-numeric:tabular-nums}
-.buybar .btn--primary{padding:0 22px}
-.buybar .iconbtn{width:52px;height:52px;border-radius:var(--r-btn)}
-.has-buybar{padding-bottom:96px}
+.buybar__sum b{font:700 20px/28px var(--f-head);font-variant-numeric:tabular-nums;white-space:nowrap}
+.buybar .btn--primary{padding:0 18px;white-space:nowrap;flex:none}
+.buybar .iconbtn{width:52px;height:52px;border-radius:var(--r-btn);flex:none}
+.plus-dot{position:absolute;top:6px;inset-inline-start:8px;width:16px;height:16px;border-radius:50%;background:var(--primary);color:#fff;
+  font:700 13px/16px var(--f-head);text-align:center}
+.buy .field input{scroll-margin-bottom:180px;scroll-margin-top:80px}
+.page:has(.buybar){padding-bottom:0}
+@media (min-width:600px){.buybar{margin-inline:0;border-radius:var(--r-card) var(--r-card) 0 0;border:1px solid var(--line);border-bottom:0}}
 
 /* cart */
 .lines{list-style:none;margin:0;padding:0;display:grid;gap:10px}
