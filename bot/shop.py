@@ -24,7 +24,7 @@ from decimal import ROUND_UP, Decimal
 
 from .catalog import Catalog, RuntimeSettings, category_key
 from .g4s import G4SClient, G4SError, G4SUnavailable, Product
-from .money import CENT, ZERO, fmt, to_decimal
+from .money import CENT, ZERO, InvalidAmount, fmt, parse_user_amount, to_decimal
 from .orders import OrderRejectedBeforeDebit, OrderService, PlayerBlocked, PriceChanged
 from .payments import PaymentService
 from .ratelimit import RateLimiter
@@ -565,6 +565,54 @@ class ShopService:
     async def return_url(self, topup_id: str) -> str | None:
         """Where the customer lands after paying a website cart (None: a bot top-up)."""
         return f"/checkout/{topup_id}" if await self.is_web_checkout(topup_id) else None
+
+    # -- the wallet, topped up on the website (the bot no longer takes cards) ------------
+    async def wallet_topup(self, user: User, raw_amount) -> dict:
+        """An invoice to top up the wallet; returns {"url": payment page}. Raises ShopError."""
+        owner = self.is_owner(user.telegram_id)
+        if await self.runtime.maintenance() and not owner:
+            raise ShopError("المتجر تحت الصيانة حالياً، نرجع قريب.")
+        if not await self.payments.enabled():
+            raise ShopError("الدفع الإلكتروني غير متاح الحين. تواصل مع الدعم.")
+        try:
+            amount = parse_user_amount(str(raw_amount or "")[:12])
+        except InvalidAmount:
+            raise ShopError("اكتب مبلغ صحيح بالأرقام.") from None
+        low, high = await self.payments.limits()
+        if not low <= amount <= high:
+            raise ShopError(f"المبلغ لازم يكون من {self.money(low)} إلى {self.money(high)}.")
+        fresh = await self.repo.get_user_by_hash(user.hash) or user
+        if fresh.banned:
+            raise ShopError("هذا الحساب موقوف.")
+        if not owner and not self.checkout_limiter.allow(user.telegram_id):
+            raise ShopError("فواتير كثيرة، انتظر دقيقة.")
+        topup = await self.payments.create_invoice(fresh.telegram_id, amount)
+        await self.repo.log_user(fresh.telegram_id, "web_topup", f"{topup.id} {amount}")
+        return {"url": self.payments.link(topup)}
+
+    async def invoice_lines(self, topup_id: str) -> list[dict] | None:
+        """What a website order pays for, line by line, for the payment page and
+        EdfaPay: the product, and who it goes to (the ID the customer typed).
+        None for a wallet top-up."""
+        doc = await self.repo.store.get(CHECKOUTS, topup_id)
+        if doc is None:
+            return None
+        cart = json.loads(self.repo._dec(CHECKOUTS, topup_id, "cart", doc.get("cart_enc"), "[]"))
+        lines = []
+        for item in cart:
+            p = await self.catalog.product(int(item["pid"]))
+            title = await self.runtime.product_name(p) if p is not None else "منتج"
+            qty = int(item.get("qty") or 1)
+            if qty > 1:
+                title = f"{title} × {qty}"
+            values = [str(v) for v in item.get("values") or [] if str(v).strip()]
+            subtitle = ""
+            if values:
+                who = f"{item['player_name']} · " if item.get("player_name") else ""
+                subtitle = f"التسليم إلى: {who}{values[0]}"
+            total = to_decimal(item["total"]).quantize(CENT)
+            lines.append({"title": title, "subtitle": subtitle, "qty": 1, "unit": total, "total": total})
+        return lines or None
 
 
 def _esc(value) -> str:

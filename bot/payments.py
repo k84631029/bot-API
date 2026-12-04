@@ -13,7 +13,6 @@ import re
 import secrets
 from datetime import datetime, timedelta
 from decimal import Decimal
-from urllib.parse import urlparse
 
 from telegram import InlineKeyboardButton, InlineKeyboardMarkup
 from telegram.ext import Application
@@ -41,6 +40,7 @@ class PaymentService:
         # paid, and send the customer back to the website after paying.
         self.after_paid = None
         self.web_return = None
+        self.invoice_lines = None  # (topup id) -> what a website order pays for, or None
 
     @property
     def ready(self) -> bool:
@@ -70,15 +70,6 @@ class PaymentService:
 
     def link(self, topup: Topup) -> str:
         return f"{self.settings.webhook_base_url}/p/{topup.id}"
-
-    def email_for(self, telegram_id: int) -> str:
-        """EdfaPay needs an email; the customer is not asked for one."""
-        configured = self.settings.topup_email
-        if "@" in configured:
-            local, _, domain = configured.partition("@")
-            return f"{local.split('+')[0]}+{telegram_id}@{domain}"
-        host = urlparse(self.settings.webhook_base_url or "").hostname or "example.com"
-        return f"tg{telegram_id}@{host}"
 
     # -- invoices -------------------------------------------------------------
     @staticmethod
@@ -133,8 +124,17 @@ class PaymentService:
         await self.repo.log_user(telegram_id, "topup_invoice", f"{topup.id} {amount}")
         return topup
 
-    async def checkout(self, topup_id: str, name_raw: str, phone_raw: str,
-                       agreed: bool) -> tuple[str, str]:
+    async def lines_for(self, topup_id: str) -> list[dict] | None:
+        if self.invoice_lines is None:
+            return None
+        try:
+            return await self.invoice_lines(topup_id)
+        except Exception:  # the payment works without the list
+            log.exception("Could not list the order of %s", topup_id)
+            return None
+
+    async def checkout(self, topup_id: str, name_raw: str, phone_raw: str, agreed: bool,
+                       country: str = "SA", email_raw: str = "") -> tuple[str, str]:
         """The invoice form was sent. Returns ("redirect", EdfaPay URL) or
         ("error", message) or (state, "") for paid / expired / missing invoices."""
         topup = await self.repo.get_topup(topup_id)
@@ -145,26 +145,28 @@ class PaymentService:
         if topup.expired(utcnow()):
             return "expired", ""
         name, error = pages.clean_name(name_raw)
-        phone, phone_error = pages.clean_phone(phone_raw)
-        error = error or phone_error
+        phone, phone_error = pages.clean_mobile(country, phone_raw)
+        email, email_error = pages.clean_email(email_raw)
+        error = error or phone_error or email_error
         if not error and not agreed:
             error = "للمتابعة وافق على الشروط والأحكام وسياسة الاسترداد."
         if error:
             return "error", error
-        order_id, reason = await self.repo.start_attempt(topup.id, name, phone, pages.POLICY_VERSION)
+        order_id, reason = await self.repo.start_attempt(topup.id, name, phone, pages.POLICY_VERSION,
+                                                         email=email)
         if order_id is None:
             if reason == "too_many":
                 return "error", "محاولات كثيرة على هذه الفاتورة. ارجع للبوت وسوّ فاتورة جديدة."
             return reason, ""
-        await self.repo.set_payer_by_hash(topup.user_hash, name, phone)
-        user = await self.repo.get_user_by_hash(topup.user_hash)
+        await self.repo.set_payer_by_hash(topup.user_hash, name, phone, email)
         base = self.settings.webhook_base_url
         try:
             url = await self.gateway.initiate(
-                order_id, topup.amount, name, self.email_for(user.telegram_id if user else 0), phone,
+                order_id, topup.amount, name, email, phone,
                 success_url=f"{base}/p/{topup.id}/done?r=ok",
                 failure_url=f"{base}/p/{topup.id}/done?r=fail",
-                item=pages.item_name(topup.amount), store=self.store_name)
+                item=pages.item_name(topup.amount), store=self.store_name,
+                lines=await self.lines_for(topup.id))
         except EdfaPayError as exc:
             log.error("EdfaPay initiate failed for %s: %s", order_id, exc)
             return "error", "تعذّر فتح صفحة الدفع الآن. انتظر لحظات وحاول مرة ثانية."

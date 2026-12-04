@@ -342,6 +342,30 @@ APP_JS = r"""
   badge();
   if (/[?&]new=1/.test(location.search)) toast("تم استلام طلبك ✓");
 
+  // wallet top-up: a preset or a typed amount, then the payment page
+  var topup = document.querySelector("[data-topup]");
+  if (topup) {
+    var custom = topup.querySelector("[name=custom]"), terr = topup.querySelector("[data-error]");
+    custom.addEventListener("input", function () {
+      if (custom.value.trim()) topup.querySelectorAll("[name=amount]").forEach(function (r) { r.checked = false; });
+    });
+    topup.querySelectorAll("[name=amount]").forEach(function (r) {
+      r.addEventListener("change", function () { custom.value = ""; terr.textContent = ""; });
+    });
+    topup.addEventListener("submit", function (e) {
+      e.preventDefault();
+      var picked = topup.querySelector("[name=amount]:checked");
+      var amount = custom.value.trim() || (picked ? picked.value : "");
+      if (!amount) { terr.textContent = "اختر مبلغ أو اكتبه."; return; }
+      var btn = topup.querySelector("[type=submit]");
+      btn.disabled = true; terr.textContent = "";
+      api("/api/topup", { amount: amount }).then(function (d) {
+        if (d.url) { location.href = d.url; return; }
+        btn.disabled = false; terr.textContent = d.error || "صار خطأ، حاول مرة ثانية.";
+      });
+    });
+  }
+
   // search on home / games
   document.querySelectorAll("[data-search-input]").forEach(function (input) {
     input.addEventListener("input", function () {

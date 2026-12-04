@@ -223,6 +223,17 @@ class AccountPage(_Shop):
         self.html(P.account(self.ctx(), self.user, entries, self.shop.money))
 
 
+class WalletPage(_Shop):
+    async def get(self) -> None:
+        if self.limited("pages") or self.need_login():
+            return
+        payments = self.shop.payments
+        enabled = await payments.enabled()
+        low, high = await payments.limits()
+        presets = [p for p in self.shop.settings.topup_presets if low <= p <= high]
+        self.html(P.wallet(self.ctx(), self.user, self.shop.money, presets, low, high, enabled))
+
+
 class WaitPage(_Shop):
     async def get(self, topup_id: str) -> None:
         if self.limited("pages") or self.need_login():
@@ -354,6 +365,21 @@ class CheckoutApi(_Api):
         self.json(result)
 
 
+class TopupApi(_Api):
+    async def post(self) -> None:
+        if self.limited("checkout", as_json=True):
+            return
+        data = self.body_json()
+        if data is None:
+            return
+        if self.user is None:
+            return self.json({"error": "سجّل دخول أول."}, 401)
+        try:
+            self.json(await self.shop.wallet_topup(self.user, data.get("amount")))
+        except ShopError as exc:
+            self.json({"error": str(exc)}, 400)
+
+
 class CheckoutStateApi(_Api):
     async def post(self, topup_id: str) -> None:
         if self.limited("pages", as_json=True):
@@ -380,12 +406,14 @@ def shop_routes(shop: ShopService) -> list:
         (r"/login/?", LoginPage, kw),
         (r"/orders/?", OrdersPage, kw),
         (r"/account/?", AccountPage, kw),
+        (r"/wallet/?", WalletPage, kw),
         (rf"/checkout/{tid}/?", WaitPage, kw),
         (r"/api/quote", QuoteApi, kw),
         (r"/api/login/start", LoginStartApi, kw),
         (r"/api/login/verify", LoginVerifyApi, kw),
         (r"/api/logout", LogoutApi, kw),
         (r"/api/checkout", CheckoutApi, kw),
+        (r"/api/topup", TopupApi, kw),
         (rf"/api/checkout/{tid}", CheckoutStateApi, kw),
         (r"/s/app\.css", Asset, {"body": APP_CSS, "content_type": "text/css; charset=utf-8"}),
         (r"/s/app\.js", Asset, {"body": APP_JS, "content_type": "application/javascript; charset=utf-8"}),

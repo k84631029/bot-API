@@ -42,6 +42,76 @@ def clean_name(raw: str) -> tuple[str, str]:
     return name, ""
 
 
+# (code, flag, name, dial code, national digits min, max, mobile first digits)
+COUNTRIES = [
+    ("SA", "🇸🇦", "السعودية", "966", 9, 9, "5"),
+    ("AE", "🇦🇪", "الإمارات", "971", 9, 9, "5"),
+    ("KW", "🇰🇼", "الكويت", "965", 8, 8, "569"),
+    ("QA", "🇶🇦", "قطر", "974", 8, 8, "3567"),
+    ("BH", "🇧🇭", "البحرين", "973", 8, 8, "36"),
+    ("OM", "🇴🇲", "عُمان", "968", 8, 8, "79"),
+    ("YE", "🇾🇪", "اليمن", "967", 9, 9, "7"),
+    ("IQ", "🇮🇶", "العراق", "964", 10, 10, "7"),
+    ("JO", "🇯🇴", "الأردن", "962", 9, 9, "7"),
+    ("SY", "🇸🇾", "سوريا", "963", 9, 9, "9"),
+    ("LB", "🇱🇧", "لبنان", "961", 7, 8, "378"),
+    ("PS", "🇵🇸", "فلسطين", "970", 9, 9, "5"),
+    ("EG", "🇪🇬", "مصر", "20", 10, 10, "1"),
+    ("SD", "🇸🇩", "السودان", "249", 9, 9, "19"),
+    ("LY", "🇱🇾", "ليبيا", "218", 9, 9, "9"),
+    ("TN", "🇹🇳", "تونس", "216", 8, 8, "2459"),
+    ("DZ", "🇩🇿", "الجزائر", "213", 9, 9, "567"),
+    ("MA", "🇲🇦", "المغرب", "212", 9, 9, "67"),
+    ("MR", "🇲🇷", "موريتانيا", "222", 8, 8, "234"),
+    ("SO", "🇸🇴", "الصومال", "252", 7, 9, "679"),
+    ("DJ", "🇩🇯", "جيبوتي", "253", 8, 8, "7"),
+    ("KM", "🇰🇲", "جزر القمر", "269", 7, 7, "34"),
+    ("TR", "🇹🇷", "تركيا", "90", 10, 10, "5"),
+    ("GB", "🇬🇧", "بريطانيا", "44", 10, 10, "7"),
+    ("US", "🇺🇸", "أمريكا / كندا", "1", 10, 10, "23456789"),
+]
+_COUNTRY = {c[0]: c for c in COUNTRIES}
+_EMAIL_RE = re.compile(r"^[A-Za-z0-9._%+\-]{1,64}@(?:[A-Za-z0-9\-]{1,63}\.)+[A-Za-z]{2,24}$")
+
+
+def clean_mobile(country: str, raw: str) -> tuple[str, str]:
+    """(+<dial><number>, "") for a mobile number of the chosen country, else ("", error).
+    The leading 0 people write at home (05…, 010…) is dropped."""
+    c = _COUNTRY.get(country or "")
+    if c is None:
+        return "", "اختر رمز الدولة."
+    _, _, name, dial, low, high, starts = c
+    number = re.sub(r"[\s\-()]", "", (raw or "").translate(_AR_DIGITS))
+    if number.startswith("+") or number.startswith("00"):
+        number = number.lstrip("+")
+        number = number[2:] if number.startswith("00") else number
+        if not number.startswith(dial):
+            return "", f"الرقم ما يطابق رمز الدولة (+{dial})."
+        number = number[len(dial):]
+    number = number.lstrip("0")
+    if not number.isdigit() or not low <= len(number) <= high or number[0] not in starts:
+        return "", f"اكتب رقم جوال صحيح من {name} (+{dial})."
+    return f"+{dial}{number}", ""
+
+
+def split_mobile(phone: str) -> tuple[str, str]:
+    """("SA", "05…") from "+9665…", to fill the form again; ("SA", "") if unknown."""
+    digits = (phone or "").lstrip("+")
+    for c in sorted(COUNTRIES, key=lambda c: -len(c[3])):
+        if digits.startswith(c[3]) and digits[len(c[3]):].isdigit():
+            national = digits[len(c[3]):]
+            return c[0], ("0" + national if c[0] == "SA" else national)
+    return "SA", ""
+
+
+def clean_email(raw: str) -> tuple[str, str]:
+    email = (raw or "").strip()
+    if len(email) > 120 or not _EMAIL_RE.match(email) or ".." in email:
+        return "", "اكتب إيميل صحيح، مثل name@gmail.com"
+    local, _, domain = email.rpartition("@")
+    return f"{local}@{domain.lower()}", ""
+
+
 def clean_phone(raw: str) -> tuple[str, str]:
     """A Saudi mobile in international form (+9665XXXXXXXX), or another
     country's number written with its code (+XXXXXXXXXX)."""
@@ -73,9 +143,17 @@ h1{font-size:21px;margin:0 0 4px}
   padding:6px 14px;font-weight:700;font-size:15px}
 .timer.over{background:#fdecec;color:#b42318}
 label.f{display:block;font-weight:600;margin:16px 0 6px;font-size:15px}
-input[type=text],input[type=tel]{width:100%;padding:12px 14px;border:1.5px solid #d3dbe4;border-radius:12px;
-  font-size:16px;background:#fbfcfd}
-input[type=text]:focus,input[type=tel]:focus{outline:none;border-color:#229ED9;background:#fff}
+input[type=text],input[type=tel],input[type=email],select{width:100%;padding:12px 14px;border:1.5px solid #d3dbe4;
+  border-radius:12px;font-size:16px;background:#fbfcfd;color:inherit;font-family:inherit}
+input:focus,select:focus{outline:none;border-color:#229ED9;background:#fff}
+.phone{display:flex;gap:8px;direction:ltr}
+.phone select{width:auto;flex:none;padding:12px 8px;direction:ltr}
+.phone input{flex:1;min-width:0;text-align:left}
+.lines{margin:14px 0 4px;border-top:1px solid #e6ebf0}
+.line{display:flex;justify-content:space-between;gap:12px;padding:10px 0;border-bottom:1px solid #e6ebf0}
+.line b{display:block;font-size:15px}
+.line small{display:block;color:#6b7785;font-size:13px;margin-top:2px;word-break:break-all}
+.line span{white-space:nowrap;font-weight:700}
 .check{display:flex;gap:10px;align-items:flex-start;margin:14px 0 0;font-size:14.5px;line-height:1.6}
 .check input{width:20px;height:20px;margin-top:3px;flex:none}
 a{color:#1a7fb5}
@@ -110,16 +188,39 @@ def _back(bot_username: str, label: str = "الرجوع للبوت") -> str:
     return f'<a class="btn" href="https://t.me/{esc(bot_username)}">{esc(label)}</a>'
 
 
+def _labelled(text: str) -> str:
+    """"التسليم إلى: Ahmed · 539…" with the value kept left-to-right."""
+    label, sep, value = text.partition(": ")
+    if not sep:
+        return esc(text)
+    return f'{esc(label)}: <bdi dir="ltr">{esc(value)}</bdi>'
+
+
 # -- pages ------------------------------------------------------------------------
 def invoice_page(*, topup_id: str, amount: Decimal, seconds_left: int, store: str,
-                 name: str = "", phone: str = "", error: str = "",
-                 agreed: bool = False) -> str:
-    item = item_name(amount)
+                 name: str = "", phone: str = "", country: str = "SA", email: str = "",
+                 error: str = "", agreed: bool = False, lines: list[dict] | None = None) -> str:
+    """lines: what a website order pays for ({"title", "subtitle", "amount"});
+    none for a wallet top-up."""
+    item = "طلب من المتجر" if lines else item_name(amount)
     checked = " checked" if agreed else ""
     err = f'<div class="error">{esc(error)}</div>' if error else ""
+    options = "".join(
+        f'<option value="{code}"{" selected" if code == country else ""} title="{esc(cname)}">'
+        f'{flag} +{dial}</option>' for code, flag, cname, dial, *_ in COUNTRIES)
+    listed = ""
+    if lines:
+        listed = '<div class="lines">' + "".join(
+            f'<div class="line"><div><b>{esc(li["title"])}</b>'
+            + (f'<small>{_labelled(li["subtitle"])}</small>' if li.get("subtitle") else "")
+            + f'</div><span>{esc(li["amount"])}</span></div>' for li in lines) + "</div>"
+    kind = "الدفع للطلب" if lines else "شحن محفظة"
+    after = ("بعد الدفع يتنفذ طلبك تلقائياً ويوصلك إشعار في تيليجرام." if lines
+             else "بعد الدفع ينشحن رصيدك تلقائياً ويوصلك إشعار في تيليجرام.")
     body = f"""
 <h1>{esc(item)}</h1>
-<div class="muted">شحن محفظة</div>
+<div class="muted">{kind}</div>
+{listed}
 <div class="amount">{esc(amount.quantize(CENT))} ر.س</div>
 <div class="timer" id="timer">⏱ متبقي <span id="left">--:--</span></div>
 {err}
@@ -127,8 +228,14 @@ def invoice_page(*, topup_id: str, amount: Decimal, seconds_left: int, store: st
   <label class="f" for="name">الاسم</label>
   <input type="text" id="name" name="name" value="{esc(name)}" maxlength="60" autocomplete="name" required>
   <label class="f" for="phone">الجوال</label>
-  <input type="tel" id="phone" name="phone" value="{esc(phone)}" maxlength="20" placeholder="05xxxxxxxx"
-    autocomplete="tel" inputmode="tel" dir="ltr" style="text-align:right" required>
+  <div class="phone">
+    <select name="cc" aria-label="رمز الدولة" autocomplete="tel-country-code">{options}</select>
+    <input type="tel" id="phone" name="phone" value="{esc(phone)}" maxlength="20" placeholder="05xxxxxxxx"
+      autocomplete="tel-national" inputmode="tel" required>
+  </div>
+  <label class="f" for="email">الإيميل</label>
+  <input type="email" id="email" name="email" value="{esc(email)}" maxlength="120" placeholder="name@gmail.com"
+    autocomplete="email" inputmode="email" dir="ltr" style="text-align:left" required>
   <label class="check"><input type="checkbox" name="agree_terms" value="1"{checked} required>
     <span>أوافق على <a href="/terms" target="_blank">الشروط والأحكام</a></span></label>
   <label class="check"><input type="checkbox" name="agree_refund" value="1"{checked} required>
@@ -136,7 +243,7 @@ def invoice_page(*, topup_id: str, amount: Decimal, seconds_left: int, store: st
   <button class="btn" id="go" type="submit">إتمام الدفع</button>
 </form>
 <div class="note">الدفع عبر EdfaPay: مدى · Apple Pay · فيزا · ماستركارد<br>
-بعد الدفع ينشحن رصيدك تلقائياً ويوصلك إشعار في تيليجرام.</div>
+{after}</div>
 <script>
 (function(){{
   var left={max(0, int(seconds_left))},el=document.getElementById("left"),box=document.getElementById("timer"),
@@ -170,7 +277,7 @@ def paid_page(amount: Decimal, bot_username: str, store: str = "") -> str:
 
 def expired_page(bot_username: str, store: str = "") -> str:
     return message_page(icon="⌛", title="انتهت صلاحية الفاتورة",
-                        text="ما انخصم منك شي. ارجع للبوت وسوّ فاتورة جديدة من «➕ شحن الرصيد».",
+                        text="ما انخصم منك شي. سوّ فاتورة جديدة من صفحة شحن الرصيد في الموقع.",
                         bot_username=bot_username, store=store)
 
 

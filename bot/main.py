@@ -105,6 +105,7 @@ def build_app(settings: Settings, store: Store | None = None, api: G4SClient | N
         shop = ShopService(settings, repo, catalog, runtime, orders, payments, api, app)
         payments.after_paid = shop.after_paid
         payments.web_return = shop.return_url
+        payments.invoice_lines = shop.invoice_lines
         app.bot_data["shop"] = shop
     if payments.ready and settings.tg_login_client_id and settings.tg_login_client_secret:
         from .tglogin import TelegramLogin

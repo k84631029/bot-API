@@ -375,13 +375,11 @@ def orders(ctx: dict, items: list, money, params_of, flatten) -> str:
 
 
 def account(ctx: dict, user, entries: list, money) -> str:
-    bot = ctx.get("bot_username") or ""
     rows = "".join(
         f'<li><span>{esc(LEDGER.get(e.type, e.type))}</span>'
         f'<b class="{"plus" if e.amount > 0 else "minus"}" dir="ltr">{"+" if e.amount > 0 else ""}{esc(money(e.amount))}</b>'
         f'<small>{when(e.created_at)}</small></li>' for e in entries) or '<li class="muted">ما فيه حركات.</li>'
-    topup = (f'<a class="btn btn--primary btn--sm" href="https://t.me/{esc(bot)}" target="_blank" rel="noopener">'
-             f'{icon("plus")}اشحن رصيدك</a>') if bot else ""
+    topup = f'<a class="btn btn--primary btn--sm" href="/wallet">{icon("plus")}اشحن رصيدك</a>'
     body = f"""
 <div class="wrap page rise">
   <h1 class="page__title">حسابي</h1>
@@ -395,6 +393,41 @@ def account(ctx: dict, user, entries: list, money) -> str:
   <button class="btn btn--block" type="button" data-logout style="margin-top:24px">{icon("logout")}تسجيل الخروج</button>
 </div>"""
     return shell(ctx, "حسابي", body, "account")
+
+
+def wallet(ctx: dict, user, money, presets: list, low, high, enabled: bool) -> str:
+    """Top up the wallet with a card (the bot sends customers here)."""
+    if not enabled:
+        form = ('<p class="muted">الدفع الإلكتروني متوقف حالياً. تقدر تشحن بطرق الدفع الأخرى '
+                'من «➕ شحن الرصيد» في البوت.</p>')
+    else:
+        packs = "".join(
+            f'<label class="pack"><input type="radio" name="amount" value="{esc(p)}"{" checked" if i == 0 else ""}>'
+            f'<span class="pack__coin" aria-hidden="true">{icon("wallet")}</span>'
+            f'<span class="pack__amt" dir="ltr">{esc(money(p))}</span>'
+            f'<span class="pack__check" aria-hidden="true">{icon("check")}</span></label>'
+            for i, p in enumerate(presets))
+        form = f"""
+  <form class="sec" data-topup novalidate>
+    {_head("اختر المبلغ")}
+    {f'<div class="packs" role="radiogroup" aria-label="المبالغ">{packs}</div>' if packs else ""}
+    <label class="field" style="margin-top:14px"><span>أو اكتب مبلغ (من {esc(money(low))} إلى {esc(money(high))})</span>
+      <input name="custom" inputmode="decimal" autocomplete="off" placeholder="مثال: 75" dir="ltr"></label>
+    <p class="form-error" data-error role="alert"></p>
+    <button class="btn btn--primary btn--block" type="submit" style="margin-top:14px">{icon("card")}متابعة للدفع</button>
+    <p class="muted" style="text-align:center;font-size:13px;margin-top:10px">مدى · Apple Pay · فيزا · ماستركارد</p>
+  </form>"""
+    body = f"""
+<div class="wrap page narrow rise">
+  <h1 class="page__title">شحن الرصيد</h1>
+  <div class="wallet-card">
+    <span class="wallet-card__label">{icon("wallet")}رصيدك الحالي</span>
+    <b>{esc(money(user.balance))}</b>
+    <small>ينضاف لنفس محفظتك في البوت، وتشتري فيه من البوت أو الموقع.</small>
+  </div>
+  {form}
+</div>"""
+    return shell(ctx, "شحن الرصيد", body, "account")
 
 
 def waiting(ctx: dict, topup_id: str) -> str:

@@ -68,10 +68,13 @@ class EdfaPay:
         return {}
 
     async def initiate(self, order_id: str, amount: Decimal, name: str, email: str, phone: str,
-                       success_url: str, failure_url: str, item: str = "", store: str = "") -> str:
+                       success_url: str, failure_url: str, item: str = "", store: str = "",
+                       lines: list[dict] | None = None) -> str:
         """Open a checkout page for `amount` riyals; returns its URL. With `item`
         the page shows one line ("بطاقة رصيد 50") the way TRTTT lists products;
-        if EdfaPay refuses that, the payment opens without it."""
+        with `lines` ({"title", "subtitle", "unit", "qty", "total"}) it lists a
+        website order line by line, the wallet's share as a discount. If EdfaPay
+        refuses the list, the payment opens without it."""
         body = {
             "orderId": order_id,
             "currency": "SAR",
@@ -82,7 +85,23 @@ class EdfaPay:
             "failureUrl": failure_url,
         }
         extra: dict = {}
-        if item:
+        if lines:
+            total = float(amount.quantize(CENT))
+            items = [{"sku": li["title"][:60], "description": (li.get("subtitle") or store)[:120],
+                      "unitCost": float(li["unit"]), "quantity": int(li["qty"]),
+                      "netTotal": float(li["total"]), "discountRate": 0, "discountAmount": 0,
+                      "taxRate": 0, "taxTotal": 0, "total": float(li["total"])} for li in lines]
+            listed = sum((Decimal(str(li["total"])) for li in lines), Decimal(0))
+            gap = (amount - listed).quantize(CENT)
+            if gap > 0:  # the minimum payment is more than the order: the rest stays in the wallet
+                items.append({"sku": "رصيد للمحفظة", "description": store[:120], "unitCost": float(gap),
+                              "quantity": 1, "netTotal": float(gap), "discountRate": 0, "discountAmount": 0,
+                              "taxRate": 0, "taxTotal": 0, "total": float(gap)})
+            extra["description"] = "، ".join(li["title"] for li in lines)[:120]
+            extra["invoice"] = {"shippingCharges": 0, "extraCharges": 0,
+                                "extraDiscount": float(-gap) if gap < 0 else 0,  # paid from the wallet
+                                "total": total, "lineItems": items}
+        elif item:
             total = float(amount.quantize(CENT))
             # EdfaPay shows `sku` as the line's title and `description` under it.
             extra["description"] = item[:120]

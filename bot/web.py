@@ -61,27 +61,32 @@ async def invoice(payments: PaymentService, topup_id: str, error: str = "", form
         return Response(200, pages.expired_page(bot, store))
     if form is None:
         user = await payments.repo.get_user_by_hash(topup.user_hash)
-        name, phone = await payments.repo.get_payer(user.telegram_id) if user else ("", "")
-        if phone.startswith("+9665"):
-            phone = "0" + phone[4:]
-        form = {"name": name, "phone": phone}
+        name, phone, email = await payments.repo.get_payer(user.telegram_id) if user else ("", "", "")
+        country, national = pages.split_mobile(phone)
+        form = {"name": name, "cc": country, "phone": national, "email": email}
+    lines = await payments.lines_for(topup.id)
+    shown = [{"title": li["title"], "subtitle": li.get("subtitle", ""),
+              "amount": f"{li['total']} ر.س" + (f" × {li['qty']}" if int(li["qty"]) > 1 else "")}
+             for li in lines] if lines else None
     return Response(status, pages.invoice_page(
         topup_id=topup.id, amount=topup.amount, seconds_left=pages.seconds_left(topup.expires_at, now),
-        store=store, name=form.get("name", ""), phone=form.get("phone", ""), error=error,
-        agreed=bool(form.get("agreed"))))
+        store=store, name=form.get("name", ""), phone=form.get("phone", ""),
+        country=form.get("cc", "SA"), email=form.get("email", ""), error=error,
+        agreed=bool(form.get("agreed")), lines=shown))
 
 
 async def pay(payments: PaymentService, topup_id: str, form: dict) -> Response:
     if not TOPUP_ID_RE.match(topup_id):
         return _not_found()
     agreed = form.get("agree_terms") == "1" and form.get("agree_refund") == "1"
-    state, detail = await payments.checkout(topup_id, form.get("name", ""), form.get("phone", ""), agreed)
+    typed = {k: form.get(k, "")[:200] for k in ("name", "cc", "phone", "email")}
+    state, detail = await payments.checkout(topup_id, typed["name"], typed["phone"], agreed,
+                                            country=typed["cc"], email_raw=typed["email"])
     if state == "redirect":
         return Response(303, location=detail)
     if state == "error":
         return await invoice(payments, topup_id, error=detail, status=400,
-                             form={"name": form.get("name", ""), "phone": form.get("phone", ""),
-                                   "agreed": agreed})
+                             form={**typed, "agreed": agreed})
     return await invoice(payments, topup_id)  # paid / expired / missing: show that state
 
 
@@ -196,7 +201,8 @@ class PayForm(_Base):
     async def post(self, topup_id: str) -> None:
         if self.limited("pay"):
             return
-        form = {k: self.get_body_argument(k, "") for k in ("name", "phone", "agree_terms", "agree_refund")}
+        form = {k: self.get_body_argument(k, "")
+                for k in ("name", "cc", "phone", "email", "agree_terms", "agree_refund")}
         self.send(await pay(self.ctx["payments"], topup_id, form))
 
 

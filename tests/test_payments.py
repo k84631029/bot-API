@@ -53,7 +53,7 @@ class PayHarness(Harness):
         self.edfa = FakeEdfaPay()
         self.settings = dataclasses.replace(
             self.settings, webhook_base_url=BASE, webhook_secret="tgsecret",
-            edfapay_api_key="key-test", edfapay_webhook_secret=WH_SECRET)
+            edfapay_api_key="key-test", edfapay_webhook_secret=WH_SECRET, web_store=True)
         self.app = build_app(self.settings, store=self.store,
                              api=G4SClient("test-token", transport=self.g4s.transport()),
                              request=self.tg, pay_transport=self.edfa.transport())
@@ -83,40 +83,56 @@ async def balance(h, uid):
     return (await h.svc.repo.get_user(uid)).balance
 
 
-async def open_invoice(h, amount="50") -> str:
-    await h.text(CUSTOMER, "/start")
-    await h.press(CUSTOMER, f"y:a:{amount}")
-    button = next(b for b in h.tg.last_buttons(CUSTOMER) if b.get("url"))
-    assert button["text"] == "💳 ادفع الآن"
-    assert button["url"].startswith(f"{BASE}/p/")
-    return button["url"].rsplit("/", 1)[-1]
+async def open_invoice(h, amount="50", uid=CUSTOMER, message: bool = False) -> str:
+    """A wallet top-up invoice, opened on the website. message=True: an invoice
+    from before the move, whose message in the bot (id 1) is updated later."""
+    await h.text(uid, "/start")
+    user = await h.svc.repo.get_user(uid)
+    result = await h.app.bot_data["shop"].wallet_topup(user, amount)
+    assert result["url"].startswith(f"{BASE}/p/")
+    tid = result["url"].rsplit("/", 1)[-1]
+    if message:
+        await h.pay.remember_message(tid, uid, 1)
+    return tid
 
 
-VALID_FORM = {"name": "محمد الرشيد", "phone": "0501234567", "agree_terms": "1", "agree_refund": "1"}
+VALID_FORM = {"name": "محمد الرشيد", "cc": "SA", "phone": "0501234567", "email": "Mohammed.R@Gmail.com",
+              "agree_terms": "1", "agree_refund": "1"}
 
 
-async def test_topup_menu_offers_online_payment(p):
+async def test_topup_moved_to_the_website(p):
     await p.text(CUSTOMER, "/start")
     await p.press(CUSTOMER, "m:top")
     text = p.tg.last_text(CUSTOMER)
-    assert "ادفع أونلاين" in text and "Apple Pay" in text
-    data = [b["callback_data"] for b in p.tg.last_buttons(CUSTOMER)]
-    assert data[:5] == ["y:a:20", "y:a:50", "y:a:100", "y:o", "y:m"]
+    assert "من الموقع" in text and "Apple Pay" in text
+    buttons = p.tg.last_buttons(CUSTOMER)
+    assert buttons[0]["login_url"]["url"] == f"{BASE}/auth/tg/wallet"
+    assert [b.get("callback_data") for b in buttons[1:]][:1] == ["y:m"]
+    before = len(await p.svc.repo.recent_topups(5))
+    for old in ("y:a:50", "y:o"):  # buttons from before the move
+        await p.press(CUSTOMER, old)
+        assert "من الموقع" in p.tg.last_text(CUSTOMER)
+    await p.text(CUSTOMER, "75")
+    assert len(await p.svc.repo.recent_topups(5)) == before  # the bot makes no invoices
     await p.press(CUSTOMER, "y:m")
     assert "طرق دفع أخرى" in p.tg.last_text(CUSTOMER) and "USDT" in p.tg.last_text(CUSTOMER)
 
 
 async def test_invoice_page_payment_and_notice_credit_once(p):
     tid = await open_invoice(p)
-    msg = p.tg.last_text(CUSTOMER)
-    assert "فاتورة شحن رصيد" in msg and "بطاقة رصيد 50" in msg and "30 دقيقة" in msg
-
     page = await web.invoice(p.pay, tid)
     assert page.status == 200
     assert "بطاقة رصيد 50" in page.body and "إتمام الدفع" in page.body and "/terms" in page.body
+    assert 'name="email"' in page.body and '<option value="SA" selected' in page.body
+    assert "التسليم إلى" not in page.body  # a wallet top-up lists no products
 
     bad = await web.pay(p.pay, tid, {**VALID_FORM, "phone": "123"})
-    assert bad.status == 400 and "رقم جوال صحيح" in bad.body
+    assert bad.status == 400 and "رقم جوال صحيح من السعودية" in bad.body
+    assert 'value="Mohammed.R@Gmail.com"' in bad.body  # what was typed stays
+    wrong_country = await web.pay(p.pay, tid, {**VALID_FORM, "cc": "AE", "phone": "+966501234567"})
+    assert wrong_country.status == 400 and "+971" in wrong_country.body
+    no_email = await web.pay(p.pay, tid, {**VALID_FORM, "email": "mohammed"})
+    assert no_email.status == 400 and "إيميل صحيح" in no_email.body
     unagreed = await web.pay(p.pay, tid, {**VALID_FORM, "agree_refund": ""})
     assert unagreed.status == 400 and "وافق على الشروط" in unagreed.body
     assert p.edfa.bodies == []
@@ -127,7 +143,8 @@ async def test_invoice_page_payment_and_notice_credit_once(p):
     assert sent["orderId"] == f"{tid}-1"
     assert sent["amount"] == 50.0 and sent["currency"] == "SAR"
     assert sent["customerDetails"] == {"name": "محمد الرشيد", "phone": "+966501234567",
-                                       "email": f"tg{CUSTOMER}@bot.example.com"}
+                                       "email": "Mohammed.R@gmail.com"}
+    assert sent["invoice"]["lineItems"][0]["sku"] == "بطاقة رصيد 50"
     assert sent["successUrl"] == f"{BASE}/p/{tid}/done?r=ok"
     item = sent["invoice"]["lineItems"][0]
     assert item["sku"] == "بطاقة رصيد 50" and item["quantity"] == 1 and item["total"] == 50.0
@@ -154,10 +171,18 @@ async def test_invoice_page_payment_and_notice_credit_once(p):
     assert "تم شحن محفظتك" in (await web.pay(p.pay, tid, VALID_FORM)).body
     assert len(p.edfa.bodies) == 1
 
-    # The next invoice page already knows the name and phone.
+    # The next invoice page already knows the name, phone and email.
     tid2 = await open_invoice(p, "20")
     page2 = await web.invoice(p.pay, tid2)
     assert 'value="محمد الرشيد"' in page2.body and 'value="0501234567"' in page2.body
+    assert 'value="Mohammed.R@gmail.com"' in page2.body
+
+    # Other countries: their own code and length; the 0 written at home is dropped.
+    await web.pay(p.pay, tid2, {**VALID_FORM, "cc": "EG", "phone": "01012345678"})
+    assert p.edfa.bodies[-1]["customerDetails"]["phone"] == "+201012345678"
+    tid3 = await open_invoice(p, "20")
+    page3 = await web.invoice(p.pay, tid3)
+    assert '<option value="EG" selected' in page3.body and 'value="1012345678"' in page3.body
 
     await p.text(CUSTOMER, "🧾 سجل المحفظة")
     assert "💳 شحن إلكتروني" in p.tg.last_text(CUSTOMER)
@@ -233,7 +258,7 @@ def _buttons(params):
 
 
 async def test_invoice_message_says_paid_and_loses_its_pay_button(p):
-    tid = await open_invoice(p)  # the menu message (id 1) became the invoice
+    tid = await open_invoice(p, message=True)  # an invoice the bot sent before the move
     await web.pay(p.pay, tid, VALID_FORM)
     raw, sig = signed(f"{tid}-1")
     assert (await p.pay.handle_notice(raw, sig))[1]["result"] == "paid"
@@ -245,7 +270,7 @@ async def test_invoice_message_says_paid_and_loses_its_pay_button(p):
 
 
 async def test_invoice_message_says_expired_and_paid_if_money_comes_late(p):
-    tid = await open_invoice(p)
+    tid = await open_invoice(p, message=True)
     await web.pay(p.pay, tid, VALID_FORM)
     assert await p.pay.close_expired() == 0  # still running
     p.store.data["topups"][tid]["expires_at"] = utcnow() - timedelta(minutes=1)
@@ -259,12 +284,6 @@ async def test_invoice_message_says_expired_and_paid_if_money_comes_late(p):
     assert (await p.pay.handle_notice(raw, sig))[1]["result"] == "paid"
     assert "✅ <b>مدفوعة</b>" in _edits(p, CUSTOMER, 1)[-1]["text"]
 
-    # A typed amount sends a new invoice message; that one is remembered too.
-    await p.press(CUSTOMER, "y:o")
-    await p.text(CUSTOMER, "75")
-    typed = next(t for t in await p.svc.repo.recent_topups(5) if t.amount == Decimal("75"))
-    assert typed.message is not None and typed.message[0] == CUSTOMER and typed.message[1] != 1
-
 
 async def test_owner_invoices_list(p):
     tid = await open_invoice(p)  # 50, paid
@@ -272,8 +291,7 @@ async def test_owner_invoices_list(p):
     raw, sig = signed(f"{tid}-1")
     await p.pay.handle_notice(raw, sig)
     await open_invoice(p, "20")  # left open
-    await p.text(OWNER, "/start")
-    await p.press(OWNER, "y:a:100")  # the owner's own invoice is not counted
+    await open_invoice(p, "100", uid=OWNER)  # the owner's own invoice is not counted
 
     await p.press(OWNER, "a:ci")
     page = [prm for n, prm in p.tg.calls if "rich_message" in prm
@@ -288,17 +306,19 @@ async def test_owner_invoices_list(p):
     assert "a:ci" in data and "a:home" in data
 
 
-async def test_typed_amount_and_limits(p):
+async def test_website_topup_amounts_and_limits(p):
+    from bot.shop import ShopError
+    shop = p.app.bot_data["shop"]
     await p.text(CUSTOMER, "/start")
-    await p.press(CUSTOMER, "y:o")
-    assert "من 10 ر.س إلى 150 ر.س" in p.tg.last_text(CUSTOMER)
-    for typed, expected in (("abc", "مبلغ غير صالح"), ("5", "أقل مبلغ"), ("151", "أعلى مبلغ للفاتورة 150")):
-        await p.text(CUSTOMER, typed)
-        assert expected in p.tg.last_text(CUSTOMER)
-    await p.text(CUSTOMER, "75")
-    assert "بطاقة رصيد 75" in p.tg.last_text(CUSTOMER)
-    await p.press(CUSTOMER, "y:a:500")  # not offered, typed into the button data
-    assert "من 10 ر.س إلى 150 ر.س" in p.tg.last_text(CUSTOMER)
+    user = await p.svc.repo.get_user(CUSTOMER)
+    for typed, expected in (("abc", "مبلغ صحيح"), ("5", "من 10"), ("151", "إلى 150"), ("-3", "مبلغ صحيح")):
+        with pytest.raises(ShopError, match=expected):
+            await shop.wallet_topup(user, typed)
+    tid = (await shop.wallet_topup(user, "٧٥"))["url"].rsplit("/", 1)[-1]
+    assert (await p.svc.repo.get_topup(tid)).amount == Decimal("75")
+    await p.svc.repo.set_banned(CUSTOMER, True)
+    with pytest.raises(ShopError, match="موقوف"):
+        await shop.wallet_topup(user, "50")
 
 
 async def test_owner_payments_menu_limits_and_switch(p):
@@ -316,11 +336,6 @@ async def test_owner_payments_menu_limits_and_switch(p):
     await p.press(OWNER, "a:ys:n20")
     assert await p.pay.limits() == (Decimal("20"), Decimal("300"))
 
-    await p.text(CUSTOMER, "/start")
-    await p.press(CUSTOMER, "m:top")
-    data = [b["callback_data"] for b in p.tg.last_buttons(CUSTOMER)]
-    assert "y:a:20" in data and "y:a:100" in data
-
     tid = await open_invoice(p, "100")
     await p.press(OWNER, "a:yl")
     assert "بانتظار الدفع" in p.tg.last_text(OWNER) and "100 ر.س" in p.tg.last_text(OWNER)
@@ -330,8 +345,7 @@ async def test_owner_payments_menu_limits_and_switch(p):
     assert "🔴 متوقف" in p.tg.last_text(OWNER)
     await p.press(CUSTOMER, "m:top")
     assert "يدوي" in p.tg.last_text(CUSTOMER)
-    await p.press(CUSTOMER, "y:a:50")
-    assert any("متوقف" in a["text"] for a in p.tg.alerts())
+    assert not any(b.get("login_url") for b in p.tg.last_buttons(CUSTOMER))
     logs = [a for _, _, a, _ in await p.svc.repo.owner_logs()]
     assert {"topup_max", "topup_min", "payments"} <= set(logs)
 
@@ -425,3 +439,71 @@ async def test_http_server_routes(p):
     finally:
         server.stop()
     assert await balance(p, CUSTOMER) == Decimal("50.00")
+
+
+async def test_order_invoice_lists_products_and_who_gets_them(p):
+    """A website order paid by card: the payment page and EdfaPay show each
+    product with the ID it goes to; the wallet's share is a discount."""
+    shop = p.app.bot_data["shop"]
+    await p.text(CUSTOMER, "/start")
+    await p.svc.repo.set_products_visible([365], True)
+    p.svc.runtime.invalidate()
+    await p.svc.repo.adjust_balance(CUSTOMER, Decimal("5"), "owner_credit")
+    user = await p.svc.repo.get_user(CUSTOMER)
+    items = [{"pid": 365, "qty": 100, "values": ["5398770941"]}]
+    quote = await shop.quote(items)
+    assert not quote.errors
+    result = await shop.checkout(user, items, str(quote.total), "card", "44444444-4444-4444-8444-444444444444")
+    tid = result["url"].rsplit("/", 1)[-1]
+    amount = (await p.svc.repo.get_topup(tid)).amount
+
+    page = (await web.invoice(p.pay, tid)).body
+    assert "طلب من المتجر" in page and "بطاقة رصيد" not in page
+    assert "التسليم إلى: " in page and "5398770941" in page
+
+    assert (await web.pay(p.pay, tid, VALID_FORM)).status == 303
+    sent = p.edfa.bodies[-1]
+    [item] = sent["invoice"]["lineItems"]
+    assert "رصيد" not in item["sku"] and item["description"].endswith("5398770941")
+    assert item["total"] == float(quote.total)
+    assert sent["invoice"]["extraDiscount"] == float(quote.total - amount)  # from the wallet
+    assert sent["invoice"]["total"] == sent["amount"] == float(amount)
+
+    # If EdfaPay refuses the list, the payment still opens.
+    p.edfa.refuse_items = True
+    assert (await web.pay(p.pay, tid, VALID_FORM)).status == 303
+    assert "invoice" not in p.edfa.bodies[-1]
+
+
+async def test_wallet_page_and_bot_button_sign_in(p):
+    from tornado.httpclient import AsyncHTTPClient
+    from tornado.httpserver import HTTPServer
+    from tornado.testing import bind_unused_port
+    from tests.test_tglogin import cookie_of, tapped
+    await p.text(CUSTOMER, "/start")
+    sock, port = bind_unused_port()
+    server = HTTPServer(web.make_web_app(p.app, p.pay, "tg/tgsecret", "tgsecret",
+                                         shop=p.app.bot_data["shop"], admin=p.app.bot_data.get("admin")))
+    server.add_sockets([sock])
+    client, url = AsyncHTTPClient(), f"http://127.0.0.1:{port}"
+
+    async def get(path, cookie=""):
+        return await client.fetch(url + path, headers={"Cookie": cookie} if cookie else {},
+                                  follow_redirects=False, raise_error=False)
+    try:
+        assert (await get("/wallet")).headers["Location"] == "/login?next=/wallet"
+        r = await get("/auth/tg/wallet?" + tapped(CUSTOMER, token=p.settings.bot_token))
+        assert r.code == 302 and r.headers["Location"] == "/wallet"
+        session = cookie_of(r, "trs")
+        page = (await get("/wallet", session)).body.decode()
+        assert "شحن الرصيد" in page and 'value="20"' in page and "data-topup" in page
+        r = await client.fetch(url + "/api/topup", method="POST", body=json.dumps({"amount": "30"}),
+                               headers={"Cookie": session, "Content-Type": "application/json",
+                                        "X-Requested-With": "tr"}, raise_error=False)
+        assert r.code == 200 and json.loads(r.body)["url"].startswith(f"{BASE}/p/")
+        r = await client.fetch(url + "/api/topup", method="POST", body=json.dumps({"amount": "30"}),
+                               headers={"Content-Type": "application/json", "X-Requested-With": "tr"},
+                               raise_error=False)
+        assert r.code == 401
+    finally:
+        server.stop()

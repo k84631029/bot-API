@@ -111,6 +111,7 @@ class Button(_Auth):
 
     async def get(self, where: str) -> None:
         purpose = "admin" if where == "admin" else "shop"
+        landing = "/wallet" if where == "wallet" else "/"
         if not self.limits["finish"].allow(self.request.remote_ip or "?"):
             return self.fail(purpose, "طلبات كثيرة، انتظر دقيقة.", 429)
         service = self.admin if purpose == "admin" else self.shop
@@ -136,7 +137,7 @@ class Button(_Auth):
                 return self.fail("shop", error, 403)
             self.set_cookie(SHOP_COOKIE, token, path="/", httponly=True, secure=True, samesite="Lax",
                             expires_days=30)
-        self.redirect("/")
+        self.redirect(landing)
 
 
 def tglogin_routes(login: TelegramLogin | None, shop=None, admin=None, bot_token: str = "",
@@ -147,7 +148,7 @@ def tglogin_routes(login: TelegramLogin | None, shop=None, admin=None, bot_token
           "limits": {"start": _Limiter(20), "finish": _Limiter(20)}}
     routes = []
     if bot_token and repo is not None:
-        routes.append((r"/auth/tg/(shop|admin)/?", Button, kw))
+        routes.append((r"/auth/tg/(shop|wallet|admin)/?", Button, kw))
     if login is not None:
         routes += [(r"/auth/telegram/start", Start, kw), (r"/auth/telegram/?", Callback, kw)]
     return routes

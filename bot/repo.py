@@ -772,17 +772,20 @@ class Repo:
     # A top-up is an invoice with an unguessable id (the link the customer
     # opens). Each press of "إتمام الدفع" is one EdfaPay order "<id>-<n>"; the
     # first approved one credits the wallet, exactly once.
-    async def get_payer(self, telegram_id: int) -> tuple[str, str]:
-        """Name and phone from the customer's last payment ("" if none), to prefill the page."""
+    async def get_payer(self, telegram_id: int) -> tuple[str, str, str]:
+        """Name, phone and email from the customer's last payment ("" if none), to prefill the page."""
         uhash = self.user_hash(telegram_id)
         doc = await self.store.get(USERS, uhash) or {}
         return (self._dec(USERS, uhash, "payer_name", doc.get("payer_name_enc")),
-                self._dec(USERS, uhash, "payer_phone", doc.get("payer_phone_enc")))
+                self._dec(USERS, uhash, "payer_phone", doc.get("payer_phone_enc")),
+                self._dec(USERS, uhash, "payer_email", doc.get("payer_email_enc")))
 
-    async def set_payer_by_hash(self, uhash: str, name: str, phone: str) -> None:
-        await self.store.merge(USERS, uhash, {
-            "payer_name_enc": self._enc(USERS, uhash, "payer_name", name),
-            "payer_phone_enc": self._enc(USERS, uhash, "payer_phone", phone)})
+    async def set_payer_by_hash(self, uhash: str, name: str, phone: str, email: str = "") -> None:
+        fields = {"payer_name_enc": self._enc(USERS, uhash, "payer_name", name),
+                  "payer_phone_enc": self._enc(USERS, uhash, "payer_phone", phone)}
+        if email:
+            fields["payer_email_enc"] = self._enc(USERS, uhash, "payer_email", email)
+        await self.store.merge(USERS, uhash, fields)
 
     def _topup(self, tid: str, d: dict) -> Topup:
         message = None
@@ -852,7 +855,8 @@ class Repo:
         return [self._topup(i, d) for i, d in rows]
 
     async def start_attempt(self, topup_id: str, name: str, phone: str,
-                            policy_version: str, max_attempts: int = 10) -> tuple[str | None, str]:
+                            policy_version: str, max_attempts: int = 10,
+                            email: str = "") -> tuple[str | None, str]:
         """Record who is paying and their agreement to the policies, and give the
         EdfaPay order id for this try. Returns (order_id, "") or (None, reason):
         paid | expired | too_many | missing."""
@@ -872,6 +876,7 @@ class Repo:
                 "attempts": attempts,
                 "payer_name_enc": self._enc(TOPUPS, topup_id, "payer_name", name),
                 "payer_phone_enc": self._enc(TOPUPS, topup_id, "payer_phone", phone),
+                **({"payer_email_enc": self._enc(TOPUPS, topup_id, "payer_email", email)} if email else {}),
                 "agreed_version": policy_version,
                 "agreed_at": utcnow(),
             })

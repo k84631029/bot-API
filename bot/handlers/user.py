@@ -15,14 +15,13 @@ from telegram.ext import ApplicationHandlerStop, ContextTypes
 from ..catalog import category_key
 from ..g4s import G4SError, G4SUnavailable, Product
 from ..money import ZERO, InvalidAmount, parse_user_amount, to_decimal
-from ..pages import short_amount
 from ..orders import PLAYER_BLOCKED_TEXT, OrderRejectedBeforeDebit, PlayerBlocked, PriceChanged
 from ..repo import (InsufficientFunds, TransferLimit, TransferNotAllowed, UserBanned,
                     utcnow)
 from . import owner
 from .common import (ACCOUNT_ROW, BTN_ACCOUNT, BTN_TRANSFER, BTN_BALANCE, BTN_LEDGER, BTN_ORDERS, BTN_PRODUCTS, BTN_TOPUP, HOME_ROW,
                      LEDGER_LABELS, STATUS_LABELS, TRANSFER_KINDS, TOPUP_BUTTON, bottom_keyboard, esc,
-                     field_label, home_markup, menu_markup, menu_text, order_text, reply, site_link, svc, when)
+                     field_label, home_markup, menu_markup, menu_text, order_text, reply, site_button, site_link, svc, when)
 
 log = logging.getLogger(__name__)
 PAGE = 10
@@ -144,12 +143,8 @@ async def balance(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
 
 
 async def topup(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
-    s = svc(context)
     _clear_pay(context)
-    if s.payments and await s.payments.enabled():
-        await _pay_menu(update, context)
-        return
-    await _show(update, _manual_topup_text(update, s, online=False), home_markup())
+    await _topup_screen(update, context)
 
 
 def _manual_topup_text(update: Update, s, online: bool) -> str:
@@ -455,8 +450,6 @@ async def text_input(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None
         return
     if await transfer_text(update, context):
         return
-    if await pay_text(update, context):
-        return
 
     s = svc(context)
     draft = context.user_data.get("draft")
@@ -760,134 +753,40 @@ async def transfer_button(update: Update, context: ContextTypes.DEFAULT_TYPE) ->
 
 
 # ---------------------------------------------------------------------------
-# Online top-up (EdfaPay): pick an amount -> invoice link -> the customer pays
-# on the invoice page; the wallet is credited by EdfaPay's signed notice.
-#   user_data["pay"] = {"at": t}   while waiting for a typed amount
+# Topping up the wallet. Telegram allows card payments for digital goods only
+# in Stars, so the bot takes no cards: the customer tops up on the website
+# (same account and wallet) or by the manual methods.
+#   y:m  manual methods   y:x  cancel   anything older (y:a / y:o): the new screen
 # ---------------------------------------------------------------------------
-PAY_TTL_SECONDS = 600
-PAY_CANCEL = InlineKeyboardMarkup([[InlineKeyboardButton("❌ إلغاء", callback_data="y:x")]])
-
-
 def _clear_pay(context: ContextTypes.DEFAULT_TYPE) -> None:
-    context.user_data.pop("pay", None)
+    context.user_data.pop("pay", None)  # left over from the old in-bot amount step
 
 
-def _riyal(amount: Decimal) -> str:
-    return f"{short_amount(amount)} ر.س"
-
-
-async def _pay_menu(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+async def _topup_screen(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     s = svc(context)
-    low, high = await s.payments.limits()
+    url = site_link(context, "wallet")
+    if not (url and s.payments and await s.payments.enabled()):
+        await _show(update, _manual_topup_text(update, s, online=False), home_markup())
+        return
     balance = await _balance(s, update.effective_user.id)
-    presets = [p for p in s.settings.topup_presets if low <= p <= high]
-    b = InlineKeyboardButton
-    rows = []
-    if presets:
-        rows.append([b(_riyal(p), callback_data=f"y:a:{short_amount(p)}") for p in presets])
-    rows.append([b("✍️ مبلغ آخر", callback_data="y:o")])
-    rows.append([b("🏦 طرق دفع أخرى", callback_data="y:m")])
     await _show(update, "➕ <b>شحن الرصيد</b>\n\n"
-                        "💳 ادفع أونلاين وينشحن رصيدك تلقائياً\n"
-                        "مدى · Apple Pay · فيزا · ماستركارد\n\n"
-                        f"رصيدك: {s.money(balance)}\n"
-                        "اختر المبلغ:", home_markup(*rows))
+                        "💳 الشحن بالبطاقة من الموقع: مدى · Apple Pay · فيزا · ماستركارد\n"
+                        "اضغط الزر وتدخل الموقع بحسابك مباشرة، والرصيد ينضاف لمحفظتك هنا تلقائياً.\n\n"
+                        f"رصيدك: {s.money(balance)}",
+                home_markup([site_button("💳 اشحن من الموقع", url)],
+                            [InlineKeyboardButton("🏦 طرق دفع أخرى", callback_data="y:m")]))
 
 
 async def pay_button(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
-    """y:a:<amount> | y:o (type an amount) | y:m (manual methods) | y:x (cancel)."""
     s = svc(context)
     q = update.callback_query
     action = q.data[2:]
+    await q.answer()
+    _clear_pay(context)
     if action == "x":
-        _clear_pay(context)
-        await q.answer()
         await _show(update, "تم الإلغاء.", home_markup([TOPUP_BUTTON]))
-        return
-    if action == "m":
-        await q.answer()
+    elif action == "m":
         await _show(update, _manual_topup_text(update, s, online=True), home_markup(
             [InlineKeyboardButton("🔙 شحن الرصيد", callback_data="m:top")]))
-        return
-    if not (s.payments and await s.payments.enabled()):
-        await q.answer("الدفع الإلكتروني متوقف حالياً.", show_alert=True)
-        return
-    await q.answer()
-    context.user_data.pop("draft", None)
-    _clear_transfer(context)
-    low, high = await s.payments.limits()
-    if action == "o":
-        context.user_data["pay"] = {"at": time.monotonic()}
-        await _show(update, "✍️ اكتب المبلغ اللي تبي تشحنه بالريال\n"
-                            f"(من {_riyal(low)} إلى {_riyal(high)}):", PAY_CANCEL)
-        return
-    try:
-        amount = parse_user_amount(action[2:])
-    except InvalidAmount:
-        return
-    if not low <= amount <= high:
-        await _show(update, f"المبلغ لازم يكون من {_riyal(low)} إلى {_riyal(high)}.",
-                    home_markup([TOPUP_BUTTON]))
-        return
-    await _send_invoice(update, context, amount)
-
-
-async def pay_text(update: Update, context: ContextTypes.DEFAULT_TYPE) -> bool:
-    """A typed top-up amount. Returns True if the text was one."""
-    step = context.user_data.get("pay")
-    if not step:
-        return False
-    if time.monotonic() - step["at"] > PAY_TTL_SECONDS:
-        _clear_pay(context)
-        return False
-    s = svc(context)
-    if not (s.payments and await s.payments.enabled()):
-        _clear_pay(context)
-        await reply(update, "الدفع الإلكتروني متوقف حالياً.", reply_markup=home_markup())
-        return True
-    low, high = await s.payments.limits()
-    text = (update.effective_message.text or "").strip()
-    try:
-        amount = parse_user_amount(text.split()[0] if text else "")
-    except InvalidAmount:
-        await reply(update, "مبلغ غير صالح. اكتب رقم، مثل <code>30</code>:", reply_markup=PAY_CANCEL)
-        return True
-    if amount < low:
-        await reply(update, f"أقل مبلغ للشحن {_riyal(low)}", reply_markup=PAY_CANCEL)
-        return True
-    if amount > high:
-        await reply(update, f"أعلى مبلغ للفاتورة {_riyal(high)}", reply_markup=PAY_CANCEL)
-        return True
-    _clear_pay(context)
-    await _send_invoice(update, context, amount)
-    return True
-
-
-async def _send_invoice(update: Update, context: ContextTypes.DEFAULT_TYPE, amount: Decimal) -> None:
-    s = svc(context)
-    tg_id = update.effective_user.id
-    if not s.is_owner(tg_id) and not s.order_limiter.allow(tg_id):
-        await _show(update, "لحظة، فواتير كثيرة. جرّب بعد دقيقة.", home_markup())
-        return
-    topup = await s.payments.create_invoice(tg_id, amount)
-    text = s.payments.invoice_text(amount, s.settings.topup_minutes)
-    markup = home_markup([InlineKeyboardButton("💳 ادفع الآن", url=s.payments.link(topup))])
-    # Same screen as before (edit the tapped message, else a new one), but the
-    # message is remembered so it can say "✅ مدفوعة" / "⌛ انتهت" later.
-    where = None
-    q = update.callback_query
-    if q and q.message:
-        try:
-            await q.edit_message_text(text, reply_markup=markup, parse_mode="HTML")
-            where = (q.message.chat_id, q.message.message_id)
-        except BadRequest as exc:
-            if "not modified" in str(exc).lower():
-                where = (q.message.chat_id, q.message.message_id)
-    if where is None:
-        sent = await context.bot.send_message(update.effective_chat.id, text, parse_mode="HTML",
-                                              reply_markup=markup)
-        where = (sent.chat_id, sent.message_id)
-    try:
-        await s.payments.remember_message(topup.id, *where)
-    except Exception:  # the invoice works without it
-        log.exception("Could not remember the invoice message of %s", topup.id)
+    else:  # a button from before the top-up moved to the website
+        await _topup_screen(update, context)

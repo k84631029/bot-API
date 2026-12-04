@@ -145,9 +145,10 @@ _login_url = {"ok": True}
 
 
 def site_link(context: ContextTypes.DEFAULT_TYPE, where: str) -> str:
-    """https://…/auth/tg/<shop|admin> when the website serves it, else ""."""
+    """https://…/auth/tg/<shop|wallet|admin> when the website serves it, else ""."""
     base = (context.application.bot_data["svc"].settings.webhook_base_url or "").rstrip("/")
-    if where not in context.application.bot_data or not base.startswith("https://"):
+    service = "admin" if where == "admin" else "shop"
+    if service not in context.application.bot_data or not base.startswith("https://"):
         return ""
     return f"{base}/auth/tg/{where}"
 

@@ -142,6 +142,11 @@ async def test_card_checkout_places_cart_after_payment(env):
     assert topup.amount == max(total - Decimal("5"), env.settings.topup_min)
     assert await env.shop.return_url(topup_id) == f"/checkout/{topup_id}"
     assert not env.fake.orders  # nothing placed before the money arrives
+    # The payment page and EdfaPay list the product and who it goes to, not "بطاقة رصيد".
+    [line] = await env.shop.invoice_lines(topup_id)
+    assert line["total"] == total and "رصيد" not in line["title"]
+    assert line["subtitle"].startswith("التسليم إلى: ") and line["subtitle"].endswith(PLAYER)
+    assert await env.shop.invoice_lines("f" * 32) is None
 
     paid = await env.repo.apply_payment({"order_id": f"{topup_id}-1", "txn": "T1", "type": "PURCHASE",
                                          "status": "Approved", "amount": topup.amount, "reason": ""})
@@ -165,6 +170,8 @@ async def test_pages_render(env):
         P.product(ctx, info, cat, env.shop.money), P.cart(ctx, True, "10"), P.login(ctx, "/cart"),
         P.orders(ctx, [], env.shop.money, _params_of, _flatten),
         P.account(ctx, user, [], env.shop.money), P.waiting(ctx, "a" * 32),
+        P.wallet(ctx, user, env.shop.money, [Decimal("20"), Decimal("50")], Decimal("10"), Decimal("150"), True),
+        P.wallet(ctx, user, env.shop.money, [], Decimal("10"), Decimal("150"), False),
         P.home({"store": "S", "bot_username": "", "user": None}, [], env.shop.money),
     ]
     for body in pages:
