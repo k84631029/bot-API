@@ -85,10 +85,14 @@ async def _noop_alert(text: str) -> None:
 
 class OrderService:
     # A new order the provider answers "wait" for is checked every FOLLOW_EVERY
-    # seconds for FOLLOW_FOR seconds, so the customer hears within seconds of
-    # the provider finishing; after that the periodic check (every minute) takes over.
+    # seconds for the first FOLLOW_FOR seconds, then every FOLLOW_SLOW_EVERY
+    # seconds until FOLLOW_SLOW_UNTIL, so the customer hears within seconds of the
+    # provider finishing even when it takes minutes; after that the periodic
+    # check (every minute) takes over.
     FOLLOW_EVERY = 3.0
     FOLLOW_FOR = 120.0
+    FOLLOW_SLOW_EVERY = 10.0
+    FOLLOW_SLOW_UNTIL = 600.0
 
     def __init__(self, repo: Repo, api: G4SClient, catalog: Catalog, runtime: RuntimeSettings,
                  notify_user: Notify = _noop_notify, alert_owner: Alert = _noop_alert):
@@ -186,9 +190,10 @@ class OrderService:
 
     async def _follow(self, order_uuid: str) -> None:
         loop = asyncio.get_running_loop()
-        until = loop.time() + self.FOLLOW_FOR
-        while loop.time() < until:
-            await asyncio.sleep(self.FOLLOW_EVERY)
+        started = loop.time()
+        while loop.time() - started < self.FOLLOW_SLOW_UNTIL:
+            fast = loop.time() - started < self.FOLLOW_FOR
+            await asyncio.sleep(self.FOLLOW_EVERY if fast else self.FOLLOW_SLOW_EVERY)
             try:
                 current = await self.repo.get_order(order_uuid)
                 if current is None or current.status != "wait":

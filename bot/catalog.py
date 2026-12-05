@@ -117,7 +117,9 @@ class RuntimeSettings:
         self.default_margin = default_margin
         self.ttl = ttl_seconds
         self._cache: dict = {}
-        self._loaded_at = 0.0
+        # -inf, not 0: the monotonic clock counts from boot, so on a machine up for
+        # less than ttl seconds "0" would look fresh and the settings never load.
+        self._loaded_at = float("-inf")
         self.own = None  # own.OwnCatalog: its prices and on/off take part here
         # Products already reported as selling below cost: id -> provider cost.
         self.losing_reported: dict[int, Decimal] = {}

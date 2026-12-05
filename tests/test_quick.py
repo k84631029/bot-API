@@ -200,12 +200,35 @@ async def test_following_stops_and_leaves_it_to_the_minute_check(q):
     import asyncio
     h, quick, chat = q
     h.svc.orders.FOLLOW_EVERY = 0.01
-    h.svc.orders.FOLLOW_FOR = 0.05
+    h.svc.orders.FOLLOW_FOR = 0.03
+    h.svc.orders.FOLLOW_SLOW_EVERY = 0.02
+    h.svc.orders.FOLLOW_SLOW_UNTIL = 0.08
     h.g4s.behaviours.append("wait")
     await quick.handle(CHAT, 12, f"/pu {PLAYER} 60")
-    await asyncio.sleep(0.15)
+    await asyncio.sleep(0.2)
     assert not h.svc.orders._following and chat.sends == []
     for order in h.g4s.orders.values():
         order["status"] = "accept"
     assert await h.svc.orders.reconcile() == 1
+    assert chat.sends == [(CHAT, done_text(60, PLAYER))]
+
+
+async def test_a_slow_provider_is_still_followed(q):
+    """The provider takes minutes: after the first fast checks, it keeps checking
+    every few seconds instead of waiting for the minute check."""
+    import asyncio
+    h, quick, chat = q
+    orders = h.svc.orders
+    orders.FOLLOW_EVERY, orders.FOLLOW_FOR = 0.01, 0.03
+    orders.FOLLOW_SLOW_EVERY, orders.FOLLOW_SLOW_UNTIL = 0.02, 5
+    h.g4s.behaviours.append("wait")
+    await quick.handle(CHAT, 13, f"/pu {PLAYER} 60")
+    await asyncio.sleep(0.1)  # past the fast checks, still waiting at the provider
+    assert chat.sends == [] and orders._following
+    for order in h.g4s.orders.values():
+        order["status"] = "accept"
+    for _ in range(100):
+        if chat.sends:
+            break
+        await asyncio.sleep(0.01)
     assert chat.sends == [(CHAT, done_text(60, PLAYER))]
