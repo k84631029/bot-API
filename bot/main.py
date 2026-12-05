@@ -43,6 +43,34 @@ async def on_error(update: object, context: ContextTypes.DEFAULT_TYPE) -> None:
             pass
 
 
+async def start_userbot(app: Application, settings: Settings) -> None:
+    """The owner's account on the server, for /pu quick charges. Never stops the bot."""
+    from .quick import QuickCharge
+    from .userbot import UserBot
+
+    userbot = UserBot(settings.tg_api_id, settings.tg_api_hash, settings.tg_user_session,
+                      settings.owner_ids)
+
+    def make_quick(chat, owner_id: int) -> QuickCharge:
+        quick = QuickCharge(app.bot_data["svc"], app.bot, chat, owner_id)
+        app.bot_data["quick"] = quick
+        return quick
+
+    try:
+        why = await userbot.start(make_quick)
+    except Exception as exc:
+        log.exception("Owner account could not start")
+        why = f"ما قدرت أتصل بحسابك ({type(exc).__name__})."
+    if why:
+        for owner_id in settings.owner_ids:
+            try:
+                await app.bot.send_message(owner_id, f"⚠️ الشحن السريع (/pu) متوقف: {why}")
+            except Exception:
+                pass
+        return
+    app.bot_data["userbot"] = userbot
+
+
 def build_app(settings: Settings, store: Store | None = None, api: G4SClient | None = None,
               request: BaseRequest | None = None,
               pay_transport: httpx.AsyncBaseTransport | None = None) -> Application:
@@ -66,6 +94,8 @@ def build_app(settings: Settings, store: Store | None = None, api: G4SClient | N
             await app.bot_data["tglogin"].aclose()
         if "resolver" in app.bot_data:
             await app.bot_data["resolver"].aclose()
+        if "userbot" in app.bot_data:
+            await app.bot_data["userbot"].stop()
         if gateway is not None:
             await gateway.aclose()
 
@@ -75,6 +105,8 @@ def build_app(settings: Settings, store: Store | None = None, api: G4SClient | N
             await app.bot.set_my_commands([BotCommand("start", "القائمة الرئيسية")])
         except Exception as exc:  # not critical: the bot works without it
             log.warning("Could not set bot commands: %s", exc)
+        if settings.tg_api_id and settings.tg_api_hash and settings.tg_user_session:
+            await start_userbot(app, settings)
 
     builder = Application.builder().token(settings.bot_token)
     if request is not None:

@@ -30,6 +30,9 @@ def make_notifiers(app: Application):
                                        parse_mode="HTML", reply_markup=home_markup())
         except Exception as exc:
             log.info("Could not notify user about %s: %s", order.uuid, exc)
+        quick = app.bot_data.get("quick")
+        if quick is not None:  # a /pu quick charge: tell the chat too
+            await quick.finished(order)
 
     async def alert_owner(text: str) -> None:
         s: Services = app.bot_data["svc"]

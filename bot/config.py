@@ -128,6 +128,9 @@ class Settings:
     # of someone who never opened the bot (/ban @name). Optional.
     tg_api_id: int = 0
     tg_api_hash: str = ""
+    # The owner's own account signed in on the server (needs the two above):
+    # "/pu <player ID> <UC>" in any chat charges at once from the owner's wallet.
+    tg_user_session: str = ""
 
     @property
     def use_webhook(self) -> bool:
@@ -206,4 +209,5 @@ def load_settings() -> Settings:
         tg_login_client_secret=os.environ.get("TG_LOGIN_CLIENT_SECRET", "").strip(),
         tg_api_id=_whole_number("TG_API_ID"),
         tg_api_hash=os.environ.get("TG_API_HASH", "").strip(),
+        tg_user_session=os.environ.get("TG_USER_SESSION", "").strip(),
     )
