@@ -169,10 +169,17 @@ def _head(title: str, more: str = "") -> str:
     return f'<div class="head"><h2>{esc(title)}</h2>{link}</div>'
 
 
-def _app(cat: dict, money, show_from: bool = False) -> str:
-    sub = (f'<span class="app__from">من {esc(money(cat["from_price"]))}</span>' if show_from else "")
-    return (f'<li><a class="app" href="/c/{cat["key"]}" data-search="{esc(cat["name"])}">'
-            f'{app_icon(cat)}<span class="app__name" dir="auto">{esc(cat["name"])}</span>{sub}</a></li>')
+def _tile(cat: dict) -> str:
+    """A game as a tall card: the owner's picture (best 3:4) over its name."""
+    art = (f'<img src="{esc(cat["image"])}" alt="" loading="lazy">' if cat.get("image")
+           else f'<span class="tile__mark" dir="ltr">{esc(initials(cat["name"]))}</span>')
+    return (f'<li><a class="tile" href="/c/{cat["key"]}" data-search="{esc(cat["name"])}" '
+            f'style="--c:{color_of(cat["key"])}"><span class="tile__art">{art}</span>'
+            f'<span class="tile__name" dir="auto">{esc(cat["name"])}</span></a></li>')
+
+
+def _tiles(cats: list[dict]) -> str:
+    return f'<ul class="tiles" role="list" data-searchable>{"".join(_tile(c) for c in cats)}</ul>'
 
 
 # -- pages ----------------------------------------------------------------------------------
@@ -184,14 +191,6 @@ def home(ctx: dict, cats: list[dict], money) -> str:
                 f'<h1 class="display">وش تبي تشحن اليوم؟</h1></div>'
                 f'<div class="empty">{icon("box")}<p>ما فيه منتجات معروضة حالياً. ارجع قريب.</p></div></div>')
         return shell(ctx, "", body, "home")
-    top = cats[0]
-    feature = (f'<a class="feature" href="/c/{top["key"]}" style="--c:{color_of(top["key"])}">'
-               f'{app_icon(top)}<div class="feature__body">'
-               f'<span class="badge badge--gold">{icon("flame")}الأكثر طلباً</span>'
-               f'<h2 dir="auto">{esc(top["name"])}</h2>'
-               f'<p>{len(top["products"])} باقة · يبدأ من <span class="num">{esc(money(top["from_price"]))}</span></p>'
-               f'<span class="btn btn--primary btn--sm">اشحن الحين</span></div></a>')
-    apps = "".join(_app(c, money) for c in cats)
     quick = ""
     for c in cats[:6]:
         p = min(c["products"], key=lambda x: x["price"])
@@ -204,8 +203,7 @@ def home(ctx: dict, cats: list[dict], money) -> str:
   <div class="hello"><p class="muted">{greet}</p><h1 class="display">وش تبي تشحن اليوم؟</h1></div>
   <label class="search">{icon("search")}<span class="sr">بحث</span>
     <input type="search" placeholder="ابحث عن لعبة أو باقة" data-search-input autocomplete="off" enterkeyhint="search"></label>
-  {feature}
-  <section class="sec">{_head("الألعاب", "/games")}<ul class="apps" role="list" data-searchable>{apps}</ul></section>
+  <section class="sec">{_head("الألعاب", "/games")}{_tiles(cats)}</section>
   <section class="sec">{_head("باقات تبدأ بأقل سعر")}<ul class="rows" role="list" data-searchable>{quick}</ul></section>
   <ul class="trust" role="list">
     <li>{icon("bolt")}<span>شحن فوري</span><small>ينفذ مباشرة</small></li>
@@ -218,14 +216,13 @@ def home(ctx: dict, cats: list[dict], money) -> str:
 
 def games(ctx: dict, cats: list[dict], money=None) -> str:
     money = money or (lambda v: f"{v}")
-    items = "".join(_app(c, money, show_from=True) for c in cats)
     empty = f'<div class="empty">{icon("apps")}<p>ما فيه ألعاب معروضة حالياً.</p></div>' if not cats else ""
     body = f"""
 <div class="wrap page rise">
   <h1 class="page__title">الألعاب</h1>
   <label class="search" style="margin:0 0 20px">{icon("search")}<span class="sr">بحث</span>
     <input type="search" placeholder="ابحث عن لعبة" data-search-input autocomplete="off" enterkeyhint="search"></label>
-  <section class="sec" style="margin:0"><ul class="grid" role="list" data-searchable>{items}</ul></section>
+  <section class="sec" style="margin:0">{_tiles(cats)}</section>
   {empty}
 </div>"""
     return shell(ctx, "الألعاب", body, "games")

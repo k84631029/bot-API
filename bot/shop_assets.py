@@ -112,27 +112,13 @@ p{margin:0}
   background:var(--surface);border:1px solid var(--line)}
 .search .ic{color:var(--muted)}
 .search input{flex:1;min-width:0;border:0;outline:0;background:none;font-size:16px}
-.feature{display:grid;grid-template-columns:auto 1fr;gap:16px;align-items:center;margin-top:20px;padding:16px;border-radius:20px;
-  background:var(--surface);box-shadow:var(--shadow);position:relative;overflow:hidden}
-.feature::before{content:"";position:absolute;inset:0 0 auto auto;width:180px;height:180px;border-radius:50%;
-  background:var(--c);opacity:.10;transform:translate(-30%,-45%)}
-.feature .app-ic{width:96px;height:96px;font-size:30px}
-.feature__body{position:relative;display:grid;gap:6px;justify-items:start}
-.feature__body h2{font-size:21px;line-height:28px}
-.feature__body p{color:var(--muted);font-size:14px;line-height:22px}
 .badge{display:inline-flex;align-items:center;gap:4px;height:24px;padding:0 10px;border-radius:var(--r-pill);font:700 12px/1 var(--f-text)}
 .badge .ic{width:14px;height:14px}
 .badge--gold{background:var(--gold);color:var(--ink)}
 .badge--ok{background:var(--ok-bg);color:var(--ok)}
 .badge--wait{background:var(--warn-bg);color:var(--warn)}
 .badge--bad{background:var(--bad-bg);color:var(--bad)}
-.apps{display:flex;gap:16px;overflow-x:auto;scroll-snap-type:x mandatory;margin:0 -16px;padding:4px 16px 8px;list-style:none;scrollbar-width:none}
-.apps::-webkit-scrollbar{display:none}
-.apps li{scroll-snap-align:start}
-.app{display:grid;justify-items:center;gap:6px;width:72px;text-align:center}
-.app:active .app-ic{transform:scale(.96)}
 .app-ic{transition:transform .15s var(--ease)}
-.app__name{font:500 12px/16px var(--f-text);display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
 .rows{list-style:none;margin:0;padding:0 16px;background:var(--surface);border-radius:var(--r-card);box-shadow:var(--shadow)}
 .row{display:grid;grid-template-columns:auto 1fr auto;gap:12px;align-items:center;padding:12px 0}
 .rows li+li .row{border-top:1px solid var(--line)}
@@ -148,11 +134,22 @@ p{margin:0}
 .trust .ic{color:var(--primary)}
 .trust small{color:var(--muted);font-weight:400;font-size:12px}
 
-/* games grid */
-.grid{display:grid;grid-template-columns:repeat(3,1fr);gap:20px 12px;list-style:none;margin:0;padding:0}
-.grid .app{width:auto}
-.grid .app-ic{width:76px;height:76px;font-size:24px}
-.app__from{color:var(--muted);font:500 12px/16px var(--f-head);font-variant-numeric:tabular-nums}
+/* game cards: a tall picture over the name, three to a row */
+.tiles{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;list-style:none;margin:0;padding:0}
+.tile{display:flex;flex-direction:column;height:100%;border-radius:16px;overflow:hidden;background:#0A1A36;color:#fff;
+  box-shadow:0 6px 18px rgba(10,26,54,.18);transition:transform .15s var(--ease)}
+.tile:active{transform:scale(.97)}
+.tile__art{position:relative;display:grid;place-items:center;aspect-ratio:3/4;margin:6px 6px 0;border-radius:12px;overflow:hidden;
+  background:radial-gradient(120% 90% at 50% 0,var(--c),#06101F 78%)}
+.tile__art::after{content:"";position:absolute;inset:0;border-radius:12px;padding:1.5px;pointer-events:none;
+  background:linear-gradient(140deg,#F5B83D,rgba(245,184,61,0) 38%,rgba(59,140,255,0) 62%,#3B8CFF);
+  -webkit-mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0);-webkit-mask-composite:xor;mask-composite:exclude}
+.tile__art img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.tile__mark{font:800 28px/1 var(--f-head);letter-spacing:.04em;text-shadow:0 2px 12px rgba(0,0,0,.35)}
+.tile__name{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;min-height:44px;
+  padding:10px 10px 12px;font:700 14px/20px var(--f-head);text-align:start}
+@media (min-width:720px){.tiles{grid-template-columns:repeat(4,minmax(0,1fr));gap:16px}}
+
 
 /* game page */
 .game-hero{display:flex;align-items:center;gap:16px;margin-bottom:24px}
@@ -298,7 +295,7 @@ p{margin:0}
 @keyframes spin{to{transform:rotate(360deg)}}
 @keyframes shimmer{to{background-position:-200% 0}}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
-@media (min-width:600px){.packs{grid-template-columns:repeat(3,1fr)}.grid{grid-template-columns:repeat(4,1fr)}}
+@media (min-width:600px){.packs{grid-template-columns:repeat(3,1fr)}}
 """
 
 APP_JS = r"""
