@@ -16,6 +16,7 @@ from tornado.web import RequestHandler
 from . import admin_pages as A
 from .admin import AdminService, image_type, parse_tg_id
 from .g4s import G4SError, G4SUnavailable
+from .own import is_own_id
 from .money import ZERO, InvalidAmount, parse_user_amount, to_decimal
 from .repo import normalize_player_id, utcnow
 from .shop_assets import APP_CSS
@@ -34,7 +35,7 @@ CAT = r"([0-9a-f]{10})"
 PAGE_SIZE = 25
 MAX_FIXED_PRICE = Decimal("100000")
 LIMIT_MAX = Decimal("10000")
-STATUS = {"processing": "⏳ قيد التنفيذ", "wait": "⏳ قيد التنفيذ", "unknown": "⏳ قيد التحقق",
+STATUS = {"processing": "⏳ قيد التنفيذ", "wait": "⏳ قيد التنفيذ", "manual": "✋ يدوي، بانتظارك", "unknown": "⏳ قيد التحقق",
           "accept": "✅ مكتمل", "reject": "❌ مرفوض"}
 LEDGER = {"order": "طلب", "refund": "استرجاع", "owner_credit": "شحن", "owner_debit": "خصم",
           "transfer_out": "تحويل لـ", "transfer_in": "تحويل من", "transfer_refund": "استرجاع تحويل",
@@ -771,7 +772,8 @@ class PricesCategory(_Admin):
 class NameCheck(_Admin):
     async def get(self) -> None:
         try:
-            cats = await self.s.catalog.categories(await self.s.runtime.visible_products())
+            cats = [c for c in await self.s.catalog.categories(await self.s.runtime.visible_products())
+                    if not all(is_own_id(p.id) for p in c.products)]  # the provider's games only
         except (G4SError, G4SUnavailable):
             return self.page("تحقق اسم اللاعب", A.panel("", '<p class="muted">تعذّر تحميل الأقسام.</p>'))
         rows = []
@@ -929,8 +931,8 @@ class Store(_Admin):
             remove = (A.post("/admin/store/image", self.csrf, "حذف", fields={"key": c.key, "delete": "1"},
                              style="btn--danger") if url else "")
             rows.append([thumb, esc(await s.runtime.category_name(c)), upload + " " + remove])
-        hint = ('<p class="hint-box" style="margin-bottom:12px">صورة مربعة لكل لعبة، PNG أو JPG أو WebP، '
-                'وحجمها 300 كيلوبايت أو أقل. استخدم صور عندك حق استخدامها.</p>')
+        hint = ('<p class="hint-box" style="margin-bottom:12px">صورة طولية لكل لعبة (3:4 أفضل)، PNG أو JPG أو WebP '
+                'لين 8 ميجا. تنضغط تلقائياً وتنشال منها البيانات المخفية. استخدم صور عندك حق استخدامها.</p>')
         body = (A.panel("", A.switch("/admin/store", self.csrf, on, "المتجر على الموقع")
                         + '<p class="hint-box" style="margin-top:8px">لما يكون متوقف، يشوف العملاء رسالة '
                           'إن المتجر مغلق، والبوت يشتغل عادي.</p>')
@@ -1036,6 +1038,10 @@ def admin_routes(admin: AdminService, with_app_css: bool = False) -> list:
         (rf"/img/{CAT}", Image, {"admin": admin}),
         (r"/s/admin\.css", Css, {"body": A.ADMIN_CSS}),
     ]
+    if admin.catalog.own is not None:
+        from .admin_own import own_routes
+
+        routes += own_routes(kw)
     if with_app_css:
         routes.append((r"/s/app\.css", Css, {"body": APP_CSS}))
     return routes

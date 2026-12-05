@@ -19,6 +19,7 @@ RIYADH = timezone(timedelta(hours=3))
 STATUS = {
     "processing": ("قيد التنفيذ", "wait"),
     "wait": ("قيد التنفيذ", "wait"),
+    "manual": ("قيد التنفيذ", "wait"),
     "unknown": ("قيد التحقق", "wait"),
     "accept": ("مكتمل", "ok"),
     "reject": ("مرفوض، ورجع المبلغ", "bad"),

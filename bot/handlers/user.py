@@ -16,6 +16,7 @@ from ..catalog import category_key
 from ..g4s import G4SError, G4SUnavailable, Product
 from ..money import ZERO, InvalidAmount, parse_user_amount, to_decimal
 from ..orders import PLAYER_BLOCKED_TEXT, OrderRejectedBeforeDebit, PlayerBlocked, PriceChanged
+from ..own import is_own_id
 from ..repo import (InsufficientFunds, TransferLimit, TransferNotAllowed, UserBanned,
                     utcnow)
 from . import owner
@@ -362,7 +363,7 @@ async def _next_step(update: Update, context: ContextTypes.DEFAULT_TYPE, p: Prod
     draft = context.user_data["draft"]
     if len(draft["values"]) < len(p.params):
         index = len(draft["values"])
-        label = field_label(p.params[index], index)
+        label = field_label(p.params[index], index, is_own_id(p.id))
         await reply(update, f"<b>{esc(await s.runtime.product_name(p))}</b>\n\n✍️ {esc(label)}:")
         return
     if draft["qty"] is None:
@@ -398,7 +399,7 @@ async def _confirm(update: Update, context: ContextTypes.DEFAULT_TYPE, p: Produc
     lines = ["🧾 <b>تأكيد الطلب</b>", f"المنتج: {esc(await s.runtime.product_name(p))}",
              f"الكمية: {draft['qty']}"]
     for index, (label, value) in enumerate(zip(p.params, draft["values"])):
-        lines.append(f"{esc(field_label(label, index))}: <code>{esc(value)}</code>")
+        lines.append(f"{esc(field_label(label, index, is_own_id(p.id)))}: <code>{esc(value)}</code>")
     if draft["player_name"]:
         lines.append(f"اسم اللاعب: {esc(draft['player_name'])}")
     lines += [f"الإجمالي: <b>{s.money(to_decimal(draft['total']))}</b>",

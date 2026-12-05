@@ -15,6 +15,7 @@ from telegram.ext import ContextTypes
 
 from ..g4s import G4SError, G4SUnavailable
 from ..money import InvalidAmount, parse_user_amount, sell_total, to_decimal
+from ..own import is_own_id
 from ..pages import short_amount
 from ..rich import edit_rich, send_rich, table
 from ..stats import build_stats, stats_markup
@@ -730,6 +731,15 @@ async def handle_text(update: Update, context: ContextTypes.DEFAULT_TYPE) -> boo
         await _ask_confirm(update, context, step["sign"], step["tg_id"], amount, note)
         return True
 
+    if kind == "deliver":
+        if not text or len(text) > MAX_DELIVERY_TEXT:
+            await reply(update, f"النص لازم يكون بين حرف و {MAX_DELIVERY_TEXT} حرف. أرسله مرة ثانية:",
+                        reply_markup=CANCEL_MARKUP)
+            return True
+        _clear_step(context)
+        await _deliver(update, context, step["uuid"], text)
+        return True
+
     if kind == "margin":
         try:
             value = _parse_margin(text)
@@ -976,7 +986,109 @@ async def _btn_recheck(update: Update, context: ContextTypes.DEFAULT_TYPE, _arg:
 
 
 # action -> handler(update, context, arg); `arg` is the text after "a:<action>:".
+# ---------------------------------------------------------------------------
+# Manual orders of the owner's own products: deliver (with a text) or refund.
+#   a:jo:<uuid> deliver → asks for a text   a:jd:<uuid> deliver without text
+#   a:jx:<uuid> refund → asks to confirm    a:jr:<uuid> refund   a:jb:<uuid> back
+# ---------------------------------------------------------------------------
+MAX_DELIVERY_TEXT = 2000
+
+
+async def _manual_card(s, order) -> tuple[str, InlineKeyboardMarkup]:
+    customer = await s.repo.get_user_by_hash(order.user_hash)
+    who = "—"
+    if customer is not None:
+        who = (f"{esc(customer.first_name or '-')}"
+               + (f" (@{esc(customer.username)})" if customer.username else "")
+               + f" · 🆔 <code>{customer.telegram_id}</code>")
+    lines = ["✋ <b>طلب يدوي</b>", f"📦 {esc(order.product_name)}", f"👤 {who}"]
+    for i, value in enumerate(order.params.values()):
+        label = order.labels[i] if i < len(order.labels) and order.labels[i] else f"خانة {i + 1}"
+        lines.append(f"📝 {esc(label)}: <code>{esc(value)}</code>")
+    lines += [f"💰 {s.money(order.amount)}", f"🧾 <code>{order.uuid}</code>"]
+    b = InlineKeyboardButton
+    markup = InlineKeyboardMarkup([[b("✅ تم التسليم", callback_data=f"a:jo:{order.uuid}"),
+                                    b("❌ استرجاع", callback_data=f"a:jx:{order.uuid}")]])
+    return "\n".join(lines), markup
+
+
+async def send_manual_order(app, order) -> None:
+    """OrderService.notify_manual: a manual order waits for the owner."""
+    s = app.bot_data["svc"]
+    text, markup = await _manual_card(s, order)
+    for owner_id in s.settings.owner_ids:
+        try:
+            await app.bot.send_message(owner_id, text, parse_mode="HTML", reply_markup=markup)
+        except Exception as exc:
+            log.warning("Could not tell owner %s about manual order %s: %s", owner_id, order.uuid, exc)
+
+
+async def _manual_button(update: Update, context: ContextTypes.DEFAULT_TYPE, action: str, arg: str) -> None:
+    s = svc(context)
+    q = update.callback_query
+    if not UUID_RE.match(arg or ""):
+        return
+    order = await s.repo.get_order(arg)
+    if order is None or order.status != "manual":
+        _clear_step(context)
+        state = STATUS_DONE.get(order.status, "منتهي") if order else "غير موجود"
+        await q.edit_message_reply_markup(None)
+        await reply(update, f"هذا الطلب {state}.")
+        return
+    card, markup = await _manual_card(s, order)
+    b = InlineKeyboardButton
+    if action == "jo":
+        _set_step(context, "deliver", uuid=order.uuid)
+        await q.edit_message_text(
+            card + "\n\n✍️ أرسل الحين النص اللي يوصل للعميل (كود، بيانات دخول، ملاحظة)، "
+                   "أو اضغط «تسليم بدون نص».", parse_mode="HTML",
+            reply_markup=InlineKeyboardMarkup([[b("📦 تسليم بدون نص", callback_data=f"a:jd:{order.uuid}")],
+                                               [b("🔙 رجوع", callback_data=f"a:jb:{order.uuid}")]]))
+    elif action == "jd":
+        _clear_step(context)
+        await _deliver(update, context, order.uuid, "", card)
+    elif action == "jx":
+        _clear_step(context)
+        await q.edit_message_text(
+            card + f"\n\n↩️ متأكد؟ يرجع {s.money(order.amount)} لمحفظة العميل.", parse_mode="HTML",
+            reply_markup=InlineKeyboardMarkup([[b("↩️ نعم، استرجع", callback_data=f"a:jr:{order.uuid}")],
+                                               [b("🔙 رجوع", callback_data=f"a:jb:{order.uuid}")]]))
+    elif action == "jr":
+        final = await s.orders.owner_refund(order.uuid)
+        if final is not None:
+            await s.orders.notify_user(final)
+            await _audit(context, update, "own_refund", order.uuid)
+        await q.edit_message_text(card + "\n\n↩️ <b>تم الاسترجاع</b>، ووصل العميل إشعار.", parse_mode="HTML")
+    else:  # back
+        _clear_step(context)
+        await q.edit_message_text(card, parse_mode="HTML", reply_markup=markup)
+
+
+STATUS_DONE = {"accept": "تم تسليمه", "reject": "مسترجع"}
+
+
+async def _deliver(update: Update, context: ContextTypes.DEFAULT_TYPE, order_uuid: str, text: str,
+                   card: str | None = None) -> None:
+    s = svc(context)
+    final = await s.orders.own_deliver(order_uuid, text)
+    if final is None:
+        await reply(update, "هذا الطلب منتهي مسبقاً.")
+        return
+    await s.orders.notify_user(final)
+    await _audit(context, update, "own_deliver", order_uuid)
+    done = "✅ <b>تم التسليم</b>، ووصل العميل إشعار" + ("، ومعه النص." if text else ".")
+    if card is not None and update.callback_query:
+        await update.callback_query.edit_message_text(card + "\n\n" + done, parse_mode="HTML")
+    else:
+        await reply(update, done)
+
+
 _BUTTONS = {
+    "jo": lambda u, c, a: _manual_button(u, c, "jo", a),
+    "jd": lambda u, c, a: _manual_button(u, c, "jd", a),
+    "jx": lambda u, c, a: _manual_button(u, c, "jx", a),
+    "jr": lambda u, c, a: _manual_button(u, c, "jr", a),
+    "jb": lambda u, c, a: _manual_button(u, c, "jb", a),
     "cr": lambda u, c, a: _ask_user(u, c, "credit"),
     "db": lambda u, c, a: _ask_user(u, c, "debit"),
     "us": lambda u, c, a: _ask_user(u, c, "manage"),
@@ -1452,7 +1564,8 @@ async def _topups_list(update: Update, context: ContextTypes.DEFAULT_TYPE) -> No
 async def _name_check_menu(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     s = svc(context)
     try:
-        cats = await s.catalog.categories(await s.runtime.visible_products())
+        cats = [c for c in await s.catalog.categories(await s.runtime.visible_products())
+                if not all(is_own_id(p.id) for p in c.products)]  # the provider's games only
     except (G4SError, G4SUnavailable) as exc:
         await reply(update, f"تعذّر تحميل الأقسام: {esc(exc)}")
         return

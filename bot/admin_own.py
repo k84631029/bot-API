@@ -1,0 +1,166 @@
+"""Owner panel: 📦 my products (the owner's own products, beside the provider's)."""
+from __future__ import annotations
+
+from . import admin_pages as A
+from .admin_web import _Admin
+from .money import InvalidAmount, parse_user_amount
+from .own import KINDS, MAX_CODES_AT_ONCE, MAX_FIELDS, OwnCatalog, is_own_id
+from .shop_pages import esc
+
+KIND_NAMES = {"instant": "⚡ تسليم فوري (أكواد)", "manual": "✋ تسليم يدوي"}
+
+
+def _textarea(name: str, label: str, value: str = "", rows: int = 4, placeholder: str = "",
+              required: bool = False, ltr: bool = False) -> str:
+    return (f'<label class="field"><span>{esc(label)}</span><textarea name="{name}" rows="{rows}" '
+            f'placeholder="{esc(placeholder)}"{" required" if required else ""} dir="{"ltr" if ltr else "auto"}" '
+            f'autocomplete="off">{esc(value)}</textarea></label>')
+
+
+def _kind_select(current: str = "instant") -> str:
+    options = "".join(f'<option value="{k}"{" selected" if k == current else ""}>{esc(v)}</option>'
+                      for k, v in KIND_NAMES.items())
+    return f'<label class="field"><span>نوع التسليم</span><select name="kind">{options}</select></label>'
+
+
+class _Own(_Admin):
+    @property
+    def own(self) -> OwnCatalog:
+        return self.s.catalog.own
+
+    def read_product_form(self) -> tuple[dict | None, str]:
+        name = self.arg("name", 61)
+        category = self.arg("category", 41)
+        if not name or len(name) > 60 or not category or len(category) > 40:
+            return None, "bad"
+        try:
+            price = parse_user_amount(self.arg("price", 12))
+            cost_raw = self.arg("cost", 12)
+            cost = parse_user_amount(cost_raw) if cost_raw else None
+        except InvalidAmount:
+            return None, "bad"
+        fields = [f.strip()[:40] for f in (self.get_body_argument("fields", "") or "").splitlines() if f.strip()]
+        return {"name": name, "category": category, "price": price, "cost": cost,
+                "fields": fields[:MAX_FIELDS]}, ""
+
+
+class OwnProducts(_Own):
+    async def get(self) -> None:
+        items = sorted((await self.own.items(fresh=True)).values(), key=lambda p: (p.category, p.name))
+        rows = []
+        for p in items:
+            stock = f"{p.stock} كود" if p.kind == "instant" else "يدوي"
+            state = "🟢" if p.available else ("🔴 نفد" if p.active else "⚪ متوقف")
+            rows.append([f'<a href="/admin/own/{p.id}"><b>{esc(p.name)}</b></a>', esc(p.category),
+                         esc(KIND_NAMES[p.kind].split(" ", 1)[1]), f"{p.price}", stock, state])
+        categories = sorted({p.category for p in items})
+        datalist = "".join(f'<option value="{esc(c)}">' for c in categories)
+        add = A.form("/admin/own", self.csrf,
+                     A.field("name", "اسم المنتج", placeholder="بطاقة آيتونز 50$")
+                     + A.field("category", "القسم (ينعرض بجنب أقسام المزود)", placeholder="بطاقات آيتونز")
+                     .replace('autocomplete="off">', 'autocomplete="off" list="own-cats">')
+                     + f'<datalist id="own-cats">{datalist}</datalist>'
+                     + A.field("price", "سعر البيع (ر.س)", inputmode="decimal", ltr=True)
+                     + A.field("cost", "كم يكلّفك (اختياري، للربح)", inputmode="decimal", ltr=True, required=False)
+                     + _kind_select()
+                     + _textarea("fields", "للتسليم اليدوي: وش تطلب من العميل؟ كل سطر خانة (لين 3)",
+                                 placeholder="الإيميل"),
+                     "إضافة المنتج")
+        body = (A.panel("منتجاتي", A.table(["المنتج", "القسم", "التسليم", "السعر", "المخزون", ""], rows,
+                                           "ما أضفت منتجات للحين."))
+                + A.panel("منتج جديد", '<p class="hint-box" style="margin-bottom:12px">'
+                          "⚡ الفوري: تضيف الأكواد بعد ما تحفظ المنتج، وكل مشتري ياخذ كود على طول.<br>"
+                          "✋ اليدوي: الطلب يوصلك في البوت بزرين: تم التسليم (ومعه نص للعميل) أو استرجاع.<br>"
+                          "صورة القسم ترفعها من «المتجر على الموقع» بعد ما يكون فيه منتج متوفر.</p>" + add))
+        self.page("منتجاتي", body)
+
+    async def post(self) -> None:
+        data, error = self.read_product_form()
+        kind = self.arg("kind", 10)
+        if data is None or kind not in KINDS:
+            return self.back("/admin/own", error or "bad")
+        pid = await self.own.create(data["name"], data["category"], data["price"], data["cost"] or 0,
+                                    kind, data["fields"])
+        await self.log("own_add", f"{pid} {data['name']}")
+        self.back(f"/admin/own/{pid}", "own_added")
+
+
+class OwnProductPage(_Own):
+    async def _item(self, pid: str):
+        item = await self.own.get(int(pid), fresh=True) if is_own_id(int(pid)) else None
+        if item is None:
+            self.back("/admin/own", "notfound")
+        return item
+
+    async def get(self, pid: str) -> None:
+        p = await self._item(pid)
+        if p is None:
+            return
+        edit = A.form(f"/admin/own/{p.id}", self.csrf,
+                      '<input type="hidden" name="do" value="edit">'
+                      + A.field("name", "اسم المنتج", value=p.name)
+                      + A.field("category", "القسم", value=p.category)
+                      + A.field("price", "سعر البيع (ر.س)", value=str(p.price), inputmode="decimal", ltr=True)
+                      + A.field("cost", "كم يكلّفك (اختياري)", value=str(p.cost) if p.cost else "",
+                                inputmode="decimal", ltr=True, required=False)
+                      + (_textarea("fields", "وش تطلب من العميل؟ كل سطر خانة", "\n".join(p.fields))
+                         if p.kind == "manual" else ""),
+                      "حفظ")
+        switch = A.switch(f"/admin/own/{p.id}?do=active", self.csrf, p.active, "عرض المنتج للعملاء")
+        parts = [A.panel(p.name, f'<p class="muted" style="margin-bottom:12px">{esc(KIND_NAMES[p.kind])} · '
+                                 f'القسم: {esc(p.category)}</p>' + switch), A.panel("التعديل", edit)]
+        if p.kind == "instant":
+            sold = await self.own.sold(p.id)
+            parts.append(A.panel(
+                "الأكواد",
+                f'<p style="margin-bottom:12px">المتبقي: <b>{p.stock}</b> · انباع: <b>{sold}</b></p>'
+                + A.form(f"/admin/own/{p.id}", self.csrf,
+                         '<input type="hidden" name="do" value="codes">'
+                         + _textarea("codes", f"أكواد جديدة: كل كود في سطر (لين {MAX_CODES_AT_ONCE})", rows=8,
+                                     required=True, ltr=True),
+                         "إضافة الأكواد")
+                + '<p class="hint-box" style="margin-top:12px">الأكواد تنحفظ مشفّرة، والكود المكرر ما ينضاف مرتين. '
+                  "يوصلك تنبيه في البوت لما يبقى 3 أكواد، ولما تخلص.</p>"))
+        parts.append(A.panel("حذف المنتج", '<p class="muted" style="margin-bottom:12px">ينحذف المنتج وأكواده '
+                                           "اللي ما انباعت. الطلبات القديمة تبقى في السجل.</p>"
+                             + A.post(f"/admin/own/{p.id}", self.csrf, "حذف المنتج نهائياً",
+                                      fields={"do": "delete"}, style="btn--danger", size="btn--sm")))
+        self.page(p.name, "".join(parts))
+
+    async def post(self, pid: str) -> None:
+        p = await self._item(pid)
+        if p is None:
+            return
+        url = f"/admin/own/{p.id}"
+        do = self.get_query_argument("do", "") or self.arg("do", 10)
+        if do == "active":
+            on = self.arg("on") == "1"
+            await self.own.update(p.id, active=on)
+            await self.log("own_active", f"{p.id} {'on' if on else 'off'}")
+            return self.back(url, "on" if on else "off")
+        if do == "edit":
+            data, error = self.read_product_form()
+            if data is None:
+                return self.back(url, error or "bad")
+            changes = {"name": data["name"], "category": data["category"], "price": data["price"],
+                       "cost": data["cost"] or 0}
+            if p.kind == "manual":
+                changes["fields"] = data["fields"]
+            await self.own.update(p.id, **changes)
+            await self.log("own_edit", str(p.id))
+            return self.back(url, "saved")
+        if do == "codes" and p.kind == "instant":
+            text = (self.get_body_argument("codes", "") or "")[:MAX_CODES_AT_ONCE * 520]
+            added, skipped = await self.own.add_codes(p.id, text)
+            await self.log("own_codes", f"{p.id} +{added} skipped={skipped}")
+            return self.back(url, "codes" if added else "codes_none")
+        if do == "delete":
+            removed = await self.own.delete(p.id)
+            await self.log("own_delete", f"{p.id} codes={removed}")
+            return self.back("/admin/own", "own_deleted")
+        self.back(url, "bad")
+
+
+def own_routes(kw: dict) -> list:
+    return [(r"/admin/own/?", OwnProducts, kw), (r"/admin/own/(\d{9,12})", OwnProductPage, kw)]
+

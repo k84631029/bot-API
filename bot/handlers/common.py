@@ -21,6 +21,7 @@ from ..orders import OrderService
 from ..payments import PaymentService
 from ..ratelimit import RateLimiter
 from ..repo import Order, Repo
+from ..own import is_own_id
 
 BTN_PRODUCTS = "🛒 المنتجات"
 BTN_BALANCE = "💰 رصيدي"
@@ -41,6 +42,7 @@ PLAYER_ID_LABEL = "ايدي الشحن"
 STATUS_LABELS = {
     "processing": "⏳ قيد التنفيذ",
     "wait": "⏳ قيد التنفيذ",
+    "manual": "⏳ قيد التنفيذ",
     "unknown": "⏳ قيد التحقق",
     "accept": "✅ مكتمل",
     "reject": "❌ مرفوض (تم الاسترجاع)",
@@ -237,16 +239,19 @@ def order_text(order: Order, s: Services, detailed: bool = False) -> str:
     return "\n".join(lines)
 
 
-def field_label(provider_label: str, index: int) -> str:
+def field_label(provider_label: str, index: int, own: bool = False) -> str:
     """Name shown to the customer for a product field: the first field is always
-    the player ID; extra fields keep the provider's name."""
-    if index == 0:
+    the player ID; extra fields keep the provider's name. The owner's own
+    products keep the names the owner gave."""
+    if index == 0 and not own:
         return PLAYER_ID_LABEL
     return provider_label.strip().rstrip(":：").strip()
 
 
 def param_label(order: Order, index: int, key: str) -> str:
     """The field name the customer saw, not the API key."""
+    if is_own_id(order.product_id) and index < len(order.labels) and order.labels[index].strip():
+        return order.labels[index].strip()
     if index == 0:
         return PLAYER_ID_LABEL
     if index < len(order.labels) and order.labels[index].strip():

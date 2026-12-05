@@ -8,6 +8,7 @@ from decimal import Decimal
 
 from .g4s import G4SClient, Product
 from .money import sell_total, to_decimal
+from .own import is_own_id
 from .repo import Repo
 
 
@@ -34,6 +35,7 @@ class Catalog:
         self.ttl = ttl_seconds
         self._products: dict[int, Product] = {}
         self._loaded_at = 0.0
+        self.own = None  # own.OwnCatalog: the owner's own products, in their own categories
 
     async def _refresh(self, force: bool = False) -> None:
         if not force and self._products and time.monotonic() - self._loaded_at < self.ttl:
@@ -61,12 +63,17 @@ class Catalog:
 
     async def categories(self, visible: frozenset[int] | None = None) -> list[Category]:
         await self._refresh()
-        return self._group(self._pick(visible))
+        products = list(self._pick(visible))
+        if self.own is not None and visible is not None:  # customers: the owner's products too
+            products += [p for p in await self.own.products() if p.available]
+        return self._group(products)
 
     async def category(self, key: str, visible: frozenset[int] | None = None) -> Category | None:
         return next((c for c in await self.categories(visible) if c.key == key), None)
 
     async def product(self, product_id: int) -> Product | None:
+        if self.own is not None and is_own_id(product_id):
+            return await self.own.product(product_id)
         await self._refresh()
         return self._products.get(product_id)
 
@@ -75,6 +82,11 @@ class Catalog:
         return list(self._products.values())
 
     async def fresh_product(self, product_id: int) -> Product | None:
+        if self.own is not None and is_own_id(product_id):
+            return await self.own.product(product_id, fresh=True)
+        return await self._fresh_provider_product(product_id)
+
+    async def _fresh_provider_product(self, product_id: int) -> Product | None:
         """Live price/availability right before charging the customer."""
         found = await self.api.products([product_id])
         product = next((p for p in found if p.id == product_id), None)
@@ -106,6 +118,7 @@ class RuntimeSettings:
         self.ttl = ttl_seconds
         self._cache: dict = {}
         self._loaded_at = 0.0
+        self.own = None  # own.OwnCatalog: its prices and on/off take part here
         # Products already reported as selling below cost: id -> provider cost.
         self.losing_reported: dict[int, Decimal] = {}
 
@@ -133,12 +146,17 @@ class RuntimeSettings:
     async def fixed_price(self, product: Product) -> Decimal | None:
         """Only products sold one at a time have a fixed price; the others
         always follow the general margin."""
+        if self.own is not None and is_own_id(product.id):  # the owner's own price
+            item = await self.own.get(product.id)
+            return item.price if item else None
         if product.qty.kind != "one":
             return None
         return (await self.fixed_prices()).get(product.id)
 
     async def losing(self, product: Product) -> bool:
         """A fixed price below the provider's cost: the product is not sold."""
+        if is_own_id(product.id):  # the owner prices their own products as they like
+            return False
         fixed = await self.fixed_price(product)
         return fixed is not None and product.price > fixed
 
@@ -186,6 +204,9 @@ class RuntimeSettings:
         return frozenset(int(i) for i in (await self._get()).get("visible_products") or [])
 
     async def is_visible(self, product_id: int) -> bool:
+        if self.own is not None and is_own_id(product_id):  # own products: while switched on
+            item = await self.own.get(product_id)
+            return bool(item and item.active)
         return product_id in await self.visible_products()
 
     async def price(self, product: Product, qty: int) -> Decimal:

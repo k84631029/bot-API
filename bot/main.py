@@ -6,6 +6,7 @@ set, otherwise with long polling (local development).
 from __future__ import annotations
 
 import asyncio
+import functools
 import logging
 from datetime import time as dtime
 
@@ -25,6 +26,7 @@ from .jobs import (cleanup_job, daily_report_job, invoice_messages_job, make_not
                    price_guard_job, provider_balance_job, reconcile_job)
 from .stats import RIYADH
 from .orders import OrderService
+from .own import OwnCatalog
 from .payments import PaymentService
 from .ratelimit import RateLimiter
 from .repo import Repo
@@ -121,6 +123,9 @@ def build_app(settings: Settings, store: Store | None = None, api: G4SClient | N
            .build())
     notify_user, alert_owner = make_notifiers(app)
     orders = OrderService(repo, api, catalog, runtime, notify_user, alert_owner)
+    own = OwnCatalog(repo)  # the owner's own products, beside the provider's
+    catalog.own = runtime.own = orders.own = own
+    orders.notify_manual = functools.partial(owner.send_manual_order, app)
     app.bot_data["svc"] = Services(
         settings=settings, repo=repo, api=api, catalog=catalog, runtime=runtime, orders=orders,
         action_limiter=RateLimiter(settings.actions_per_minute),

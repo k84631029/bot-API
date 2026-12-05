@@ -8,6 +8,7 @@ and the action runs only after the tap, once, before it expires.
 """
 from __future__ import annotations
 
+import asyncio
 import base64
 import hmac
 import html
@@ -22,6 +23,7 @@ from telegram import InlineKeyboardButton, InlineKeyboardMarkup
 
 from .money import fmt
 from .repo import InsufficientFunds, Repo, UserNotFound, utcnow
+from .images import compress
 from .store import Tx
 
 log = logging.getLogger(__name__)
@@ -33,7 +35,6 @@ CODE_RESEND_SECONDS = 60
 CODES_PER_HOUR = 6
 SESSION_TTL = timedelta(hours=12)
 ACTION_TTL = timedelta(minutes=10)
-IMAGE_MAX = 300 * 1024
 ACTION_ID_RE = re.compile(r"^[0-9a-f]{32}$")
 _AR_DIGITS = str.maketrans("٠١٢٣٤٥٦٧٨٩", "0123456789")
 _IMAGE_TYPES = ((b"\x89PNG\r\n\x1a\n", "image/png"), (b"\xff\xd8\xff", "image/jpeg"))
@@ -353,11 +354,11 @@ class AdminService:
 
     # -- game images for the website ---------------------------------------------------------
     async def save_image(self, cat_key: str, data: bytes) -> str:
-        kind = image_type(data)
-        if kind is None:
+        """Any PNG/JPEG/WebP up to 8 MB, stored small (see images.compress)."""
+        if image_type(data) is None:
             raise ValueError("الصورة لازم تكون PNG أو JPG أو WebP.")
-        if len(data) > IMAGE_MAX:
-            raise ValueError("الصورة كبيرة. أقصى حجم 300 كيلوبايت.")
+        data = await asyncio.to_thread(compress, data)
+        kind = "image/webp"
         version = secrets.token_hex(4)
         await self.repo.store.set(IMAGES, cat_key, {"type": kind, "v": version,
                                                     "data": base64.b64encode(data).decode()})

@@ -1,0 +1,51 @@
+"""Game pictures the owner uploads: made small before they are stored.
+
+Any PNG, JPEG or WebP up to UPLOAD_MAX is turned the right way up (phone
+photos), shrunk to fit MAX_SIZE, saved as WebP and stripped of everything but
+the pixels (no location, no camera details). A picture with absurd dimensions
+is refused before it is decoded, so a tiny file can't exhaust the server.
+"""
+from __future__ import annotations
+
+import io
+import warnings
+
+UPLOAD_MAX = 8 * 1024 * 1024
+MAX_SIZE = (600, 800)  # the cards are 3:4; this is sharp on any screen
+MAX_PIXELS = 40_000_000
+QUALITY = 82
+
+
+class BadImage(ValueError):
+    pass
+
+
+def compress(data: bytes) -> bytes:
+    """WebP bytes, or BadImage with the reason in Arabic."""
+    from PIL import Image, ImageOps, UnidentifiedImageError
+
+    if len(data) > UPLOAD_MAX:
+        raise BadImage(f"الصورة كبيرة. أقصى حجم {UPLOAD_MAX // (1024 * 1024)} ميجا.")
+    try:
+        with warnings.catch_warnings():  # we refuse big pictures ourselves, just below
+            warnings.simplefilter("ignore", Image.DecompressionBombWarning)
+            with Image.open(io.BytesIO(data)) as probe:
+                if probe.format not in ("PNG", "JPEG", "WEBP"):
+                    raise BadImage("الصورة لازم تكون PNG أو JPG أو WebP.")
+                width, height = probe.size
+        if width * height > MAX_PIXELS or not width or not height:
+            raise BadImage("أبعاد الصورة كبيرة جداً.")
+        with Image.open(io.BytesIO(data)) as image:
+            image.seek(0)  # an animated picture: its first frame
+            image = ImageOps.exif_transpose(image)
+            image = image.convert("RGBA" if "A" in image.getbands() or "transparency" in image.info else "RGB")
+            image.thumbnail(MAX_SIZE, Image.Resampling.LANCZOS)
+            out = io.BytesIO()
+            image.save(out, "WEBP", quality=QUALITY, method=6)  # no exif/icc passed on: stripped
+            return out.getvalue()
+    except BadImage:
+        raise
+    except Image.DecompressionBombError:
+        raise BadImage("أبعاد الصورة كبيرة جداً.") from None
+    except (UnidentifiedImageError, OSError, ValueError):
+        raise BadImage("ما قدرت أقرأ الصورة. جرّب صورة PNG أو JPG ثانية.") from None

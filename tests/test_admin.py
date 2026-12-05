@@ -19,7 +19,7 @@ from tests.test_bot_flow import CUSTOMER, OWNER, _pubg_key
 from tests.test_payments import PayHarness
 
 PNG = (b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x00\x01\x00\x00\x00\x01\x08\x06\x00\x00\x00\x1f\x15\xc4\x89"
-       b"\x00\x00\x00\rIDATx\x9cc\xf8\x0f\x00\x00\x01\x01\x00\x05\x18\xd8N\x00\x00\x00\x00IEND\xaeB`\x82")
+       b"\x00\x00\x00\rIDATx^c\xf8\xcf\xc0\xf0\x1f\x00\x05\x00\x01\xff5\x06{\x92\x00\x00\x00\x00IEND\xaeB`\x82")
 
 
 class Site:
@@ -239,7 +239,9 @@ async def test_settings_change_from_the_panel(site):
     images = (await h.svc.repo.get_settings())["category_images"]
     assert images[key].startswith(f"/img/{key}?v=")
     r = await site.get(f"/img/{key}")
-    assert r.code == 200 and r.body == PNG and r.headers["Content-Type"] == "image/png"
+    # stored small, as WebP
+    assert r.code == 200 and r.body[:4] == b"RIFF" and r.body[8:12] == b"WEBP"
+    assert r.headers["Content-Type"] == "image/webp"
 
     bad = body.replace(PNG, b"<svg onload=alert(1)>")
     r = await site.post("/admin/store/image", {}, body=bad, content_type=f"multipart/form-data; boundary={boundary}")

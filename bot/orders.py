@@ -30,6 +30,7 @@ from typing import Awaitable, Callable
 
 from .catalog import Catalog, RuntimeSettings, api_params
 from .g4s import OWNER_ALERT_CODES, G4SClient, G4SError, G4SUnavailable, OrderResult
+from .own import LOW_STOCK, is_own_id
 from .repo import Order, Repo, utcnow
 
 log = logging.getLogger(__name__)
@@ -99,6 +100,8 @@ class OrderService:
         self.alert_owner = alert_owner
         self._reconcile_lock = asyncio.Lock()
         self._following: set[asyncio.Task] = set()
+        self.own = None  # own.OwnCatalog
+        self.notify_manual: Notify = _noop_notify  # a manual order for the owner to deliver
 
     async def place(self, telegram_id: int, order_uuid: str, product_id: int, qty: int,
                     values: list[str], expected_total: Decimal,
@@ -140,10 +143,39 @@ class OrderService:
         if not created:
             return PlaceResult(order, duplicate=True)
         await self.repo.log_user(telegram_id, "order_created", f"{order_uuid} {product.name} x{qty}")
+        if is_own_id(product.id):
+            return await self._own_fulfil(order)
         result = await self._submit(order)
         if result.order is not None and result.order.status == "wait":
             self.follow(result.order.uuid)
         return result
+
+    # -- the owner's own products (never sent to the provider) ----------------------
+    async def _own_fulfil(self, order: Order) -> PlaceResult:
+        """Instant: hand over a code now. Manual: wait for the owner. Safe to repeat."""
+        item = await self.own.get(order.product_id, fresh=True) if self.own else None
+        if item is not None and item.kind == "manual":
+            await self.repo.mark_open(order.uuid, "manual")
+            current = await self.repo.get_order(order.uuid)
+            if current is not None and current.status == "manual":
+                await self.notify_manual(current)
+            return PlaceResult(current or order)
+        code = await self.own.claim(order.product_id, order.uuid) if item is not None else None
+        if code is None:
+            final = await self.repo.finalize(order.uuid, "reject", error="out_of_stock")
+            await self.alert_owner(f"⚠️ نفدت أكواد «{order.product_name}»، وانرفض طلب ورجع المبلغ للعميل.\n"
+                                   "أضف أكواد من لوحة المالك ← منتجاتي.")
+            return PlaceResult(final or await self.repo.get_order(order.uuid))
+        final = await self.repo.finalize(order.uuid, "accept", replay=[code])
+        left = await self.own.stock(order.product_id)
+        if left in (0, LOW_STOCK):
+            await self.alert_owner(f"📦 باقي {left} كود من «{order.product_name}»."
+                                   + (" المنتج صار غير متوفر لين تضيف أكواد." if left == 0 else ""))
+        return PlaceResult(final or await self.repo.get_order(order.uuid))
+
+    async def own_deliver(self, order_uuid: str, text: str = "") -> Order | None:
+        """The owner delivered a manual order (with an optional text for the customer)."""
+        return await self.repo.finalize(order_uuid, "accept", replay=[text] if text else None)
 
     # -- following a new order closely ------------------------------------------------
     def follow(self, order_uuid: str) -> None:
@@ -293,6 +325,14 @@ class OrderService:
         finished = 0
         now = utcnow()
         for order in await self.repo.open_orders():
+            if is_own_id(order.product_id):  # never asked of the provider
+                if (order.status == "processing" and order.updated_at
+                        and now - order.updated_at > STALE_PROCESSING and self.own is not None):
+                    result = await self._own_fulfil(order)  # cut off mid-way: finish it
+                    if result.order is not None and result.order.is_final:
+                        finished += 1
+                        await self.notify_user(result.order)
+                continue
             try:
                 if order.status == "wait":
                     found = await self.api.check_by_uuid([order.uuid])

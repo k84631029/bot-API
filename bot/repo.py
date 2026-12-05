@@ -42,7 +42,7 @@ def normalize_player_id(value: str) -> str:
     """Same player ID however it was typed: no spaces, Western digits, lowercase."""
     return "".join(str(value).split()).translate(_AR_DIGITS).lower()
 
-OPEN_STATUSES = ("processing", "wait", "unknown")
+OPEN_STATUSES = ("processing", "wait", "unknown", "manual")  # manual: the owner delivers by hand
 FINAL_STATUSES = ("accept", "reject")
 
 

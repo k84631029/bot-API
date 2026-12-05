@@ -28,7 +28,7 @@ from .payments import NOTICE_PATH, PaymentService
 from .repo import TOPUP_ID_RE, utcnow
 
 log = logging.getLogger(__name__)
-MAX_BODY = 1024 * 1024
+MAX_BODY = 9 * 1024 * 1024  # the owner's picture uploads (8 MB); other endpoints check their own size
 HTML = "text/html; charset=utf-8"
 
 

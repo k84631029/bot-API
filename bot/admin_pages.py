@@ -8,6 +8,9 @@ import hashlib
 from .shop_pages import esc, icon
 
 ADMIN_CSS = r"""
+.field textarea{width:100%;padding:12px 14px;border:1px solid var(--line);border-radius:var(--r-field);background:var(--surface);
+  font:400 15px/24px var(--f-text);color:var(--ink);resize:vertical}
+.field textarea:focus{outline:none;border-color:var(--primary);box-shadow:0 0 0 3px var(--primary-tint)}
 body{padding-bottom:32px}
 .wrap{max-width:980px}
 .adm-bar{position:sticky;top:0;z-index:20;background:var(--surface);border-bottom:1px solid var(--line)}
@@ -89,6 +92,7 @@ TILES = [
         ("/admin/products", "🧩", "المنتجات المعروضة", "الإظهار والأسماء", "apps"),
         ("/admin/margin", "📈", "نسبة الربح", "النسبة الدائمة", "bolt"),
         ("/admin/prices", "🎯", "أسعار المنتجات", "السعر الثابت", "coin"),
+        ("/admin/own", "📦", "منتجاتي", "أكواد وتسليم يدوي", "box"),
         ("/admin/name-check", "🔍", "تحقق اسم اللاعب", "لكل قسم", "search"),
     ]),
     ("الطلبات", [
@@ -115,11 +119,15 @@ FLASH = {
     "provider": ("bad", "تعذّر الاتصال بالمزود الحين، جرّب بعد شوي."),
     "image": ("ok", "تم رفع الصورة."),
     "image_del": ("ok", "انحذفت الصورة."),
-    "image_bad": ("bad", "الصورة لازم تكون PNG أو JPG أو WebP، وحجمها 300 كيلوبايت أو أقل."),
+    "image_bad": ("bad", "الصورة لازم تكون PNG أو JPG أو WebP، وحجمها 8 ميجا أو أقل."),
     "blocked": ("ok", "انحظر الآيدي."),
     "exists": ("bad", "موجود من قبل."),
     "unblocked": ("ok", "انفك حظر الآيدي."),
     "recheck": ("ok", "تم التحقق من الطلبات المعلّقة."),
+    "own_added": ("ok", "انضاف المنتج."),
+    "own_deleted": ("ok", "انحذف المنتج."),
+    "codes": ("ok", "انضافت الأكواد. المكرر ما ينضاف مرتين."),
+    "codes_none": ("bad", "ما انضاف شي: الأكواد فاضية أو موجودة من قبل."),
 }
 
 

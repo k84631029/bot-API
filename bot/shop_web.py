@@ -13,6 +13,7 @@ from tornado.web import RequestHandler
 
 from . import shop_pages as P
 from .g4s import G4SError, G4SUnavailable
+from .own import is_own_id
 from .shop import PLAYER_ID_LABEL, ShopError, ShopService, parse_code, parse_tg_id
 from .shop_assets import APP_CSS, APP_JS
 from .web import _Limiter
@@ -47,7 +48,9 @@ def _flatten(replay) -> str:
 def _params_of(order) -> list[tuple[str, str]]:
     rows = []
     for i, (key, value) in enumerate(order.params.items()):
-        if i == 0:
+        if is_own_id(order.product_id) and i < len(order.labels) and order.labels[i].strip():
+            label = order.labels[i].strip()
+        elif i == 0:
             label = PLAYER_ID_LABEL
         elif i < len(order.labels) and order.labels[i].strip():
             label = order.labels[i].strip().rstrip(":：").strip()
@@ -266,6 +269,9 @@ class _Api(_Shop):
             return None
         if not self.request.headers.get("Content-Type", "").startswith("application/json"):
             self.json({"error": "طلب غير مسموح"}, 415)
+            return None
+        if len(self.request.body or b"") > 64 * 1024:
+            self.json({"error": "الطلب كبير"}, 413)
             return None
         try:
             data = json.loads(self.request.body or b"{}")

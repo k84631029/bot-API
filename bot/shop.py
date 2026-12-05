@@ -29,6 +29,7 @@ from .orders import OrderRejectedBeforeDebit, OrderService, PlayerBlocked, Price
 from .payments import PaymentService
 from .ratelimit import RateLimiter
 from .repo import InsufficientFunds, Order, Repo, User, UserBanned, UserNotFound, utcnow
+from .own import is_own_id
 from .store import Tx
 
 log = logging.getLogger(__name__)
@@ -49,9 +50,10 @@ _TG_ID_RE = re.compile(r"^\d{5,15}$")
 _CHECKOUT_NS = uuid.UUID("6f1c2b9e-3d47-4a8e-9b51-7c0e2f4a8d13")
 
 
-def field_label(provider_label: str, index: int) -> str:
-    """Same wording as the bot: the first field is always the player ID."""
-    if index == 0:
+def field_label(provider_label: str, index: int, own: bool = False) -> str:
+    """Same wording as the bot: the first field is always the player ID
+    (the owner's own products keep their own names)."""
+    if index == 0 and not own:
         return PLAYER_ID_LABEL
     return provider_label.strip().rstrip(":：").strip()
 
@@ -140,9 +142,11 @@ class ShopService:
     async def visible_ids(self) -> frozenset[int]:
         """Same rule as the bot: shown by the owner and not selling below cost."""
         visible = await self.runtime.visible_products()
-        if not await self.runtime.fixed_prices():
-            return visible
-        return visible - await self.runtime.losing_ids(await self.catalog.all_products())
+        if await self.runtime.fixed_prices():
+            visible -= await self.runtime.losing_ids(await self.catalog.all_products())
+        if self.catalog.own is not None:  # the owner's own products, while switched on
+            visible |= await self.catalog.own.active_ids()
+        return visible
 
     @staticmethod
     def min_qty(p: Product) -> int:
@@ -159,7 +163,7 @@ class ShopService:
             "qty_choices": list(p.qty.choices[:MAX_QTY_CHOICES]),
             "qty_min": p.qty.min,
             "qty_max": p.qty.max,
-            "fields": [field_label(label, i) for i, label in enumerate(p.params)],
+            "fields": [field_label(label, i, is_own_id(p.id)) for i, label in enumerate(p.params)],
             "category_key": category_key(p.category_name),
         }
         return info
@@ -392,7 +396,7 @@ class ShopService:
             out.lines.append(CartLine(
                 index=index, product=p, name=await self.runtime.product_name(p),
                 category=p.category_name, qty=item["qty"], values=values,
-                labels=[field_label(label, i) for i, label in enumerate(p.params)],
+                labels=[field_label(label, i, is_own_id(p.id)) for i, label in enumerate(p.params)],
                 total=await self.runtime.price(p, item["qty"]),
                 player_name=await self.player_name(p, values) if with_names else ""))
         return out
