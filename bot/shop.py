@@ -621,6 +621,20 @@ class ShopService:
                 "wallet": max(total - card, ZERO) if doc.get("method") == "card" else total,
                 "created_at": doc.get("created_at"), "paid": paid, "items": items}
 
+    # -- 🎟️ balance codes ---------------------------------------------------------------
+    async def redeem(self, user: User, raw_code) -> dict:
+        """Top up the wallet with a balance code. Raises ShopError with the reason."""
+        from .balance import RedeemError
+
+        codes = self.catalog.own.balance if self.catalog.own is not None else None
+        if codes is None:
+            raise ShopError("الشحن بالكود غير متاح حالياً.")
+        try:
+            value, balance = await codes.redeem(user.telegram_id, str(raw_code or "")[:100])
+        except RedeemError as exc:
+            raise ShopError(str(exc)) from exc
+        return {"value_text": self.money(value), "balance_text": self.money(balance)}
+
     # -- the wallet, topped up on the website (the bot no longer takes cards) ------------
     async def wallet_topup(self, user: User, raw_amount) -> dict:
         """An invoice to top up the wallet; returns {"url": payment page}. Raises ShopError."""

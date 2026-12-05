@@ -11,6 +11,7 @@ import re
 from datetime import timedelta, timezone
 from urllib.parse import quote
 
+from .own import is_balance_id
 from .shop_assets import APP_CSS, APP_JS
 
 ASSET_VERSION = hashlib.sha1((APP_CSS + APP_JS).encode()).hexdigest()[:10]
@@ -27,7 +28,7 @@ STATUS = {
 LEDGER = {
     "order": "طلب", "refund": "استرجاع", "owner_credit": "شحن", "owner_debit": "خصم",
     "transfer_out": "تحويل", "transfer_in": "تحويل وارد", "transfer_refund": "استرجاع تحويل",
-    "topup": "شحن إلكتروني",
+    "topup": "شحن إلكتروني", "code_redeem": "شحن بكود",
 }
 # Steady colors for games without an image (white text on each: contrast 4.5:1 or more).
 _COLORS = ["#1F2937", "#7A2E0E", "#0B4A6F", "#155E3B", "#5B2B82", "#8A1C3A", "#3F4A12", "#0F5257", "#6B3A00"]
@@ -380,6 +381,9 @@ def order_card(o, money, params_of, flatten, art: dict | None = None, own: bool 
                 kind = "التسليم" if chr(10) in value else "الكود"
                 extra += (f'<div class="codebox"><span class="codebox__label">{kind}</span>'
                           f'<b dir="auto" class="mono">{esc(value)}</b>{_copy(value)}</div>')
+            if is_balance_id(o.product_id):
+                extra += ('<p class="ocard__hint">🎟️ اشحن فيه محفظتك من «حسابي» أو من البوت، أو أهديه لأحد. '
+                          'يستخدم مرة وحدة وما ينتهي.</p>')
         else:
             extra = f'<p class="ocard__note">{icon("check")}رد المزود: <span dir="auto">{esc(flatten(o.replay))}</span></p>'
     elif o.status == "reject":
@@ -464,6 +468,21 @@ def receipt(ctx: dict, r: dict, name: str, money, params_of, flatten, arts: dict
     return shell(ctx, "الإيصال", body, "orders")
 
 
+def redeem_form() -> str:
+    """🎟️ Top up the wallet with a balance code (account and wallet pages)."""
+    return f"""
+  <form class="sec redeem" data-redeem novalidate>
+    {_head("🎟️ شحن بكود")}
+    <p class="muted redeem__hint">عندك كود رصيد؟ اكتبه هنا وينضاف مبلغه لمحفظتك.</p>
+    <div class="redeem__row">
+      <input name="code" autocomplete="off" autocapitalize="characters" spellcheck="false" dir="ltr"
+             placeholder="TR-XXXX-XXXX-XXXX" aria-label="كود الرصيد" maxlength="40">
+      <button class="btn btn--primary" type="submit">شحن</button>
+    </div>
+    <p class="form-error" data-error role="alert"></p>
+  </form>"""
+
+
 def account(ctx: dict, user, entries: list, money) -> str:
     rows = "".join(
         f'<li><span>{esc(LEDGER.get(e.type, e.type))}</span>'
@@ -479,6 +498,7 @@ def account(ctx: dict, user, entries: list, money) -> str:
     <small>{esc(user.first_name or "")} · <bdi dir="ltr">{user.telegram_id}</bdi></small>
     {topup}
   </div>
+  {redeem_form()}
   <section class="sec">{_head("آخر الحركات")}<ul class="ledger" role="list">{rows}</ul></section>
   <button class="btn btn--block" type="button" data-logout style="margin-top:24px">{icon("logout")}تسجيل الخروج</button>
 </div>"""
@@ -516,6 +536,7 @@ def wallet(ctx: dict, user, money, presets: list, low, high, enabled: bool) -> s
     <small>ينضاف لنفس محفظتك في البوت، وتشتري فيه من البوت أو الموقع.</small>
   </div>
   {form}
+  {redeem_form()}
 </div>"""
     return shell(ctx, "شحن الرصيد", body, "account")
 

@@ -224,6 +224,7 @@ async def test_insufficient_balance_message(h):
 
 
 async def test_customers_see_only_visible_products(h):
+    await h.svc.catalog.own.balance.set_enabled(False)  # the provider's products only here
     await h.svc.repo.set_products_visible([365], False)
     h.svc.runtime.invalidate()
     await h.text(CUSTOMER, "🛒 المنتجات")
@@ -240,6 +241,7 @@ async def test_customers_see_only_visible_products(h):
 
 
 async def test_owner_toggles_product_visibility(h):
+    await h.svc.catalog.own.balance.set_enabled(False)  # the provider's products only here
     await h.svc.repo.set_products_visible([18, 365], False)
     h.svc.runtime.invalidate()
     await h.text(OWNER, "/products")

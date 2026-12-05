@@ -264,6 +264,7 @@ p{margin:0}
   background:var(--ok-bg);color:var(--ok);font-size:13px;line-height:18px}
 .ocard__note .ic{width:16px;height:16px;flex:none}
 .ocard__note--bad{background:var(--bad-bg);color:var(--bad)}
+.ocard__hint{margin:8px 0 0;color:var(--muted);font-size:13px;line-height:20px}
 .ocard--skip{opacity:.75}
 .ocard--skip .ocard__head{justify-content:space-between}
 .codebox{display:flex;align-items:center;gap:10px;margin-top:10px;padding:10px 12px;border:1.5px dashed var(--primary);
@@ -300,6 +301,14 @@ p{margin:0}
 .rcpt__total span{color:var(--ink);font:800 16px/24px var(--f-head)}
 .rcpt__total b{font:800 18px/26px var(--f-head)}
 .rcpt__actions{display:grid;gap:10px;margin-top:16px}
+/* top up with a code */
+.redeem__hint{margin:0 0 10px;font-size:14px;line-height:22px}
+.redeem__row{display:flex;gap:8px}
+.redeem__row input{flex:1;min-width:0;height:48px;padding:0 14px;border:1.5px solid var(--line);border-radius:14px;
+  background:var(--surface);color:var(--ink);font:600 16px/1 ui-monospace,SFMono-Regular,Menlo,monospace;letter-spacing:.04em;text-transform:uppercase}
+.redeem__row input:focus{outline:none;border-color:var(--primary)}
+.redeem__row input::placeholder{color:var(--muted);letter-spacing:.02em}
+.redeem__row .btn{flex:none;height:48px;padding:0 22px}
 .order{padding:14px 16px;border-radius:var(--r-card);background:var(--surface);box-shadow:var(--shadow)}
 .order__top{display:flex;justify-content:space-between;gap:10px;align-items:center}
 .order__top b{font:600 16px/24px var(--f-head)}
@@ -426,6 +435,27 @@ APP_JS = r"""
       });
     });
   }
+
+  // 🎟️ top up with a balance code
+  document.querySelectorAll("[data-redeem]").forEach(function (form) {
+    var input = form.querySelector("[name=code]"), rerr = form.querySelector("[data-error]");
+    form.addEventListener("submit", function (e) {
+      e.preventDefault();
+      var code = input.value.trim();
+      if (!code) { rerr.textContent = "اكتب الكود."; input.focus(); return; }
+      var btn = form.querySelector("[type=submit]");
+      btn.disabled = true; rerr.textContent = "";
+      api("/api/redeem", { code: code }).then(function (d) {
+        btn.disabled = false;
+        if (d._status === 401) { location.href = "/login?next=" + encodeURIComponent(location.pathname); return; }
+        if (d.error) { rerr.textContent = d.error; return; }
+        input.value = "";
+        toast("انشحن رصيدك بـ " + d.value_text + " ✓");
+        document.querySelectorAll(".wallet-card b").forEach(function (b) { b.textContent = d.balance_text; });
+        setTimeout(function () { location.reload(); }, 1600);
+      });
+    });
+  });
 
   // search on home / games
   document.querySelectorAll("[data-search-input]").forEach(function (input) {

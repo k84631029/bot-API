@@ -34,8 +34,16 @@ MAX_CODES_AT_ONCE = 1000
 MAX_CODE_LEN = 500
 
 
+BAL_BASE = 990_000_000  # balance codes (balance.py): BAL_BASE + the code's value
+BAL_TOP = BAL_BASE + 1_000_000
+
+
 def is_own_id(product_id: int) -> bool:
     return int(product_id) >= OWN_BASE
+
+
+def is_balance_id(product_id: int) -> bool:
+    return BAL_BASE <= int(product_id) < BAL_TOP
 
 
 @dataclass(frozen=True)
@@ -45,14 +53,14 @@ class OwnProduct:
     category: str
     price: Decimal      # what customers pay
     cost: Decimal       # what it costs the owner (for the profit figures), 0 if not given
-    kind: str           # instant | manual
+    kind: str           # instant | manual | balance (a balance code, see balance.py)
     fields: tuple[str, ...]
     active: bool
     stock: int          # unused codes (instant); -1 for manual
 
     @property
     def available(self) -> bool:
-        return self.active and (self.kind == "manual" or self.stock > 0)
+        return self.active and (self.kind in ("manual", "balance") or self.stock > 0)
 
     def as_product(self) -> Product:
         return Product(id=self.id, name=self.name, price=self.cost, params=self.fields,
@@ -66,6 +74,7 @@ class OwnCatalog:
         self.ttl = ttl_seconds
         self._items: dict[int, OwnProduct] = {}
         self._loaded_at = float("-inf")
+        self.balance = None  # balance.BalanceCodes: sold beside these, in their own category
 
     def invalidate(self) -> None:
         self._loaded_at = float("-inf")
@@ -90,6 +99,8 @@ class OwnCatalog:
                           active=bool(d.get("active", True)), stock=stock)
 
     async def get(self, pid: int, fresh: bool = False) -> OwnProduct | None:
+        if is_balance_id(pid):
+            return await self.balance.get(pid) if self.balance is not None else None
         if fresh:
             d = await self.repo.store.get(OWN_PRODUCTS, str(pid))
             if d is None:
@@ -97,18 +108,25 @@ class OwnCatalog:
             return self._from_doc(pid, d, await self.stock(pid) if d.get("kind") == "instant" else -1)
         return (await self.items()).get(pid)
 
+    async def _for_sale(self) -> dict[int, OwnProduct]:
+        """The owner's products and, when on, the balance codes."""
+        items = dict(await self.items())
+        if self.balance is not None:
+            items.update(await self.balance.items())
+        return items
+
     async def products(self) -> list[Product]:
-        return [p.as_product() for p in (await self.items()).values()]
+        return [p.as_product() for p in (await self._for_sale()).values()]
 
     async def product(self, pid: int, fresh: bool = False) -> Product | None:
         item = await self.get(pid, fresh)
         return item.as_product() if item else None
 
     async def prices(self) -> dict[int, Decimal]:
-        return {pid: p.price for pid, p in (await self.items()).items()}
+        return {pid: p.price for pid, p in (await self._for_sale()).items()}
 
     async def active_ids(self) -> frozenset[int]:
-        return frozenset(pid for pid, p in (await self.items()).items() if p.active)
+        return frozenset(pid for pid, p in (await self._for_sale()).items() if p.active)
 
     # -- the owner's changes ----------------------------------------------------------
     async def create(self, name: str, category: str, price: Decimal, cost: Decimal, kind: str,

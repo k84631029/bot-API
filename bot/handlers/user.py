@@ -104,8 +104,12 @@ async def menu(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         await transfer_start(update, context)
         return
     await update.callback_query.answer()
+    if item == "code":
+        await redeem_start(update, context)
+        return
     if item == "home":
         context.user_data.pop("draft", None)
+        context.user_data.pop("redeem", None)
         await _show(update, menu_text(update.effective_user, back=True),
                     menu_markup(svc(context).settings.support_contact, site_link(context, "shop")))
     elif item == "acc":
@@ -140,7 +144,7 @@ async def account(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
 async def balance(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     s = svc(context)
     user = await s.repo.get_user(update.effective_user.id)
-    await _show(update, f"💰 رصيدك: <b>{s.money(user.balance)}</b>", home_markup([TOPUP_BUTTON]))
+    await _show(update, f"💰 رصيدك: <b>{s.money(user.balance)}</b>", home_markup([TOPUP_BUTTON], [REDEEM_BUTTON]))
 
 
 async def topup(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
@@ -353,6 +357,7 @@ async def product(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         return
     await q.answer()
     _clear_transfer(context)
+    context.user_data.pop("redeem", None)
     context.user_data["draft"] = {"product_id": p.id, "values": [], "qty": None,
                                   "uuid": None, "total": None}
     await _next_step(update, context, p)
@@ -445,11 +450,14 @@ async def text_input(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None
               BTN_LEDGER: ledger, BTN_TOPUP: topup, BTN_ACCOUNT: account}
     if text in routes:
         context.user_data.pop("owner_step", None)  # a menu tap cancels an owner prompt
+        context.user_data.pop("redeem", None)
         await routes[text](update, context)
         return
     if await owner.handle_text(update, context):
         return
     if await transfer_text(update, context):
+        return
+    if await redeem_text(update, context):
         return
 
     s = svc(context)
@@ -618,6 +626,7 @@ async def transfer_start(update: Update, context: ContextTypes.DEFAULT_TYPE) -> 
         return
     context.user_data.pop("draft", None)
     context.user_data.pop("xfer_op", None)
+    context.user_data.pop("redeem", None)
     _clear_pay(context)
     context.user_data["xfer"] = {"step": "id", "at": time.monotonic()}
     await _show(update, f"🔄 <b>{BTN_TRANSFER[2:]}</b>\n\n"
@@ -767,14 +776,14 @@ async def _topup_screen(update: Update, context: ContextTypes.DEFAULT_TYPE) -> N
     s = svc(context)
     url = site_link(context, "wallet")
     if not (url and s.payments and await s.payments.enabled()):
-        await _show(update, _manual_topup_text(update, s, online=False), home_markup())
+        await _show(update, _manual_topup_text(update, s, online=False), home_markup([REDEEM_BUTTON]))
         return
     balance = await _balance(s, update.effective_user.id)
     await _show(update, "➕ <b>شحن الرصيد</b>\n\n"
                         "💳 الشحن بالبطاقة من الموقع: مدى · Apple Pay · فيزا · ماستركارد\n"
                         "اضغط الزر وتدخل الموقع بحسابك مباشرة، والرصيد ينضاف لمحفظتك هنا تلقائياً.\n\n"
                         f"رصيدك: {s.money(balance)}",
-                home_markup([site_button("💳 اشحن من الموقع", url)],
+                home_markup([site_button("💳 اشحن من الموقع", url)], [REDEEM_BUTTON],
                             [InlineKeyboardButton("🏦 طرق دفع أخرى", callback_data="y:m")]))
 
 
@@ -791,3 +800,59 @@ async def pay_button(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None
             [InlineKeyboardButton("🔙 شحن الرصيد", callback_data="m:top")]))
     else:  # a button from before the top-up moved to the website
         await _topup_screen(update, context)
+
+
+# ---------------------------------------------------------------------------
+# 🎟️ Top up with a balance code
+#   user_data["redeem"] = {"at": t}: the next text is a code
+# ---------------------------------------------------------------------------
+BTN_REDEEM = "🎟️ شحن بكود"
+REDEEM_BUTTON = InlineKeyboardButton(BTN_REDEEM, callback_data="m:code")
+REDEEM_TTL_SECONDS = 600
+REDEEM_CANCEL = InlineKeyboardMarkup([[InlineKeyboardButton("❌ إلغاء", callback_data="m:home")]])
+
+
+async def redeem_start(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    s = svc(context)
+    codes = s.catalog.own.balance if s.catalog.own is not None else None
+    if codes is None:
+        await _show(update, "🎟️ الشحن بالكود غير متاح حالياً.", home_markup())
+        return
+    if (minutes := await codes.locked_for(update.effective_user.id)):
+        await _show(update, f"🔒 كثرت المحاولات الغلط. جرّب بعد {minutes} دقيقة.", home_markup())
+        return
+    context.user_data.pop("draft", None)
+    _clear_transfer(context)
+    _clear_pay(context)
+    context.user_data["redeem"] = {"at": time.monotonic()}
+    await _show(update, f"🎟️ <b>{BTN_REDEEM[2:].strip()}</b>\n\n"
+                        "أرسل كود الرصيد، مثل: <code>TR-AB12-CD34-EF56</code>\n"
+                        "وينضاف مبلغه لمحفظتك على طول.", REDEEM_CANCEL)
+
+
+async def redeem_text(update: Update, context: ContextTypes.DEFAULT_TYPE) -> bool:
+    """The answer to the code prompt. Returns True if the text was one."""
+    step = context.user_data.get("redeem")
+    if not step:
+        return False
+    if time.monotonic() - step["at"] > REDEEM_TTL_SECONDS:
+        context.user_data.pop("redeem", None)
+        return False
+    from ..balance import RedeemError, RedeemLocked
+
+    s = svc(context)
+    text = (update.effective_message.text or "").strip()[:100]
+    try:
+        value, balance = await s.catalog.own.balance.redeem(update.effective_user.id, text)
+    except RedeemLocked as exc:
+        context.user_data.pop("redeem", None)
+        await reply(update, str(exc), reply_markup=home_markup())
+        return True
+    except RedeemError as exc:
+        await reply(update, f"❌ {exc}\nأرسل الكود مرة ثانية:", reply_markup=REDEEM_CANCEL)
+        return True
+    context.user_data.pop("redeem", None)
+    s.forget_user(update.effective_user.id)
+    await reply(update, f"✅ انشحن رصيدك بـ <b>{s.money(value)}</b>\n💰 رصيدك الحين: <b>{s.money(balance)}</b>",
+                reply_markup=home_markup([InlineKeyboardButton(BTN_PRODUCTS, callback_data="m:shop")]))
+    return True

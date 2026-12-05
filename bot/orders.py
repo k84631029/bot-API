@@ -158,6 +158,10 @@ class OrderService:
     async def _own_fulfil(self, order: Order) -> PlaceResult:
         """Instant: hand over a code now. Manual: wait for the owner. Safe to repeat."""
         item = await self.own.get(order.product_id, fresh=True) if self.own else None
+        if item is not None and item.kind == "balance":  # a new balance code, made for this order
+            code = await self.own.balance.issue(order)
+            final = await self.repo.finalize(order.uuid, "accept", replay=[code])
+            return PlaceResult(final or await self.repo.get_order(order.uuid))
         if item is not None and item.kind == "manual":
             await self.repo.mark_open(order.uuid, "manual")
             current = await self.repo.get_order(order.uuid)

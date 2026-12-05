@@ -380,3 +380,48 @@ async def test_receipt_orders_page_and_stock_limit(env):
     r = await get("/auth/tg/shop?" + tapped(OWNER))
     other = cookie_of(r, "trs")
     assert (await get(f"/receipt/{cid}", other)).headers.get("Location") == "/orders"
+
+
+async def test_balance_code_from_the_store(env):
+    """🎟️ Bought in the store with the wallet, shown on the receipt with a copy
+    button, used by someone else from «حسابي»."""
+    import json as _json
+
+    from bot.balance import BAL_BASE
+
+    site, _ = env
+    h = site.h
+    shop = h.app.bot_data["shop"]
+    await h.svc.repo.adjust_balance(CUSTOMER, Decimal("60"), "owner_credit")
+    [cat] = [c for c in await shop.categories() if c["name"] == "أكواد الرصيد"]
+    assert [p["price"] for p in cat["products"]] == [Decimal(v) for v in (10, 25, 50, 100)]
+
+    user = await h.svc.repo.get_user(CUSTOMER)
+    cid = "77777777-7777-4777-8777-777777777777"
+    items = [{"pid": BAL_BASE + 50, "qty": 1, "values": []}]
+    result = await shop.checkout(user, items, str((await shop.quote(items)).total), "wallet", cid)
+    assert result["state"] == "done"
+    me = cookie_of(await site.get("/auth/tg/shop?" + tapped(CUSTOMER)), "trs")
+    page = (await site.get(f"/receipt/{cid}", me)).body.decode()
+    order = (await h.svc.repo.orders_for_user(CUSTOMER, limit=1))[0]
+    code = order.replay[0]
+    assert f'data-copy="{code}"' in page and "أهديه" in page
+
+    other = cookie_of(await site.get("/auth/tg/shop?" + tapped(OWNER)), "trs")
+    account = (await site.get("/account", other)).body.decode()
+    assert "data-redeem" in account and "شحن بكود" in account
+
+    async def redeem(cookie, value):
+        r = await site.client.fetch(site.url + "/api/redeem", method="POST", raise_error=False,
+                                    body=_json.dumps({"code": value}),
+                                    headers={"Cookie": cookie, "Content-Type": "application/json",
+                                             "X-Requested-With": "tr", "Origin": site.url})
+        return r.code, _json.loads(r.body)
+
+    assert await redeem("", code) == (401, {"error": "سجّل دخول أول."})
+    status, body = await redeem(other, code)
+    assert status == 200 and "50.00" in body["value_text"]
+    assert (await h.svc.repo.get_user(OWNER)).balance == Decimal("50")
+    status, body = await redeem(other, code)
+    assert status == 400 and "مستخدم من قبل" in body["error"]
+    assert "شحن بكود" in (await site.get("/account", other)).body.decode()

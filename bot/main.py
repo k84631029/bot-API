@@ -26,6 +26,7 @@ from .jobs import (cleanup_job, daily_report_job, invoice_messages_job, make_not
                    price_guard_job, provider_balance_job, reconcile_job)
 from .stats import RIYADH
 from .orders import OrderService
+from .balance import BalanceCodes
 from .own import OwnCatalog
 from .payments import PaymentService
 from .ratelimit import RateLimiter
@@ -125,6 +126,12 @@ def build_app(settings: Settings, store: Store | None = None, api: G4SClient | N
     orders = OrderService(repo, api, catalog, runtime, notify_user, alert_owner)
     own = OwnCatalog(repo)  # the owner's own products, beside the provider's
     catalog.own = runtime.own = orders.own = own
+    own.balance = BalanceCodes(repo)  # 🎟️ wallet credit sold as codes
+
+    async def tell(telegram_id: int, text: str) -> None:
+        await app.bot.send_message(telegram_id, text)
+
+    own.balance.send = tell
     orders.notify_manual = functools.partial(owner.send_manual_order, app)
     app.bot_data["svc"] = Services(
         settings=settings, repo=repo, api=api, catalog=catalog, runtime=runtime, orders=orders,
@@ -182,7 +189,7 @@ def build_app(settings: Settings, store: Store | None = None, api: G4SClient | N
     app.add_handler(CommandHandler("logs", owner.logs))
     app.add_handler(CommandHandler("stats", owner.stats_cmd))
 
-    app.add_handler(CallbackQueryHandler(user.menu, pattern=r"^m:(home|shop|bal|top|acc|ord|led|xfer)$"))
+    app.add_handler(CallbackQueryHandler(user.menu, pattern=r"^m:(home|shop|bal|top|acc|ord|led|xfer|code)$"))
     app.add_handler(CallbackQueryHandler(user.pay_button,
                                          pattern=r"^y:(o|m|x|a:\d{1,6}(\.\d{1,2})?)$"))
     app.add_handler(CallbackQueryHandler(user.transfer_button, pattern=r"^t:(x|ok:[0-9a-f]{8})$"))

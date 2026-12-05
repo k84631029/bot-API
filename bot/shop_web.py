@@ -418,6 +418,21 @@ class TopupApi(_Api):
             self.json({"error": str(exc)}, 400)
 
 
+class RedeemApi(_Api):
+    async def post(self) -> None:
+        if self.limited("redeem", as_json=True):
+            return
+        data = self.body_json()
+        if data is None:
+            return
+        if self.user is None:
+            return self.json({"error": "سجّل دخول أول."}, 401)
+        try:
+            self.json(await self.shop.redeem(self.user, data.get("code")))
+        except ShopError as exc:
+            self.json({"error": str(exc)}, 400)
+
+
 class CheckoutStateApi(_Api):
     async def post(self, topup_id: str) -> None:
         if self.limited("pages", as_json=True):
@@ -432,7 +447,8 @@ class CheckoutStateApi(_Api):
 
 def shop_routes(shop: ShopService) -> list:
     limits = {"pages": _Limiter(120), "quote": _Limiter(60), "login": _Limiter(6),
-              "verify": _Limiter(12), "checkout": _Limiter(10)}
+              "verify": _Limiter(12), "checkout": _Limiter(10),
+              "redeem": _Limiter(10)}
     kw = {"shop": shop, "limits": limits}
     tid = r"([0-9a-f]{32})"
     return [
@@ -453,6 +469,7 @@ def shop_routes(shop: ShopService) -> list:
         (r"/api/logout", LogoutApi, kw),
         (r"/api/checkout", CheckoutApi, kw),
         (r"/api/topup", TopupApi, kw),
+        (r"/api/redeem", RedeemApi, kw),
         (rf"/api/checkout/{tid}", CheckoutStateApi, kw),
         (r"/s/app\.css", Asset, {"body": APP_CSS, "content_type": "text/css; charset=utf-8"}),
         (r"/s/app\.js", Asset, {"body": APP_JS, "content_type": "application/javascript; charset=utf-8"}),

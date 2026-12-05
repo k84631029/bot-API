@@ -107,7 +107,7 @@ async def test_topup_moved_to_the_website(p):
     assert "من الموقع" in text and "Apple Pay" in text
     buttons = p.tg.last_buttons(CUSTOMER)
     assert buttons[0]["login_url"]["url"] == f"{BASE}/auth/tg/wallet"
-    assert [b.get("callback_data") for b in buttons[1:]][:1] == ["y:m"]
+    assert [b.get("callback_data") for b in buttons[1:]][:2] == ["m:code", "y:m"]
     before = len(await p.svc.repo.recent_topups(5))
     for old in ("y:a:50", "y:o"):  # buttons from before the move
         await p.press(CUSTOMER, old)

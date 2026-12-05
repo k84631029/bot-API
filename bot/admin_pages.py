@@ -68,6 +68,14 @@ details.more-box summary{cursor:pointer;color:var(--primary);font-weight:600;lis
 details.more-box summary::-webkit-details-marker{display:none}
 .hint-box{color:var(--muted);font-size:13px;line-height:20px}
 .mono{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:13px}
+.kpis--flat{margin:16px 0 0}
+.kpis--flat .kpi{box-shadow:none;background:var(--bg)}
+.codes-out{width:100%;padding:12px 14px;border:1px solid var(--line);border-radius:var(--r-field);background:var(--bg);
+  font:600 15px/26px ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--ink);resize:vertical}
+.grow-input{flex:1;min-width:160px;height:44px;padding:0 12px;border:1px solid var(--line);border-radius:12px;background:var(--surface)}
+.grow-select{height:44px;padding:0 10px;border:1px solid var(--line);border-radius:12px;background:var(--surface);font:inherit}
+.tbl td code{word-break:break-all}
+.tbl summary{white-space:nowrap;cursor:pointer}
 """
 
 ADMIN_CSS_VERSION = hashlib.sha1(ADMIN_CSS.encode()).hexdigest()[:10]
@@ -93,6 +101,7 @@ TILES = [
         ("/admin/margin", "📈", "نسبة الربح", "النسبة الدائمة", "bolt"),
         ("/admin/prices", "🎯", "أسعار المنتجات", "السعر الثابت", "coin"),
         ("/admin/own", "📦", "منتجاتي", "أكواد وتسليم يدوي", "box"),
+        ("/admin/balance", "🎟️", "أكواد الرصيد", "الفئات والتوليد والقائمة", "card"),
         ("/admin/name-check", "🔍", "تحقق اسم اللاعب", "لكل قسم", "search"),
     ]),
     ("الطلبات", [
@@ -130,6 +139,10 @@ FLASH = {
     "codes_none": ("bad", "ما انضاف شي: الأكواد فاضية أو موجودة من قبل."),
     "code_deleted": ("ok", "انحذف الكود."),
     "code_used": ("bad", "ما ينحذف: الكود انباع أو مو موجود."),
+    "codes_made": ("ok", "تم توليد الأكواد."),
+    "code_busy": ("bad", "ما تغيّر شي: الكود انستخدم أو حالته تغيّرت."),
+    "code_stopped": ("ok", "انوقف الكود، ما يقدر أحد يستخدمه."),
+    "code_started": ("ok", "رجع الكود يشتغل."),
 }
 
 
