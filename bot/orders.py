@@ -83,6 +83,12 @@ async def _noop_alert(text: str) -> None:
 
 
 class OrderService:
+    # A new order the provider answers "wait" for is checked every FOLLOW_EVERY
+    # seconds for FOLLOW_FOR seconds, so the customer hears within seconds of
+    # the provider finishing; after that the periodic check (every minute) takes over.
+    FOLLOW_EVERY = 3.0
+    FOLLOW_FOR = 120.0
+
     def __init__(self, repo: Repo, api: G4SClient, catalog: Catalog, runtime: RuntimeSettings,
                  notify_user: Notify = _noop_notify, alert_owner: Alert = _noop_alert):
         self.repo = repo
@@ -92,6 +98,7 @@ class OrderService:
         self.notify_user = notify_user
         self.alert_owner = alert_owner
         self._reconcile_lock = asyncio.Lock()
+        self._following: set[asyncio.Task] = set()
 
     async def place(self, telegram_id: int, order_uuid: str, product_id: int, qty: int,
                     values: list[str], expected_total: Decimal,
@@ -133,7 +140,46 @@ class OrderService:
         if not created:
             return PlaceResult(order, duplicate=True)
         await self.repo.log_user(telegram_id, "order_created", f"{order_uuid} {product.name} x{qty}")
-        return await self._submit(order)
+        result = await self._submit(order)
+        if result.order is not None and result.order.status == "wait":
+            self.follow(result.order.uuid)
+        return result
+
+    # -- following a new order closely ------------------------------------------------
+    def follow(self, order_uuid: str) -> None:
+        """Check a waiting order every few seconds in the background (see FOLLOW_EVERY)."""
+        task = asyncio.get_running_loop().create_task(self._follow(order_uuid))
+        self._following.add(task)
+        task.add_done_callback(self._following.discard)
+
+    async def _follow(self, order_uuid: str) -> None:
+        loop = asyncio.get_running_loop()
+        until = loop.time() + self.FOLLOW_FOR
+        while loop.time() < until:
+            await asyncio.sleep(self.FOLLOW_EVERY)
+            try:
+                current = await self.repo.get_order(order_uuid)
+                if current is None or current.status != "wait":
+                    return  # finished (or the periodic check took it over)
+                res = (await self.api.check_by_uuid([order_uuid])).get(order_uuid)
+                if res is None or res.status == "wait":
+                    continue
+                updated, changed = await self._apply(order_uuid, res)
+            except (G4SError, G4SUnavailable) as exc:
+                log.info("Following %s: %s", order_uuid, exc)
+                continue
+            except Exception:
+                log.exception("Following %s failed", order_uuid)
+                return
+            if changed and updated and updated.is_final:
+                await self.notify_user(updated)  # only the call that finished it tells
+            return
+
+    async def aclose(self) -> None:
+        for task in list(self._following):
+            task.cancel()
+        if self._following:
+            await asyncio.gather(*self._following, return_exceptions=True)
 
     # -- fixed prices below the provider's cost ------------------------------------
     async def note_losing(self, product) -> None:

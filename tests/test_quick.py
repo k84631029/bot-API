@@ -169,3 +169,43 @@ async def test_owner_account_start_never_stops_the_bot(monkeypatch):
         assert "الشحن السريع (/pu) متوقف: الجلسة منتهية" in h.tg.last_text(OWNER)
     finally:
         await h.app.shutdown()
+
+
+async def test_a_waiting_order_is_followed_closely(q):
+    """The provider finishes 9 seconds later: the chat hears within seconds,
+    not at the next minute check."""
+    import asyncio
+    h, quick, chat = q
+    h.svc.orders.FOLLOW_EVERY = 0.01
+    h.svc.orders.FOLLOW_FOR = 5
+    h.g4s.behaviours.append("wait")
+    await quick.handle(CHAT, 11, f"/pu {PLAYER} 60")
+    assert chat.sends == [] and len(h.svc.orders._following) == 1
+    await asyncio.sleep(0.05)
+    assert chat.sends == []  # still waiting at the provider
+    for order in h.g4s.orders.values():
+        order["status"] = "accept"
+    for _ in range(100):
+        if chat.sends:
+            break
+        await asyncio.sleep(0.01)
+    assert chat.sends == [(CHAT, done_text(60, PLAYER))]
+    assert "اكتمل طلبك" in h.tg.last_text(OWNER)
+    assert await h.svc.orders.reconcile() == 0  # nothing left for the minute check
+    await asyncio.sleep(0.02)
+    assert not h.svc.orders._following
+
+
+async def test_following_stops_and_leaves_it_to_the_minute_check(q):
+    import asyncio
+    h, quick, chat = q
+    h.svc.orders.FOLLOW_EVERY = 0.01
+    h.svc.orders.FOLLOW_FOR = 0.05
+    h.g4s.behaviours.append("wait")
+    await quick.handle(CHAT, 12, f"/pu {PLAYER} 60")
+    await asyncio.sleep(0.15)
+    assert not h.svc.orders._following and chat.sends == []
+    for order in h.g4s.orders.values():
+        order["status"] = "accept"
+    assert await h.svc.orders.reconcile() == 1
+    assert chat.sends == [(CHAT, done_text(60, PLAYER))]

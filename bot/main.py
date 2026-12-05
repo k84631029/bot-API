@@ -89,6 +89,7 @@ def build_app(settings: Settings, store: Store | None = None, api: G4SClient | N
                           settings.edfapay_base_url, transport=pay_transport)
 
     async def post_shutdown(app: Application) -> None:
+        await app.bot_data["svc"].orders.aclose()
         await api.aclose()
         if "tglogin" in app.bot_data:
             await app.bot_data["tglogin"].aclose()
