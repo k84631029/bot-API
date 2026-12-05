@@ -247,6 +247,59 @@ p{margin:0}
 
 /* orders */
 .orders{list-style:none;margin:0;padding:0;display:grid;gap:10px}
+/* order cards (my orders, the receipt) */
+.ocards{list-style:none;margin:0;padding:0;display:grid;gap:12px}
+.ocard{padding:14px;border-radius:var(--r-card);background:var(--surface);box-shadow:var(--shadow)}
+.ocard__head{display:flex;align-items:center;gap:12px}
+.ocard__head .app-ic{width:48px;height:48px;border-radius:14px;flex:none;font-size:15px}
+.ocard__title{flex:1;min-width:0;display:grid;gap:2px}
+.ocard__title b{font:700 15px/22px var(--f-head);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ocard__title small{display:flex;align-items:center;gap:4px;color:var(--muted);font-size:12px;line-height:18px}
+.ocard__title small .ic{width:14px;height:14px}
+.ocard__rows{margin-top:12px;padding-top:10px;border-top:1px dashed var(--line);display:grid;gap:6px}
+.ocard__row{display:flex;justify-content:space-between;gap:12px;font-size:14px;line-height:20px}
+.ocard__row span{color:var(--muted);flex:none}
+.ocard__row b{font-weight:600;text-align:end;word-break:break-all}
+.ocard__note{display:flex;align-items:center;gap:6px;margin:10px 0 0;padding:8px 10px;border-radius:10px;
+  background:var(--ok-bg);color:var(--ok);font-size:13px;line-height:18px}
+.ocard__note .ic{width:16px;height:16px;flex:none}
+.ocard__note--bad{background:var(--bad-bg);color:var(--bad)}
+.ocard--skip{opacity:.75}
+.ocard--skip .ocard__head{justify-content:space-between}
+.codebox{display:flex;align-items:center;gap:10px;margin-top:10px;padding:10px 12px;border:1.5px dashed var(--primary);
+  border-radius:12px;background:var(--primary-tint)}
+.codebox__label{flex:none;font-size:12px;color:var(--muted)}
+.codebox b{flex:1;min-width:0;font:700 15px/22px ui-monospace,SFMono-Regular,Menlo,monospace;white-space:pre-wrap;word-break:break-all}
+.copy{flex:none;display:inline-flex;align-items:center;gap:4px;height:32px;padding:0 10px;border:1px solid var(--line);
+  border-radius:var(--r-pill);background:var(--surface);color:var(--ink);font:600 12px/1 var(--f-text);cursor:pointer}
+.copy .ic{width:15px;height:15px}
+.ocard__more{margin-top:10px}
+.ocard__more summary{cursor:pointer;color:var(--muted);font-size:12px;line-height:18px}
+.ocard__id{display:flex;align-items:center;gap:8px;margin-top:6px}
+.ocard__id code{flex:1;min-width:0;font-size:12px;color:var(--muted);word-break:break-all}
+/* receipt */
+.rcpt{border-radius:var(--r-card);background:var(--surface);box-shadow:var(--shadow);overflow:hidden}
+.rcpt__hero{padding:28px 20px 20px;text-align:center;background:linear-gradient(180deg,var(--primary-tint),var(--surface))}
+.rcpt__hero--ok{background:linear-gradient(180deg,var(--ok-bg),var(--surface))}
+.rcpt__hero--bad{background:linear-gradient(180deg,var(--bad-bg),var(--surface))}
+.rcpt__check{display:inline-grid;place-items:center;width:72px;height:72px;border-radius:50%;background:var(--ink);color:#fff;
+  box-shadow:0 8px 24px rgba(0,0,0,.18)}
+.rcpt__hero--ok .rcpt__check{background:var(--ok)}
+.rcpt__check .ic{width:36px;height:36px;stroke-width:2.4}
+.rcpt__hero h1{margin:14px 0 4px;font:800 20px/30px var(--f-head)}
+.rcpt__hero p{margin:0;color:var(--muted);font-size:14px;line-height:22px}
+.rcpt__meta{display:flex;flex-wrap:wrap;justify-content:center;gap:8px 16px;padding:12px 16px 16px;color:var(--muted);font-size:13px}
+.rcpt__meta span{display:inline-flex;align-items:center;gap:5px}
+.rcpt__meta .ic{width:16px;height:16px}
+.rcpt--sum{margin-top:16px;padding:6px 16px}
+.rcpt__row{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:10px 0;border-bottom:1px solid var(--line);font-size:14px}
+.rcpt__row:last-child{border-bottom:0}
+.rcpt__row span{color:var(--muted)}
+.rcpt__method{display:inline-flex;align-items:center;gap:6px;font-weight:600}
+.rcpt__method .ic{width:18px;height:18px}
+.rcpt__total span{color:var(--ink);font:800 16px/24px var(--f-head)}
+.rcpt__total b{font:800 18px/26px var(--f-head)}
+.rcpt__actions{display:grid;gap:10px;margin-top:16px}
 .order{padding:14px 16px;border-radius:var(--r-card);background:var(--surface);box-shadow:var(--shadow)}
 .order__top{display:flex;justify-content:space-between;gap:10px;align-items:center}
 .order__top b{font:600 16px/24px var(--f-head)}
@@ -338,6 +391,17 @@ APP_JS = r"""
 
   badge();
   if (/[?&]new=1/.test(location.search)) toast("تم استلام طلبك ✓");
+
+  // copy buttons (codes, order numbers)
+  document.addEventListener("click", function (e) {
+    var b = e.target.closest("[data-copy]");
+    if (!b) return;
+    var text = b.getAttribute("data-copy");
+    var done = function () { toast("انسخ ✓"); };
+    if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(text).then(done, function () {});
+    else { var t = document.createElement("textarea"); t.value = text; document.body.appendChild(t); t.select();
+      try { document.execCommand("copy"); done(); } catch (e3) {} t.remove(); }
+  });
 
   // wallet top-up: a preset or a typed amount, then the payment page
   var topup = document.querySelector("[data-topup]");
@@ -445,6 +509,14 @@ APP_JS = r"""
       if (q.type === "number" && (it.qty < +q.min || it.qty > +q.max)) { err.textContent = "الكمية من " + q.min + " إلى " + q.max + "."; return; }
       var c = load();
       if (c.length >= 10) { err.textContent = "السلة ممتلئة (10 منتجات)."; return; }
+      var chosen = picked();
+      if (chosen && chosen.dataset.stock !== undefined) {  // codes left of this product
+        var have = c.reduce(function (n, x) { return n + (x.pid === it.pid ? x.qty : 0); }, 0);
+        if (have + it.qty > +chosen.dataset.stock) {
+          err.textContent = +chosen.dataset.stock > have ? "الكمية المتوفرة " + chosen.dataset.stock + " فقط."
+                                                         : "أضفت كل الكمية المتوفرة (" + chosen.dataset.stock + ")."; return;
+        }
+      }
       c.push(it); save(c);
       try { sessionStorage.removeItem(CHECKOUT); } catch (e2) {}
       if (go === "buy") location.href = "/cart"; else toast("انضاف للسلة ✓");

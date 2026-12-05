@@ -140,7 +140,10 @@ async def test_card_checkout_places_cart_after_payment(env):
     topup_id = result["url"].rsplit("/", 1)[1]
     topup = await env.repo.get_topup(topup_id)
     assert topup.amount == max(total - Decimal("5"), env.settings.topup_min)
-    assert await env.shop.return_url(topup_id) == f"/checkout/{topup_id}"
+    # After paying, the customer lands on the receipt of this checkout.
+    assert await env.shop.return_url(topup_id) == "/receipt/33333333-3333-4333-8333-333333333333"
+    pending = await env.shop.receipt("33333333-3333-4333-8333-333333333333", user)
+    assert pending["method"] == "card" and not pending["paid"] and pending["card"] == topup.amount
     assert not env.fake.orders  # nothing placed before the money arrives
     # The payment page and EdfaPay list the product and who it goes to, not "بطاقة رصيد".
     [line] = await env.shop.invoice_lines(topup_id)

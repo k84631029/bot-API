@@ -59,6 +59,9 @@ _ICONS = {
     "send": '<path d="M10 14L21 3M21 3l-6.5 18a.55.55 0 0 1-1 0L10 14l-7-3.5a.55.55 0 0 1 0-1L21 3"/>',
     "logout": '<path d="M14 8V6a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h7a2 2 0 0 0 2-2v-2"/><path d="M9 12h12l-3-3m0 6l3-3"/>',
     "check": '<path d="M5 12l5 5L20 7"/>',
+    "copy": '<rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/>',
+    "clock": '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
+    "receipt": '<path d="M5 21V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v16l-3-2-2 2-2-2-2 2-2-2-3 2"/><path d="M9 8h6M9 12h6"/>',
 }
 
 
@@ -234,7 +237,8 @@ def _pack(p: dict, money, checked: bool) -> str:
     data = (f'data-name="{esc(p["name"])}" data-price-text="{esc(money(p["price"]))}" '
             f'data-fields="{esc(json.dumps(p["fields"], ensure_ascii=False))}" data-kind="{p["qty_kind"]}" '
             f'data-min="{p["qty_min"]}" data-max="{p["qty_max"]}" '
-            f'data-choices="{esc(json.dumps(p["qty_choices"]))}"')
+            f'data-choices="{esc(json.dumps(p["qty_choices"]))}"'
+            + (f' data-stock="{p["stock"]}"' if p.get("stock") is not None else ""))
     prefix = "من " if p["qty_kind"] != "one" else ""
     big = (f'<span class="pack__amt" dir="ltr">{esc(amount)}</span><span class="pack__unit" dir="auto">{esc(unit)}</span>'
            if amount else f'<span class="pack__amt" style="font-size:17px;line-height:24px" dir="auto">{esc(unit)}</span>')
@@ -351,25 +355,113 @@ def login(ctx: dict, next_url: str) -> str:
     return shell(ctx, "تسجيل الدخول", body, "account")
 
 
-def orders(ctx: dict, items: list, money, params_of, flatten) -> str:
-    cards = ""
-    for o in items:
-        label, tone = STATUS.get(o.status, ("قيد التحقق", "wait"))
-        details = "".join(f'<div><dt>{esc(k)}</dt><dd dir="auto">{esc(v)}</dd></div>' for k, v in params_of(o))
-        if o.player_name:
-            details += f'<div><dt>اسم اللاعب</dt><dd dir="auto">{esc(o.player_name)}</dd></div>'
-        if o.status == "accept" and o.replay:
-            details += f'<div><dt>الرد</dt><dd dir="ltr" class="mono">{esc(flatten(o.replay))}</dd></div>'
-        cards += (f'<li class="order"><div class="order__top"><b dir="auto">{esc(o.product_name)}'
-                  f'{" × " + str(o.qty) if o.qty > 1 else ""}</b><span class="badge badge--{tone}">{label}</span></div>'
-                  f'<div class="order__meta"><span class="num">{esc(money(o.amount))}</span><span>{when(o.created_at)}</span></div>'
-                  f'<details><summary>التفاصيل</summary><dl>{details}'
-                  f'<div><dt>رقم الطلب</dt><dd dir="ltr" class="mono">{esc(o.uuid)}</dd></div></dl></details></li>')
+def _copy(value: str) -> str:
+    return (f'<button class="copy" type="button" data-copy="{esc(value)}" aria-label="نسخ">'
+            f'{icon("copy")}<span>نسخ</span></button>')
+
+
+def order_card(o, money, params_of, flatten, art: dict | None = None, own: bool = False) -> str:
+    """One order: what, to whom, how much, its status, and the code or reply."""
+    label, tone = STATUS.get(o.status, ("قيد التحقق", "wait"))
+    art = art or {"key": o.product_name.encode().hex()[:6] or "0", "name": o.product_name, "image": ""}
+    rows = ""
+    for i, (k, v) in enumerate(params_of(o)):
+        if i == 0 and not own:
+            who = f"{o.player_name} · " if o.player_name else ""
+            rows += (f'<div class="ocard__row"><span>التسليم إلى</span>'
+                     f'<b dir="ltr">{esc(who)}{esc(v)}</b></div>')
+        else:
+            rows += f'<div class="ocard__row"><span>{esc(k)}</span><b dir="auto">{esc(v)}</b></div>'
+    rows += f'<div class="ocard__row"><span>المبلغ</span><b class="num">{esc(money(o.amount))}</b></div>'
+    extra = ""
+    if o.status == "accept" and o.replay:
+        if own:  # the owner's codes or delivery text: the thing the customer bought
+            for value in (str(v) for v in o.replay if str(v).strip()):
+                kind = "التسليم" if chr(10) in value else "الكود"
+                extra += (f'<div class="codebox"><span class="codebox__label">{kind}</span>'
+                          f'<b dir="auto" class="mono">{esc(value)}</b>{_copy(value)}</div>')
+        else:
+            extra = f'<p class="ocard__note">{icon("check")}رد المزود: <span dir="auto">{esc(flatten(o.replay))}</span></p>'
+    elif o.status == "reject":
+        extra = ('<p class="ocard__note ocard__note--bad">ما تنفذ الطلب، ورجع المبلغ لمحفظتك.</p>')
+    return (f'<li class="ocard"><div class="ocard__head">{app_icon(art)}'
+            f'<div class="ocard__title"><b dir="auto">{esc(o.product_name)}{" × " + str(o.qty) if o.qty > 1 else ""}</b>'
+            f'<small>{icon("clock")}<bdi dir="ltr">{when(o.created_at)}</bdi></small></div>'
+            f'<span class="badge badge--{tone}">{label}</span></div>'
+            f'<div class="ocard__rows">{rows}</div>{extra}'
+            f'<details class="ocard__more"><summary>رقم الطلب</summary>'
+            f'<div class="ocard__id"><code dir="ltr">{esc(o.uuid)}</code>{_copy(o.uuid)}</div></details></li>')
+
+
+def orders(ctx: dict, items: list, money, params_of, flatten, arts: dict | None = None,
+           own_ids: frozenset = frozenset()) -> str:
+    arts = arts or {}
+    cards = "".join(order_card(o, money, params_of, flatten, arts.get(o.product_id), o.product_id in own_ids)
+                    for o in items)
     if not items:
         cards = (f'<li class="empty">{icon("box")}<p>ما عندك طلبات للحين.</p>'
                  '<a class="btn btn--primary" href="/games">تصفح الألعاب</a></li>')
-    body = f'<div class="wrap page"><h1 class="page__title">طلباتي</h1><ul class="orders rise" role="list">{cards}</ul></div>'
+    body = f'<div class="wrap page"><h1 class="page__title">طلباتي</h1><ul class="ocards rise" role="list">{cards}</ul></div>'
     return shell(ctx, "طلباتي", body, "orders")
+
+
+def receipt(ctx: dict, r: dict, name: str, money, params_of, flatten, arts: dict, own_ids: frozenset) -> str:
+    """After paying (wallet or card): thanks, who, when, what, how it was paid."""
+    store = ctx.get("store") or ""
+    orders_ = [i["order"] for i in r["items"] if i["order"] is not None]
+    if not r["paid"]:
+        mood, line = "wait", "نتأكد من الدفع وننفذ طلبك، الصفحة تتحدث لحالها."
+    elif any(o.status == "reject" for o in orders_) or len(orders_) < len(r["items"]):
+        mood, line = "bad", "بعض المنتجات ما تنفذت، ومبلغها رجع لمحفظتك."
+    elif all(o.status == "accept" for o in orders_):
+        mood, line = "ok", "تم تنفيذ طلبك بنجاح، استمتع 🎮"
+    else:
+        mood, line = "wait", "طلبك وصلنا وجاري تنفيذه، ويوصلك إشعار في تيليجرام."
+    cards = ""
+    for item in r["items"]:
+        o = item["order"]
+        if o is not None:
+            cards += order_card(o, money, params_of, flatten, arts.get(o.product_id), o.product_id in own_ids)
+        else:
+            cards += (f'<li class="ocard ocard--skip"><div class="ocard__head"><div class="ocard__title">'
+                      f'<b dir="auto">{esc(item["name"])}</b><small>{"بانتظار الدفع" if not r["paid"] else "ما انطلب"}</small>'
+                      f'</div><span class="num">{esc(money(item["total"]))}</span></div></li>')
+    if r["method"] == "card":
+        method = f'{icon("card")}مدى · Apple Pay · بطاقة'
+        pay_rows = f'<div class="rcpt__row"><span>المدفوع بالبطاقة</span><b class="num">{esc(money(r["card"]))}</b></div>'
+        if r["wallet"] > 0:
+            pay_rows += f'<div class="rcpt__row"><span>من المحفظة</span><b class="num">{esc(money(r["wallet"]))}</b></div>'
+    else:
+        method = f'{icon("wallet")}المحفظة'
+        pay_rows = ""
+    refresh = '<meta http-equiv="refresh" content="4">' if mood == "wait" else ""
+    body = f"""{refresh}
+<div class="wrap page narrow rise">
+  <section class="rcpt">
+    <div class="rcpt__hero rcpt__hero--{mood}">
+      <span class="rcpt__check">{icon("check" if mood == "ok" else ("clock" if mood == "wait" else "receipt"))}</span>
+      <h1>شكراً لتسوّقك من {esc(store)} 🤍</h1>
+      <p>{esc(line)}</p>
+    </div>
+    <div class="rcpt__meta">
+      <span>{icon("user")}<bdi>{esc(name)}</bdi></span>
+      <span>{icon("receipt")}<bdi dir="ltr">#{esc(r["number"])}</bdi></span>
+      <span>{icon("clock")}<bdi dir="ltr">{when(r["created_at"])}</bdi></span>
+    </div>
+  </section>
+  <section class="sec">{_head(f"المنتجات ({len(r['items'])})")}<ul class="ocards" role="list">{cards}</ul></section>
+  <section class="rcpt rcpt--sum">
+    <div class="rcpt__row"><span>طريقة الدفع</span><b class="rcpt__method">{method}</b></div>
+    <div class="rcpt__row"><span>المجموع الفرعي</span><b class="num">{esc(money(r["total"]))}</b></div>
+    {pay_rows}
+    <div class="rcpt__row rcpt__total"><span>الإجمالي</span><b class="num">{esc(money(r["total"]))}</b></div>
+  </section>
+  <div class="rcpt__actions">
+    <a class="btn btn--primary btn--block" href="/orders">{icon("box")}طلباتي</a>
+    <a class="btn btn--block" href="/games">متابعة التسوق</a>
+  </div>
+</div>"""
+    return shell(ctx, "الإيصال", body, "orders")
 
 
 def account(ctx: dict, user, entries: list, money) -> str:

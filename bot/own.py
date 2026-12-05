@@ -157,6 +157,29 @@ class OwnCatalog:
                                            limit=5000)
         return len(rows)
 
+    async def codes(self, pid: int) -> list[dict]:
+        """Every code of a product, newest first, for the owner's list."""
+        rows = await self.repo.store.query(OWN_CODES, [("product_id", "==", pid)], limit=5000)
+        out = [{"id": doc_id, "code": self.repo._dec(OWN_CODES, doc_id, "code", d.get("code_enc")),
+                "used": bool(d.get("used")), "order_uuid": d.get("order_uuid", ""),
+                "added_at": d.get("added_at"), "used_at": d.get("used_at")} for doc_id, d in rows]
+        return sorted(out, key=lambda c: (c["used_at"] or c["added_at"] or utcnow()), reverse=True)
+
+    async def delete_code(self, pid: int, doc_id: str) -> bool:
+        """Remove an unused code (added by mistake)."""
+        async def fn(tx: Tx):
+            d = await tx.get(OWN_CODES, doc_id)
+            if not d or d.get("used") or d.get("product_id") != pid:
+                return False
+            tx.merge(OWN_CODES, doc_id, {"used": True, "deleted": True})  # out of stock at once
+            return True
+
+        done = await self.repo.store.run_transaction(fn)
+        if done:
+            await self.repo.store.delete(OWN_CODES, doc_id)
+        self.invalidate()
+        return bool(done)
+
     async def add_codes(self, pid: int, text: str) -> tuple[int, int]:
         """One code per line. Returns (added, skipped as duplicates or empty)."""
         lines = [line.strip() for line in (text or "").splitlines()]

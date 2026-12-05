@@ -9,6 +9,7 @@ import hashlib
 import hmac
 import json
 import time
+from decimal import Decimal
 from urllib.parse import parse_qs, urlencode, urlparse
 
 import httpx
@@ -338,3 +339,44 @@ async def test_tab_icon(env):
     assert r.code == 200 and r.headers["Content-Type"] == "image/svg+xml"
     assert b"<svg" in r.body and b">BO<" in r.body  # the bot's name in tests is "Bot"
     assert 'rel="icon" href="/icon.svg"' in (await site.get("/login")).body.decode()
+
+
+async def test_receipt_orders_page_and_stock_limit(env):
+    """The web store: no more in the cart than there are codes; after paying, a
+    receipt with the customer, the time, each product, the code and the total."""
+    site, _ = env
+    h = site.h
+    get = site.get
+    shop = h.app.bot_data["shop"]
+    await h.text(CUSTOMER, "/start")
+    await h.svc.repo.adjust_balance(CUSTOMER, Decimal("100"), "owner_credit")
+    pid = await h.svc.catalog.own.create("بطاقة آيتونز 10$", "بطاقات آيتونز", Decimal("40"), Decimal("0"), "instant", [])
+    await h.svc.catalog.own.add_codes(pid, "ITUNES-AAA")
+    user = await h.svc.repo.get_user(CUSTOMER)
+
+    two = [{"pid": pid, "qty": 1, "values": []}, {"pid": pid, "qty": 1, "values": []}]
+    quote = await shop.quote(two)
+    assert [e["message"] for e in quote.errors] == ["الكمية المتوفرة 1 فقط"]
+    [cat] = [c for c in await shop.categories() if c["name"] == "بطاقات آيتونز"]
+    assert cat["products"][0]["stock"] == 1
+
+    cid = "66666666-6666-4666-8666-666666666666"
+    one = two[:1]
+    result = await shop.checkout(user, one, str((await shop.quote(one)).total), "wallet", cid)
+    assert result["state"] == "done" and result["receipt"] == f"/receipt/{cid}"
+
+    r = await get("/auth/tg/shop?" + tapped(CUSTOMER))
+    me = cookie_of(r, "trs")
+    page = (await get(f"/receipt/{cid}", me)).body.decode()
+    assert "شكراً لتسوّقك من" in page and "تم تنفيذ طلبك بنجاح" in page
+    assert "Sara" in page and "#66666666" in page and "المحفظة" in page
+    assert "بطاقة آيتونز 10$" in page and "ITUNES-AAA" in page and 'data-copy="ITUNES-AAA"' in page
+    assert "40.00" in page
+    orders = (await get("/orders", me)).body.decode()
+    assert 'class="ocard"' in orders and "ITUNES-AAA" in orders
+
+    # Someone else's receipt: not shown.
+    await h.text(OWNER, "/start")
+    r = await get("/auth/tg/shop?" + tapped(OWNER))
+    other = cookie_of(r, "trs")
+    assert (await get(f"/receipt/{cid}", other)).headers.get("Location") == "/orders"

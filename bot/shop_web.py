@@ -13,6 +13,7 @@ from tornado.web import RequestHandler
 
 from . import shop_pages as P
 from .g4s import G4SError, G4SUnavailable
+from .catalog import category_key
 from .own import is_own_id
 from .shop import PLAYER_ID_LABEL, ShopError, ShopService, parse_code, parse_tg_id
 from .shop_assets import APP_CSS, APP_JS
@@ -210,12 +211,43 @@ class LoginPage(_Shop):
         self.html(P.login(self.ctx(), target))
 
 
+async def _arts(shop: ShopService, items: list) -> tuple[dict, frozenset]:
+    """Each order's game picture (product id -> icon data) and which are the owner's own."""
+    images = (await shop.repo.get_settings()).get("category_images") or {}
+    arts, own = {}, set()
+    for pid in {o.product_id for o in items}:
+        if is_own_id(pid):
+            own.add(pid)
+        try:
+            p = await shop.catalog.product(pid)
+        except Exception:
+            p = None
+        if p is not None:
+            key = category_key(p.category_name)
+            arts[pid] = {"key": key, "name": p.category_name, "image": images.get(key, "")}
+    return arts, frozenset(own)
+
+
 class OrdersPage(_Shop):
     async def get(self) -> None:
         if self.limited("pages") or self.need_login():
             return
         items = await self.shop.repo.orders_by_hash(self.user.hash, limit=50)
-        self.html(P.orders(self.ctx(), items, self.shop.money, _params_of, _flatten))
+        arts, own = await _arts(self.shop, items)
+        self.html(P.orders(self.ctx(), items, self.shop.money, _params_of, _flatten, arts, own))
+
+
+class ReceiptPage(_Shop):
+    async def get(self, checkout_id: str) -> None:
+        if self.limited("pages") or self.need_login():
+            return
+        r = await self.shop.receipt(checkout_id, self.user)
+        if r is None:
+            return self.redirect("/orders")
+        orders = [i["order"] for i in r["items"] if i["order"] is not None]
+        arts, own = await _arts(self.shop, orders)
+        self.html(P.receipt(self.ctx(), r, self.user.first_name or "", self.shop.money, _params_of, _flatten,
+                            arts, own))
 
 
 class AccountPage(_Shop):
@@ -413,6 +445,7 @@ def shop_routes(shop: ShopService) -> list:
         (r"/orders/?", OrdersPage, kw),
         (r"/account/?", AccountPage, kw),
         (r"/wallet/?", WalletPage, kw),
+        (r"/receipt/([0-9a-f-]{36})", ReceiptPage, kw),
         (rf"/checkout/{tid}/?", WaitPage, kw),
         (r"/api/quote", QuoteApi, kw),
         (r"/api/login/start", LoginStartApi, kw),

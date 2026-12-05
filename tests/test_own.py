@@ -189,7 +189,13 @@ async def test_managed_from_the_owner_panel(site):
     assert r.headers["Location"] == f"{url}?m=codes"
     assert await h.svc.catalog.own.stock(pid) == 2
     detail = (await site.get(url)).body.decode()
-    assert "المتبقي: <b>2</b>" in detail and "PS-1" not in detail  # codes are never shown back
+    assert "المتبقي: <b>2</b>" in detail and "📋 الأكواد" in detail
+    assert '<code dir="ltr" style="word-break:break-all">PS-1</code>' in detail  # behind a tap
+    found = (await site.get(url + "?q=ps-2")).body.decode()
+    assert ">PS-2</code>" in found and ">PS-1</code>" not in found
+    [unused] = [c for c in await h.svc.catalog.own.codes(pid) if c["code"] == "PS-2"]
+    r = await site.post(url, {"csrf": token, "do": "delcode", "code": unused["id"]})
+    assert r.headers["Location"] == f"{url}?m=code_deleted" and await h.svc.catalog.own.stock(pid) == 1
 
     await site.post(url, {"csrf": token, "do": "edit", "name": "بطاقة PS 20$", "category": "بطاقات بلايستيشن",
                           "price": "85", "cost": "70"})
@@ -247,3 +253,4 @@ async def test_sold_in_the_web_store_too(site):
     order = (await h.svc.repo.orders_for_user(CUSTOMER, limit=1))[0]
     assert order.status == "manual" and order.labels == ["الإيميل"]
     assert "طلب يدوي" in h.tg.last_text(OWNER)
+

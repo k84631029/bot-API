@@ -35,6 +35,7 @@ from .store import Tx
 log = logging.getLogger(__name__)
 
 CODES, SESSIONS, CHECKOUTS = "web_codes", "web_sessions", "web_checkouts"
+RECEIPTS = "web_receipts"  # checkout id -> what was bought and how it was paid
 CODE_TTL = timedelta(minutes=5)
 CODE_ATTEMPTS = 5
 CODE_RESEND_SECONDS = 60
@@ -165,8 +166,16 @@ class ShopService:
             "qty_max": p.qty.max,
             "fields": [field_label(label, i, is_own_id(p.id)) for i, label in enumerate(p.params)],
             "category_key": category_key(p.category_name),
+            "stock": await self.stock_of(p),
         }
         return info
+
+    async def stock_of(self, p: Product) -> int | None:
+        """How many can be bought now: the codes left of an own instant product; None: no limit."""
+        if not is_own_id(p.id) or self.catalog.own is None:
+            return None
+        item = await self.catalog.own.get(p.id)
+        return item.stock if item is not None and item.kind == "instant" else None
 
     async def categories(self) -> list[dict]:
         """Visible categories with their products, cheapest first."""
@@ -365,6 +374,7 @@ class ShopService:
         items = self._clean_items(raw_items)
         visible = await self.visible_ids()
         out = Quote()
+        wanted: dict[int, int] = {}  # product -> how many so far in this cart
         for index, item in enumerate(items):
             def fail(message: str) -> None:
                 out.errors.append({"index": index, "message": message})
@@ -382,6 +392,11 @@ class ShopService:
                 continue
             if (err := p.qty.validate(item["qty"])):
                 fail(err)
+                continue
+            stock = await self.stock_of(p)
+            wanted[p.id] = wanted.get(p.id, 0) + item["qty"]
+            if stock is not None and wanted[p.id] > stock:
+                fail(f"الكمية المتوفرة {stock} فقط")
                 continue
             values = item["values"]
             if len(values) != len(p.params) or any(not v for v in values):
@@ -445,7 +460,8 @@ class ShopService:
             if fresh_user.balance < quote.total:
                 raise ShopError("رصيدك ما يكفي، اختر الدفع بالبطاقة.")
             results = await self.place(fresh_user.telegram_id, checkout_id, quote)
-            return {"state": "done", "results": results}
+            await self._receipt(fresh_user, checkout_id, quote, "wallet")
+            return {"state": "done", "results": results, "receipt": f"/receipt/{checkout_id}"}
         if method != "card":
             raise ShopError("اختر طريقة الدفع.")
         if not await self.payments.enabled():
@@ -470,6 +486,7 @@ class ShopService:
             "cart_enc": self.repo._enc(CHECKOUTS, topup.id, "cart", json.dumps(cart, ensure_ascii=False)),
             "created_at": utcnow(),
         })
+        await self._receipt(fresh_user, checkout_id, quote, "card", card=amount, topup_id=topup.id)
         await self.repo.log_user(fresh_user.telegram_id, "web_checkout_card",
                                  f"{topup.id} {amount} total={quote.total}")
         return {"state": "pay", "url": self.payments.link(topup), "amount_text": self.money(amount)}
@@ -568,7 +585,41 @@ class ShopService:
 
     async def return_url(self, topup_id: str) -> str | None:
         """Where the customer lands after paying a website cart (None: a bot top-up)."""
-        return f"/checkout/{topup_id}" if await self.is_web_checkout(topup_id) else None
+        doc = await self.repo.store.get(CHECKOUTS, topup_id)
+        if doc is None:
+            return None
+        return f"/receipt/{doc['checkout_id']}" if doc.get("checkout_id") else f"/checkout/{topup_id}"
+
+    # -- receipts: what the customer sees after paying ---------------------------------
+    async def _receipt(self, user: User, checkout_id: str, quote: Quote, method: str,
+                       card: Decimal = ZERO, topup_id: str = "") -> None:
+        lines = [{"name": line.name, "total": str(line.total), "qty": line.qty} for line in quote.lines]
+        await self.repo.store.set(RECEIPTS, checkout_id, {
+            "user_hash": user.hash, "method": method, "card": str(card), "total": str(quote.total),
+            "topup_id": topup_id, "lines": lines, "created_at": utcnow()})
+
+    async def receipt(self, checkout_id: str, user: User) -> dict | None:
+        """The receipt of one of the customer's own checkouts, with its orders now."""
+        if not re.fullmatch(r"[0-9a-f-]{36}", checkout_id or ""):
+            return None
+        doc = await self.repo.store.get(RECEIPTS, checkout_id)
+        if doc is None or doc.get("user_hash") != user.hash:
+            return None
+        paid = True
+        if doc.get("method") == "card":
+            state = await self.checkout_state(doc.get("topup_id", ""), user)
+            paid = state == "done"
+        items = []
+        for index, line in enumerate(doc.get("lines") or []):
+            order = await self.repo.get_order(line_uuid(checkout_id, index)) if paid else None
+            items.append({"name": line["name"], "qty": int(line.get("qty") or 1),
+                          "total": to_decimal(line["total"]), "order": order})
+        total = to_decimal(doc.get("total", "0"))
+        card = to_decimal(doc.get("card", "0"))
+        return {"id": checkout_id, "number": checkout_id.replace("-", "")[:8].upper(),
+                "method": doc.get("method", "wallet"), "card": card, "total": total,
+                "wallet": max(total - card, ZERO) if doc.get("method") == "card" else total,
+                "created_at": doc.get("created_at"), "paid": paid, "items": items}
 
     # -- the wallet, topped up on the website (the bot no longer takes cards) ------------
     async def wallet_topup(self, user: User, raw_amount) -> dict:
