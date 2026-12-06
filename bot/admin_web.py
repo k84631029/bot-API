@@ -39,7 +39,7 @@ STATUS = {"processing": "⏳ قيد التنفيذ", "wait": "⏳ قيد الت�
           "accept": "✅ مكتمل", "reject": "❌ مرفوض"}
 LEDGER = {"order": "طلب", "refund": "استرجاع", "owner_credit": "شحن", "owner_debit": "خصم",
           "transfer_out": "تحويل لـ", "transfer_in": "تحويل من", "transfer_refund": "استرجاع تحويل",
-          "topup": "شحن إلكتروني", "code_redeem": "شحن بكود"}
+          "topup": "شحن إلكتروني", "code_redeem": "شحن بكود", "card_pay": "دفع بالبطاقة"}
 
 
 def _n(amount) -> str:

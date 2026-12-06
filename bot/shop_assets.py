@@ -594,10 +594,10 @@ APP_JS = r"""
         wallet.disabled = !enough;
         box.querySelector("[data-wallet-note]").textContent = enough ? "ينخصم من رصيدك مباشرة" : "رصيدك ما يكفي";
         card.disabled = !cardOn;
-        var min = parseFloat(cartEl.dataset.min) || 0, pay = enough ? total : total - Math.max(bal, 0);
+        var pay = enough ? total : total - Math.max(bal, 0);  // never more than the cart (shop.card_share)
+        if (pay < 1) pay = Math.min(total, 1);
         var note = !cardOn ? "غير متاح حالياً" :
           (!enough && bal > 0 ? "نستخدم رصيدك وتدفع الباقي " + pay.toFixed(2) : "تدفع " + pay.toFixed(2) + " بالبطاقة");
-        if (cardOn && pay < min) note += " (أقل دفعة " + min.toFixed(2) + "، والزيادة تبقى في محفظتك)";
         box.querySelector("[data-card-note]").textContent = note;
         wallet.checked = enough; card.checked = !enough && cardOn;
       }

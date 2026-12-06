@@ -57,6 +57,7 @@ LEDGER_LABELS = {
     "transfer_refund": "↩️ استرجاع تحويل لـ",
     "topup": "💳 شحن إلكتروني",
     "code_redeem": "🎟️ شحن بكود",
+    "card_pay": "💳 دفع بالبطاقة",
 }
 TRANSFER_KINDS = {"transfer_out", "transfer_in", "transfer_refund"}
 # Riyadh time for display.

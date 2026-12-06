@@ -28,7 +28,7 @@ from .money import CENT, ZERO, InvalidAmount, fmt, parse_user_amount, to_decimal
 from .orders import OrderRejectedBeforeDebit, OrderService, PlayerBlocked, PriceChanged
 from .payments import PaymentService
 from .ratelimit import RateLimiter
-from .repo import InsufficientFunds, Order, Repo, User, UserBanned, UserNotFound, utcnow
+from .repo import LEDGER, InsufficientFunds, Order, Repo, User, UserBanned, UserNotFound, utcnow
 from .own import is_own_id
 from .store import Tx
 
@@ -466,12 +466,8 @@ class ShopService:
             raise ShopError("اختر طريقة الدفع.")
         if not await self.payments.enabled():
             raise ShopError("الدفع الإلكتروني غير متاح الحين. اشحن رصيدك من البوت أو تواصل مع الدعم.")
-        low, high = await self.payments.limits()
-        covered = min(fresh_user.balance, quote.total) if fresh_user.balance > 0 else ZERO
-        amount = (quote.total - covered).quantize(CENT, rounding=ROUND_UP)
-        if amount <= 0:
-            amount = quote.total
-        amount = max(amount, low)
+        _, high = await self.payments.limits()
+        amount = card_share(quote.total, fresh_user.balance)
         if amount > high:
             raise ShopError(f"المبلغ المطلوب {self.money(amount)} أكبر من حد الدفع الواحد "
                             f"({self.money(high)}). قلّل السلة أو اشحن رصيدك على دفعات.")
@@ -545,6 +541,8 @@ class ShopService:
         doc = await self.repo.store.run_transaction(claim)
         if doc is None:
             return
+        # In the customer's statement: "💳 دفع بالبطاقة", then the order(s) it paid for.
+        await self.repo.store.merge(LEDGER, f"topup_{doc_id}", {"type": "card_pay"})
         user = await self.repo.get_user_by_hash(doc["user_hash"])
         if user is None:
             return
@@ -561,7 +559,8 @@ class ShopService:
                                   player_name=item.get("player_name", "")))
         results = await self.place(user.telegram_id, doc["checkout_id"], Quote(lines=lines))
         await self.repo.store.merge(CHECKOUTS, doc_id, {"status": "done", "done_at": utcnow()})
-        await self._send(user.telegram_id, self.results_text(results))
+        await self._send(user.telegram_id, f"💳 تم الدفع بالبطاقة: <b>{self.money(topup.amount)}</b>\n\n"
+                                           + self.results_text(results))
 
     def results_text(self, results: list[dict]) -> str:
         icons = {"accept": "✅", "reject": "❌", "skipped": "⚠️"}
@@ -682,6 +681,20 @@ class ShopService:
             total = to_decimal(item["total"]).quantize(CENT)
             lines.append({"title": title, "subtitle": subtitle, "qty": 1, "unit": total, "total": total})
         return lines or None
+
+
+CARD_FLOOR = Decimal("1.00")  # the smallest card payment; below it the wallet covers less
+
+
+def card_share(total: Decimal, balance: Decimal) -> Decimal:
+    """What the card pays for a cart: what the wallet does not cover, never more
+    than the cart (nothing extra lands in the wallet). A wallet that covers the
+    whole cart is left alone: the card pays all of it."""
+    covered = min(balance, total) if balance > 0 else ZERO
+    amount = (total - covered).quantize(CENT, rounding=ROUND_UP)
+    if amount <= 0:
+        return total
+    return min(total, max(amount, CARD_FLOOR))
 
 
 def _esc(value) -> str:

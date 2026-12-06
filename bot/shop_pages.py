@@ -28,7 +28,7 @@ STATUS = {
 LEDGER = {
     "order": "طلب", "refund": "استرجاع", "owner_credit": "شحن", "owner_debit": "خصم",
     "transfer_out": "تحويل", "transfer_in": "تحويل وارد", "transfer_refund": "استرجاع تحويل",
-    "topup": "شحن إلكتروني", "code_redeem": "شحن بكود",
+    "topup": "شحن إلكتروني", "code_redeem": "شحن بكود", "card_pay": "دفع بالبطاقة",
 }
 # Steady colors for games without an image (white text on each: contrast 4.5:1 or more).
 _COLORS = ["#1F2937", "#7A2E0E", "#0B4A6F", "#155E3B", "#5B2B82", "#8A1C3A", "#3F4A12", "#0F5257", "#6B3A00"]

@@ -285,7 +285,7 @@ def failed_page(topup_id: str, can_retry: bool, bot_username: str, store: str = 
     retry = (f'<a class="btn alt" href="/p/{esc(topup_id)}">المحاولة مرة ثانية</a>'
              if can_retry else "")
     return message_page(icon="❌", title="لم تكتمل عملية الدفع",
-                        text="ما انخصم شي من محفظتك. تقدر تحاول مرة ثانية بنفس الفاتورة.",
+                        text="ما انخصم شي من بطاقتك. تقدر تحاول مرة ثانية بنفس الفاتورة.",
                         bot_username=bot_username, store=store, extra=retry)
 
 

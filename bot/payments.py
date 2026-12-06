@@ -41,6 +41,7 @@ class PaymentService:
         self.after_paid = None
         self.web_return = None
         self.invoice_lines = None  # (topup id) -> what a website order pays for, or None
+        self.is_cart = None        # (topup id) -> True when the card paid for a website cart
 
     @property
     def ready(self) -> bool:
@@ -228,6 +229,20 @@ class PaymentService:
                if user else "?")
         txn = pages.esc(event["txn"] or "-")
         b = InlineKeyboardButton
+        cart = self.is_cart is not None and await self.is_cart(topup.id)
+        if cart:  # a card payment for a website order, not a wallet top-up
+            if outcome.result == "paid":  # the customer hears from the store (the order's result)
+                await self._owners("💳 <b>دفع بالبطاقة لطلب من الموقع</b>\n\n"
+                                   f"العميل: {who}\n"
+                                   f"المبلغ: {self._money(topup.amount)}\n"
+                                   f"رقم العملية: <code>{txn}</code>")
+                return
+            if outcome.result == "declined":
+                if user:
+                    await self._send(user.telegram_id,
+                                     "❌ ما تمت عملية الدفع، وما انخصم شي من بطاقتك.\n"
+                                     "تقدر تحاول مرة ثانية من نفس صفحة الدفع أو من السلة في الموقع.")
+                return
         if outcome.result == "paid":
             try:  # the invoice first, then the news below it
                 await self.close_message(topup, "paid")
@@ -248,7 +263,7 @@ class PaymentService:
         elif outcome.result == "declined":
             if user:
                 await self._send(user.telegram_id,
-                                 "❌ ما تمت عملية الدفع، وما انخصم شي من محفظتك.\n"
+                                 "❌ ما تمت عملية الدفع، وما انخصم شي من بطاقتك.\n"
                                  "تقدر تحاول مرة ثانية من نفس رابط الفاتورة أو تسوي فاتورة جديدة.",
                                  InlineKeyboardMarkup([[b("➕ شحن الرصيد", callback_data="m:top"),
                                                         b("🏠 القائمة", callback_data="m:home")]]))

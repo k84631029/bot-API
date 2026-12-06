@@ -153,6 +153,7 @@ def build_app(settings: Settings, store: Store | None = None, api: G4SClient | N
         payments.after_paid = shop.after_paid
         payments.web_return = shop.return_url
         payments.invoice_lines = shop.invoice_lines
+        payments.is_cart = shop.is_web_checkout
         app.bot_data["shop"] = shop
     if settings.tg_api_id and settings.tg_api_hash:
         from .tgresolve import UsernameResolver

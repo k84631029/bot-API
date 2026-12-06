@@ -86,7 +86,7 @@ async def collect(repo: Repo, ranges: dict[str, tuple[datetime, datetime]]) -> d
         for e in ledger:
             if not inside(e.created_at, key):
                 continue
-            if e.type == "topup":
+            if e.type in ("topup", "card_pay"):  # every card payment, a top-up or a website order
                 t.online += e.amount
                 t.online_n += 1
             elif e.type == "owner_credit":

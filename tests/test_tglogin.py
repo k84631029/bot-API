@@ -425,3 +425,32 @@ async def test_balance_code_from_the_store(env):
     status, body = await redeem(other, code)
     assert status == 400 and "مستخدم من قبل" in body["error"]
     assert "شحن بكود" in (await site.get("/account", other)).body.decode()
+
+
+async def test_card_payment_for_a_cart_is_not_a_wallet_top_up(env):
+    """Paying a cart by card: the card pays the cart, the code is delivered, and
+    the customer is not told their wallet was topped up (it was not, in the end)."""
+    from bot.balance import BAL_BASE
+    from tests.test_payments import signed
+
+    site, _ = env
+    h = site.h
+    shop = h.app.bot_data["shop"]
+    user = await h.svc.repo.get_user(CUSTOMER)
+    items = [{"pid": BAL_BASE + 25, "qty": 1, "values": []}]
+    cid = "99999999-9999-4999-8999-999999999999"
+    result = await shop.checkout(user, items, str((await shop.quote(items)).total), "card", cid)
+    tid = result["url"].rsplit("/", 1)[1]
+    assert (await h.svc.repo.get_topup(tid)).amount == Decimal("25")
+    raw, sig = signed(f"{tid}-1", amount="25.00")
+    assert (await h.pay.handle_notice(raw, sig))[1]["result"] == "paid"
+
+    assert (await h.svc.repo.get_user(CUSTOMER)).balance == Decimal("0")
+    said = "\n".join(m["text"] for m in h.tg.sent(CUSTOMER))
+    assert "تم شحن محفظتك" not in said and "تم الدفع بالبطاقة" in said and "طلبك من الموقع" in said
+    assert "دفع بالبطاقة لطلب من الموقع" in h.tg.last_text(OWNER) or any(
+        "دفع بالبطاقة لطلب من الموقع" in m["text"] for m in h.tg.sent(OWNER))
+    [order] = await h.svc.repo.orders_for_user(CUSTOMER, limit=1)
+    assert order.status == "accept" and order.replay[0].startswith("TR-")
+    await h.press(CUSTOMER, "m:led")
+    assert "💳 دفع بالبطاقة" in h.tg.last_text(CUSTOMER) and "شحن إلكتروني" not in h.tg.last_text(CUSTOMER)

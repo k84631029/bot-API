@@ -139,7 +139,7 @@ async def test_card_checkout_places_cart_after_payment(env):
     assert result["state"] == "pay"
     topup_id = result["url"].rsplit("/", 1)[1]
     topup = await env.repo.get_topup(topup_id)
-    assert topup.amount == max(total - Decimal("5"), env.settings.topup_min)
+    assert topup.amount == total - Decimal("5")  # what the wallet does not cover, nothing more
     # After paying, the customer lands on the receipt of this checkout.
     assert await env.shop.return_url(topup_id) == "/receipt/33333333-3333-4333-8333-333333333333"
     pending = await env.shop.receipt("33333333-3333-4333-8333-333333333333", user)
@@ -158,7 +158,34 @@ async def test_card_checkout_places_cart_after_payment(env):
     await env.shop.after_paid(paid.topup)  # a repeated notice places nothing more
     assert len(env.fake.orders) == 1
     assert await env.shop.checkout_state(topup_id, user) == "done"
-    assert (await env.repo.get_user(TG)).balance == Decimal("5") + topup.amount - total
+    assert (await env.repo.get_user(TG)).balance == Decimal("0")  # the wallet paid its 5, nothing extra
+    # The statement says "paid by card", not "wallet topped up".
+    kinds = [e.type for e in await env.repo.ledger_for_user(TG, limit=10)]
+    assert "card_pay" in kinds and "topup" not in kinds
+
+
+async def test_card_pays_exactly_the_cart_even_below_the_top_up_minimum(env):
+    """A small cart: the card pays its price, not the wallet top-up minimum,
+    so nothing extra lands in the wallet."""
+    from bot.shop import card_share
+
+    assert card_share(Decimal("3.50"), Decimal("0")) == Decimal("3.50")
+    assert card_share(Decimal("3.50"), Decimal("3.00")) == Decimal("1.00")   # the card's floor
+    assert card_share(Decimal("0.60"), Decimal("0")) == Decimal("0.60")
+    assert card_share(Decimal("20"), Decimal("50")) == Decimal("20")         # card chosen: the card pays
+    token = await env.login()
+    user = await env.shop.session_user(token)
+    items = [{"pid": 18, "qty": 1, "values": [PLAYER]}]
+    total = (await env.shop.quote(items)).total
+    assert total < env.settings.topup_min
+    result = await env.shop.checkout(user, items, str(total), "card", "44444444-4444-4444-8444-444444444444")
+    topup_id = result["url"].rsplit("/", 1)[1]
+    topup = await env.repo.get_topup(topup_id)
+    assert topup.amount == total
+    paid = await env.repo.apply_payment({"order_id": f"{topup_id}-1", "txn": "T2", "type": "PURCHASE",
+                                         "status": "Approved", "amount": topup.amount, "reason": ""})
+    await env.shop.after_paid(paid.topup)
+    assert (await env.repo.get_user(TG)).balance == Decimal("0")
 
 
 async def test_pages_render(env):
