@@ -97,8 +97,11 @@ async def done(payments: PaymentService, topup_id: str, result: str) -> Response
     if topup is None:
         return _not_found()
     if topup.status != "paid" and topup.attempts > 0:  # don't wait for the notice: ask EdfaPay
-        if await payments.confirm(topup.id, force=True):
+        state = await payments.check(topup.id, force=True)
+        if state == "paid":
             topup = await payments.repo.get_topup(topup.id) or topup
+        elif state == "failed":
+            result = "fail"  # declined (some cards come back by the success link)
     store, bot = payments.store_name, payments.bot_username
     web_return = getattr(payments, "web_return", None)
     if web_return is not None:  # the web store: its own receipt, or back where they came from

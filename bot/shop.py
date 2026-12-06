@@ -577,8 +577,12 @@ class ShopService:
         doc = await self.repo.store.get(CHECKOUTS, topup_id)
         if doc is None or doc.get("user_hash") != user.hash:
             return None
-        if doc.get("status") == "pending" and await self.payments.confirm(topup_id):
-            doc = await self.repo.store.get(CHECKOUTS, topup_id) or doc
+        if doc.get("status") == "pending":
+            outcome = await self.payments.check(topup_id)
+            if outcome == "paid":
+                doc = await self.repo.store.get(CHECKOUTS, topup_id) or doc
+            elif outcome == "failed":
+                return "failed"  # declined or ran out: back to the cart (/cart?failed=…)
         return doc.get("status")
 
     async def is_web_checkout(self, topup_id: str) -> bool:
@@ -624,10 +628,10 @@ class ShopService:
         topup = await self.repo.get_topup(topup_id)
         if topup is None or topup.user_hash != user.hash or await self.is_web_checkout(topup_id):
             return None
-        if topup.status != "paid" and topup.attempts > 0 and await self.payments.confirm(topup.id):
+        state = "paid" if topup.status == "paid" else await self.payments.check(topup.id)
+        if state == "paid":
             topup = await self.repo.get_topup(topup_id) or topup
         fresh = await self.repo.get_user_by_hash(user.hash) or user
-        state = "paid" if topup.status == "paid" else ("expired" if topup.expired(utcnow()) else "pending")
         return {"id": topup.id, "number": topup.id.replace("-", "")[:8].upper(), "amount": topup.amount,
                 "state": state, "at": topup.paid_at or topup.created_at, "balance": fresh.balance}
 
@@ -646,10 +650,10 @@ class ShopService:
         doc = await self.repo.store.get(RECEIPTS, checkout_id)
         if doc is None or doc.get("user_hash") != user.hash:
             return None
-        paid = True
+        paid, failed = True, False
         if doc.get("method") == "card":
             state = await self.checkout_state(doc.get("topup_id", ""), user)
-            paid = state == "done"
+            paid, failed = state == "done", state == "failed"
         items = []
         for index, line in enumerate(doc.get("lines") or []):
             order = await self.repo.get_order(line_uuid(checkout_id, index)) if paid else None
@@ -660,7 +664,8 @@ class ShopService:
         return {"id": checkout_id, "number": checkout_id.replace("-", "")[:8].upper(),
                 "method": doc.get("method", "wallet"), "card": card, "total": total,
                 "wallet": max(total - card, ZERO) if doc.get("method") == "card" else total,
-                "created_at": doc.get("created_at"), "paid": paid, "items": items}
+                "created_at": doc.get("created_at"), "paid": paid, "items": items,
+                "failed": failed, "topup_id": doc.get("topup_id", "")}
 
     # -- 🎟️ balance codes ---------------------------------------------------------------
     async def redeem(self, user: User, raw_code) -> dict:

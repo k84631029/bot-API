@@ -916,10 +916,21 @@ class Repo:
                 **({"payer_email_enc": self._enc(TOPUPS, topup_id, "payer_email", email)} if email else {}),
                 "agreed_version": policy_version,
                 "agreed_at": utcnow(),
+                "last_error": None,  # a new try: an old decline no longer counts
             })
             return f"{topup_id}-{attempts}", ""
 
         return await self.store.run_transaction(fn)
+
+    async def mark_declined(self, topup_id: str, attempts: int, reason: str) -> None:
+        """EdfaPay says the latest try failed: remembered (no money moves) so the
+        customer's page stops waiting. A newer try started since is left alone."""
+        async def fn(tx: Tx):
+            doc = await tx.get(TOPUPS, topup_id)
+            if doc and doc.get("status") != "paid" and int(doc.get("attempts", 0)) == attempts:
+                tx.merge(TOPUPS, topup_id, {"last_error": reason or "FAILED"})
+
+        await self.store.run_transaction(fn)
 
     async def apply_payment(self, event: dict) -> PaymentResult:
         """Apply one verified EdfaPay notice exactly once. An approved payment of

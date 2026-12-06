@@ -706,6 +706,7 @@ APP_JS = r"""
       n++;
       api("/api/checkout/" + w.getAttribute("data-wait"), {}).then(function (d) {
         if (d.state === "done") { location.href = "/orders?new=1"; return; }
+        if (d.state === "failed") { location.href = "/cart?failed=" + w.getAttribute("data-wait"); return; }
         if (n < 60) setTimeout(poll, 2000);
         else w.querySelector("[data-wait-text]").textContent = "التنفيذ أخذ وقت أطول من العادة. تابع طلباتك هنا أو في البوت.";
       });

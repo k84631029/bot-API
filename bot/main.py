@@ -225,6 +225,9 @@ def main() -> None:
     logging.getLogger("tornado.access").setLevel(logging.WARNING)
     # The scheduler logs two lines per job run (every minute); job errors are still logged.
     logging.getLogger("apscheduler").setLevel(logging.WARNING)
+    # The owner's session hears every group and channel they are in ("Got difference
+    # for channel …" all day long); only its problems belong in the log.
+    logging.getLogger("telethon").setLevel(logging.WARNING)
 
     settings = load_settings()
     app = build_app(settings)

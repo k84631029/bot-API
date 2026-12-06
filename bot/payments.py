@@ -221,38 +221,54 @@ class PaymentService:
 
     # -- asking EdfaPay (a notice can be late, or lost) ---------------------------------
     async def confirm(self, topup_id: str, force: bool = False) -> bool:
-        """Ask EdfaPay whether an open invoice was paid; if so apply it exactly as
-        a notice would (once, only for the invoiced amount). Returns True if paid.
-        At most once every CONFIRM_EVERY seconds per invoice unless forced."""
-        if self.gateway is None or not TOPUP_ID_RE.match(topup_id or ""):
-            return False
-        now = time.monotonic()
-        if not force and now - self._asked.get(topup_id, float("-inf")) < CONFIRM_EVERY:
-            return False
-        self._asked[topup_id] = now
-        if len(self._asked) > 2000:  # forget the old ones
-            self._asked = {k: v for k, v in self._asked.items() if now - v < 3600}
+        """True if the invoice is paid (EdfaPay asked if needed, see check)."""
+        return await self.check(topup_id, force) == "paid"
+
+    async def check(self, topup_id: str, force: bool = False) -> str:
+        """Where an invoice stands: "paid" | "failed" (the last try was declined or
+        the invoice ran out) | "pending". Asks EdfaPay whether it was paid and if
+        so applies it exactly as a notice would (once, only for the invoiced
+        amount); at most once every CONFIRM_EVERY seconds per invoice unless forced."""
+        if not TOPUP_ID_RE.match(topup_id or ""):
+            return "pending"
         topup = await self.repo.get_topup(topup_id)
-        if topup is None or topup.status == "paid":
-            return topup is not None
-        for attempt in range(topup.attempts, max(0, topup.attempts - 3), -1):  # the latest tries
-            order_id = f"{topup.id}-{attempt}"
-            try:
-                info = await asyncio.wait_for(self.gateway.status(order_id), CONFIRM_TIMEOUT)
-            except EdfaPayError as exc:
-                if exc.status in (400, 404):  # a try whose payment page never opened: the one before
+        if topup is None:
+            return "pending"
+        if topup.status == "paid":
+            return "paid"
+        declined = False
+        now = time.monotonic()
+        ask = (self.gateway is not None and topup.attempts > 0
+               and (force or now - self._asked.get(topup_id, float("-inf")) >= CONFIRM_EVERY))
+        if ask:
+            self._asked[topup_id] = now
+            if len(self._asked) > 2000:  # forget the old ones
+                self._asked = {k: v for k, v in self._asked.items() if now - v < 3600}
+            for attempt in range(topup.attempts, max(0, topup.attempts - 3), -1):  # the latest tries
+                order_id = f"{topup.id}-{attempt}"
+                try:
+                    info = await asyncio.wait_for(self.gateway.status(order_id), CONFIRM_TIMEOUT)
+                except EdfaPayError as exc:
+                    if exc.status in (400, 404):  # a try whose payment page never opened: the one before
+                        continue
+                    log.info("EdfaPay status of %s unavailable: %s", order_id, exc)
+                    break
+                except asyncio.TimeoutError:
+                    log.info("EdfaPay status of %s: no answer in time", order_id)
+                    break
+                if info and info["status"] == "FAILED" and attempt == topup.attempts:
+                    declined = True  # the latest try; an older one may still have been paid
+                    if not topup.last_error:
+                        await self.repo.mark_declined(topup.id, attempt, info["reason"])
+                if not info or info["status"] != "PAID" or info["amount"] is None:
                     continue
-                log.info("EdfaPay status of %s unavailable: %s", order_id, exc)
-                return False
-            except asyncio.TimeoutError:
-                log.info("EdfaPay status of %s: no answer in time", order_id)
-                return False
-            if not info or info["status"] != "PAID" or info["amount"] is None:
-                continue
-            outcome = await self._apply({"order_id": order_id, "txn": info["txn"], "status": "Approved",
-                                         "type": "Status", "amount": info["amount"], "reason": ""})
-            return outcome.result in ("paid", "already_paid", "duplicate")
-        return False
+                outcome = await self._apply({"order_id": order_id, "txn": info["txn"], "status": "Approved",
+                                             "type": "Status", "amount": info["amount"], "reason": ""})
+                if outcome.result in ("paid", "already_paid", "duplicate"):
+                    return "paid"
+        if declined or topup.last_error or topup.expired(utcnow()):
+            return "failed"
+        return "pending"
 
     async def confirm_open(self, now: datetime | None = None) -> int:
         """Every open invoice whose payment page was opened (and those that ran out

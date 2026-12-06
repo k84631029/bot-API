@@ -251,6 +251,8 @@ class ReceiptPage(_Shop):
         r = await self.shop.receipt(checkout_id, self.user)
         if r is None:
             return self.redirect("/orders")
+        if r["failed"]:  # the card was declined: back to the cart, still full
+            return self.redirect(f"/cart?failed={r['topup_id']}")
         orders = [i["order"] for i in r["items"] if i["order"] is not None]
         arts, own = await _arts(self.shop, orders)
         self.html(P.receipt(self.ctx(), r, self.user.first_name or "", self.shop.money, _params_of, _flatten,
@@ -288,7 +290,7 @@ class TopupReceiptPage(_Shop):
         r = await self.shop.topup_receipt(topup_id, self.user)
         if r is None:
             return self.redirect("/wallet")
-        if r["state"] == "expired":
+        if r["state"] == "failed":  # declined, or ran out
             return self.redirect(f"/wallet?failed={topup_id}")
         self.html(P.topup_receipt(self.ctx(), r, self.user.first_name or "", self.shop.money))
 

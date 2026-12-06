@@ -528,3 +528,50 @@ async def test_cart_paid_without_a_notice_is_placed_when_asked(env):
     assert await h.pay.confirm(tid, force=True)
     assert len(await h.svc.repo.orders_for_user(CUSTOMER, limit=5)) == 1
     assert (await h.svc.repo.get_user(CUSTOMER)).balance == Decimal("0")
+
+
+async def test_a_declined_card_ends_the_wait(env):
+    """A declined card (a frozen card, say) must not leave the customer on a page
+    that waits forever, even when EdfaPay sends them back by the success link:
+    the decline (the notice, or EdfaPay when asked) sends them back where they
+    came from, saying nothing was taken."""
+    from bot import web
+    from tests.test_payments import VALID_FORM, signed
+
+    site, _ = env
+    h = site.h
+    shop = h.app.bot_data["shop"]
+    me = cookie_of(await site.get("/auth/tg/shop?" + tapped(CUSTOMER)), "trs")
+    user = await h.svc.repo.get_user(CUSTOMER)
+
+    # A top-up: EdfaPay answers FAILED when asked; back by the success link.
+    tid = (await shop.wallet_topup(user, "50"))["url"].rsplit("/", 1)[1]
+    await web.pay(h.pay, tid, VALID_FORM)
+    h.edfa.statuses[f"{tid}-1"] = {"status": "FAILED", "amount": 50, "reason": "Card frozen"}
+    assert (await web.done(h.pay, tid, "ok")).location == f"/wallet?failed={tid}"
+    page = await site.get(f"/topup/{tid}", me)  # the page itself also stops waiting
+    assert page.headers["Location"] == f"/wallet?failed={tid}"
+
+    # The notice says declined, EdfaPay not reachable: the page stops waiting all the same.
+    tid2 = (await shop.wallet_topup(user, "20"))["url"].rsplit("/", 1)[1]
+    await web.pay(h.pay, tid2, VALID_FORM)
+    raw, sig = signed(f"{tid2}-1", amount="20.00", status="DECLINED", txn="d-1")
+    await h.pay.handle_notice(raw, sig)
+    assert (await site.get(f"/topup/{tid2}", me)).headers["Location"] == f"/wallet?failed={tid2}"
+    # A new try on the same invoice: the old decline no longer counts.
+    await web.pay(h.pay, tid2, VALID_FORM)
+    h.pay._asked.clear()
+    assert "جاري تأكيد الدفع" in (await site.get(f"/topup/{tid2}", me)).body.decode()
+
+    # A cart: the receipt page sends them back to the cart.
+    pid = await h.svc.catalog.own.create("بطاقة", "بطاقات", Decimal("15"), Decimal("0"), "instant", [])
+    await h.svc.catalog.own.add_codes(pid, "Z-1")
+    items = [{"pid": pid, "qty": 1, "values": []}]
+    cid = "56565656-5656-4656-8656-565656565656"
+    tid3 = (await shop.checkout(user, items, "15", "card", cid))["url"].rsplit("/", 1)[1]
+    await web.pay(h.pay, tid3, VALID_FORM)
+    raw, sig = signed(f"{tid3}-1", amount="15.00", status="DECLINED", txn="d-3")
+    await h.pay.handle_notice(raw, sig)
+    assert (await site.get(f"/receipt/{cid}", me)).headers["Location"] == f"/cart?failed={tid3}"
+    assert "سلتك على حالها" in (await site.get(f"/cart?failed={tid3}", me)).body.decode()
+    assert (await h.svc.repo.get_user(CUSTOMER)).balance == Decimal("0")
