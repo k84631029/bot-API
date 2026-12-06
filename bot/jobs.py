@@ -97,7 +97,8 @@ async def price_guard_job(context: ContextTypes.DEFAULT_TYPE) -> None:
 
 
 async def invoice_messages_job(context: ContextTypes.DEFAULT_TYPE) -> None:
-    """Invoices that ran out: their message in the bot says "⌛ انتهت" and loses the pay button."""
+    """Invoices that ran out: their message in the bot says "⌛ انتهت" and loses the pay button.
+    Open invoices: EdfaPay is asked whether they were paid."""
     s: Services = context.application.bot_data["svc"]
     if not (s.payments and s.payments.ready):
         return
@@ -105,6 +106,10 @@ async def invoice_messages_job(context: ContextTypes.DEFAULT_TYPE) -> None:
         await s.payments.close_expired()
     except Exception:
         log.exception("Invoice messages job failed")
+    try:  # a paid invoice whose notice is late or lost: EdfaPay is asked directly
+        await s.payments.confirm_open()
+    except Exception:
+        log.exception("Payment status check failed")
 
 
 async def daily_report_job(context: ContextTypes.DEFAULT_TYPE) -> None:

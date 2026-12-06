@@ -8,9 +8,11 @@ applied at most once (see Repo.apply_payment).
 """
 from __future__ import annotations
 
+import asyncio
 import logging
 import re
 import secrets
+import time
 from datetime import datetime, timedelta
 from decimal import Decimal
 
@@ -22,9 +24,11 @@ from .catalog import RuntimeSettings
 from .config import Settings
 from .edfapay import EdfaPay, EdfaPayError, parse_notice
 from .money import fmt
-from .repo import Repo, Topup, utcnow
+from .repo import TOPUP_ID_RE, Repo, Topup, utcnow
 
 log = logging.getLogger(__name__)
+CONFIRM_EVERY = 8      # seconds between two questions to EdfaPay about one invoice
+CONFIRM_TIMEOUT = 6.0  # a page waits at most this long for the answer
 NOTICE_PATH = "/webhook/edfapay"
 
 
@@ -42,6 +46,7 @@ class PaymentService:
         self.web_return = None
         self.invoice_lines = None  # (topup id) -> what a website order pays for, or None
         self.is_cart = None        # (topup id) -> True when the card paid for a website cart
+        self._asked: dict[str, float] = {}  # topup id -> when EdfaPay was last asked (confirm)
 
     @property
     def ready(self) -> bool:
@@ -166,6 +171,7 @@ class PaymentService:
                 order_id, topup.amount, name, email, phone,
                 success_url=f"{base}/p/{topup.id}/done?r=ok",
                 failure_url=f"{base}/p/{topup.id}/done?r=fail",
+                back_url=f"{base}/p/{topup.id}/done?r=fail",
                 item=pages.item_name(topup.amount), store=self.store_name,
                 lines=await self.lines_for(topup.id))
         except EdfaPayError as exc:
@@ -193,6 +199,12 @@ class PaymentService:
         event = parse_notice(raw)
         if event is None:
             return 400, {"ok": False}
+        outcome = await self._apply(event)
+        return 200, {"ok": True, "result": outcome.result}
+
+    async def _apply(self, event: dict):
+        """A payment event (a notice, or EdfaPay's answer when asked): applied once,
+        then the messages, then a website cart is placed."""
         outcome = await self.repo.apply_payment(event)
         log.info("EdfaPay %s %s for %s: %s", event["type"], event["status"],
                  event["order_id"], outcome.result)
@@ -205,7 +217,53 @@ class PaymentService:
                 await self.after_paid(outcome.topup)
             except Exception:  # the wallet keeps the money; the customer can order again
                 log.exception("Could not place the website cart of %s", outcome.topup.id)
-        return 200, {"ok": True, "result": outcome.result}
+        return outcome
+
+    # -- asking EdfaPay (a notice can be late, or lost) ---------------------------------
+    async def confirm(self, topup_id: str, force: bool = False) -> bool:
+        """Ask EdfaPay whether an open invoice was paid; if so apply it exactly as
+        a notice would (once, only for the invoiced amount). Returns True if paid.
+        At most once every CONFIRM_EVERY seconds per invoice unless forced."""
+        if self.gateway is None or not TOPUP_ID_RE.match(topup_id or ""):
+            return False
+        now = time.monotonic()
+        if not force and now - self._asked.get(topup_id, float("-inf")) < CONFIRM_EVERY:
+            return False
+        self._asked[topup_id] = now
+        if len(self._asked) > 2000:  # forget the old ones
+            self._asked = {k: v for k, v in self._asked.items() if now - v < 3600}
+        topup = await self.repo.get_topup(topup_id)
+        if topup is None or topup.status == "paid":
+            return topup is not None
+        for attempt in range(topup.attempts, max(0, topup.attempts - 3), -1):  # the latest tries
+            order_id = f"{topup.id}-{attempt}"
+            try:
+                info = await asyncio.wait_for(self.gateway.status(order_id), CONFIRM_TIMEOUT)
+            except EdfaPayError as exc:
+                if exc.status in (400, 404):  # a try whose payment page never opened: the one before
+                    continue
+                log.info("EdfaPay status of %s unavailable: %s", order_id, exc)
+                return False
+            except asyncio.TimeoutError:
+                log.info("EdfaPay status of %s: no answer in time", order_id)
+                return False
+            if not info or info["status"] != "PAID" or info["amount"] is None:
+                continue
+            outcome = await self._apply({"order_id": order_id, "txn": info["txn"], "status": "Approved",
+                                         "type": "Status", "amount": info["amount"], "reason": ""})
+            return outcome.result in ("paid", "already_paid", "duplicate")
+        return False
+
+    async def confirm_open(self, now: datetime | None = None) -> int:
+        """Every open invoice whose payment page was opened (and those that ran out
+        in the last 15 minutes: the customer may have paid at the last moment)."""
+        now = now or utcnow()
+        ahead = timedelta(minutes=self.settings.topup_minutes + 1)
+        paid = 0
+        for topup in await self.repo.topups_expiring(now - timedelta(minutes=15), now + ahead):
+            if topup.status != "paid" and topup.attempts > 0:
+                paid += await self.confirm(topup.id)
+        return paid
 
     def _money(self, amount: Decimal) -> str:
         return fmt(amount, self.settings.currency_symbol)

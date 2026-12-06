@@ -504,3 +504,27 @@ async def test_back_from_paying_a_top_up_or_a_cart(env):
     assert "ما تمت عملية الدفع" in cart and "سلتك على حالها" in cart
     assert f'data-restore="[{{&quot;pid&quot;: {pid}, &quot;qty&quot;: 1, &quot;values&quot;: []}}]"' in cart
     assert (await web.done(h.pay, tid3, "ok")).location == "/receipt/12121212-1212-4212-8212-121212121212"
+
+
+async def test_cart_paid_without_a_notice_is_placed_when_asked(env):
+    """A cart paid by card whose notice is lost: back from the payment page the
+    store asks EdfaPay, and the order is placed (once)."""
+    from bot import web
+    from bot.balance import BAL_BASE
+    from tests.test_payments import VALID_FORM
+
+    site, _ = env
+    h = site.h
+    shop = h.app.bot_data["shop"]
+    user = await h.svc.repo.get_user(CUSTOMER)
+    items = [{"pid": BAL_BASE + 10, "qty": 1, "values": []}]
+    cid = "34343434-3434-4434-8434-343434343434"
+    tid = (await shop.checkout(user, items, "10", "card", cid))["url"].rsplit("/", 1)[1]
+    await web.pay(h.pay, tid, VALID_FORM)
+    h.edfa.statuses[f"{tid}-1"] = {"status": "PAID", "amount": 10}
+    assert (await web.done(h.pay, tid, "ok")).location == f"/receipt/{cid}"
+    [order] = await h.svc.repo.orders_for_user(CUSTOMER, limit=5)
+    assert order.status == "accept" and order.replay[0].startswith("TR-")
+    assert await h.pay.confirm(tid, force=True)
+    assert len(await h.svc.repo.orders_for_user(CUSTOMER, limit=5)) == 1
+    assert (await h.svc.repo.get_user(CUSTOMER)).balance == Decimal("0")

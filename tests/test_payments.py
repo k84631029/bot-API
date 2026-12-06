@@ -30,12 +30,28 @@ class FakeEdfaPay:
         self.paths: list[str] = []
         self.first_path_missing = False
         self.refuse_items = False
+        self.statuses: dict[str, dict] = {}  # orderId -> the status EdfaPay reports (default: ACTIVE)
+        self.asked: list[str] = []
 
     def transport(self) -> httpx.MockTransport:
         return httpx.MockTransport(self.handle)
 
     def handle(self, request: httpx.Request) -> httpx.Response:
         assert request.headers["X-API-KEY"] == "key-test"
+        if request.method == "GET" and request.url.path == "/api/v1/payment/status":
+            order_id = request.url.params["orderId"]
+            self.asked.append(order_id)
+            info = self.statuses.get(order_id)
+            if info == "unknown":
+                return httpx.Response(400, json={"code": 400, "message": "Order not found"})
+            if info is None:
+                return httpx.Response(200, json={"code": 200, "message": "Success", "data": {
+                    "status": "ACTIVE", "order": {"number": order_id, "amount": 50, "currency": "SAR"}}})
+            return httpx.Response(200, json={"code": 200, "message": "Success", "data": {
+                "date": "2026-12-07T02:00:00", "status": info["status"], "brand": "MADA",
+                "order": {"number": order_id, "amount": info["amount"], "currency": "SAR", "description": ""},
+                "customer": {"name": "x", "email": "x@x.x"}, "rrn": "1", "transactionId": info.get("txn", "s-1"),
+                **({"reason": info["reason"]} if info.get("reason") else {})}})
         body = json.loads(request.content)
         self.paths.append(request.url.path)
         if self.first_path_missing and request.url.path == "/api/v1/payment/initiate":
@@ -507,3 +523,58 @@ async def test_wallet_page_and_bot_button_sign_in(p):
         assert r.code == 401
     finally:
         server.stop()
+
+
+
+async def test_paid_but_the_notice_is_late_edfapay_is_asked(p):
+    """The customer paid but EdfaPay's notice has not come: back from the payment
+    page, EdfaPay is asked and the wallet is credited at once, exactly once; the
+    notice arriving later changes nothing."""
+    tid = await open_invoice(p)
+    await web.pay(p.pay, tid, VALID_FORM)
+    body = p.edfa.bodies[-1]
+    assert body["backButtonUrl"] == f"{BASE}/p/{tid}/done?r=fail"
+
+    # Not paid yet (ACTIVE): nothing happens.
+    await web.done(p.pay, tid, "ok")
+    assert p.edfa.asked == [f"{tid}-1"] and await balance(p, CUSTOMER) == Decimal("0")
+
+    p.edfa.statuses[f"{tid}-1"] = {"status": "PAID", "amount": 50, "txn": "t-77"}
+    assert (await web.done(p.pay, tid, "ok")).location == f"/topup/{tid}"
+    assert await balance(p, CUSTOMER) == Decimal("50.00")
+    assert "تم شحن محفظتك" in p.tg.last_text(CUSTOMER)
+    sent = len(p.tg.sent(CUSTOMER))
+
+    raw, sig = signed(f"{tid}-1", txn="t-77")  # the notice, late
+    assert (await p.pay.handle_notice(raw, sig))[1]["result"] == "already_paid"
+    assert await p.pay.confirm(tid, force=True)  # asked again: still once
+    assert await balance(p, CUSTOMER) == Decimal("50.00") and len(p.tg.sent(CUSTOMER)) == sent
+
+
+async def test_status_answers_that_credit_nothing(p):
+    tid = await open_invoice(p)
+    await web.pay(p.pay, tid, VALID_FORM)
+    p.edfa.statuses[f"{tid}-1"] = {"status": "FAILED", "amount": 50, "reason": "Insufficient balance"}
+    assert not await p.pay.confirm(tid, force=True)
+    p.edfa.statuses[f"{tid}-1"] = {"status": "PAID", "amount": 5}  # not the invoiced amount
+    assert not await p.pay.confirm(tid, force=True)
+    assert await balance(p, CUSTOMER) == Decimal("0")
+    assert any("بمبلغ مختلف" in m["text"] for m in p.tg.sent(OWNER))
+    # Not asked again within a few seconds (pages that refresh, the job), unless forced.
+    asked = len(p.edfa.asked)
+    await p.pay.confirm(tid)
+    assert len(p.edfa.asked) == asked
+    # An invoice whose payment page was never opened: EdfaPay is not asked.
+    other = await open_invoice(p, amount="20")
+    assert not await p.pay.confirm(other, force=True) and len(p.edfa.asked) == asked
+
+
+async def test_the_minute_job_finds_a_paid_invoice(p):
+    tid = await open_invoice(p)
+    await web.pay(p.pay, tid, VALID_FORM)
+    await web.pay(p.pay, tid, VALID_FORM)  # a second try: tid-2
+    p.edfa.statuses[f"{tid}-1"] = {"status": "PAID", "amount": 50}  # paid on the first page after all
+    p.edfa.statuses[f"{tid}-2"] = "unknown"  # EdfaPay never heard of the second try
+    assert await p.pay.confirm_open() == 1
+    assert await balance(p, CUSTOMER) == Decimal("50.00")
+    assert await p.pay.confirm_open() == 0  # paid: not asked again

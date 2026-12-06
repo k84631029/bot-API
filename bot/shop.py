@@ -577,6 +577,8 @@ class ShopService:
         doc = await self.repo.store.get(CHECKOUTS, topup_id)
         if doc is None or doc.get("user_hash") != user.hash:
             return None
+        if doc.get("status") == "pending" and await self.payments.confirm(topup_id):
+            doc = await self.repo.store.get(CHECKOUTS, topup_id) or doc
         return doc.get("status")
 
     async def is_web_checkout(self, topup_id: str) -> bool:
@@ -622,6 +624,8 @@ class ShopService:
         topup = await self.repo.get_topup(topup_id)
         if topup is None or topup.user_hash != user.hash or await self.is_web_checkout(topup_id):
             return None
+        if topup.status != "paid" and topup.attempts > 0 and await self.payments.confirm(topup.id):
+            topup = await self.repo.get_topup(topup_id) or topup
         fresh = await self.repo.get_user_by_hash(user.hash) or user
         state = "paid" if topup.status == "paid" else ("expired" if topup.expired(utcnow()) else "pending")
         return {"id": topup.id, "number": topup.id.replace("-", "")[:8].upper(), "amount": topup.amount,

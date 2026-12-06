@@ -1,10 +1,12 @@
 """EdfaPay hosted checkout for accounts with an API key (docs.edfapay.com).
 
-Only two things are needed from the gateway: open a payment page for a
-top-up (initiate) and check that a payment notice really came from EdfaPay
-(HMAC-SHA256 of the raw body with the merchant's webhook secret, sent in the
-X-EdfaPay-Signature header). The docs and the live API disagree on the
-initiate path, so each known path is tried in turn.
+Three things are needed from the gateway: open a payment page for a top-up
+(initiate), check that a payment notice really came from EdfaPay (HMAC-SHA256
+of the raw body with the merchant's webhook secret, sent in the
+X-EdfaPay-Signature header), and ask EdfaPay itself whether an order was paid
+(status), so a late or lost notice never leaves a paid customer waiting. The
+docs and the live API disagree on the initiate path, so each known path is
+tried in turn.
 """
 from __future__ import annotations
 
@@ -24,6 +26,7 @@ from .money import CENT, InvalidAmount, to_decimal
 log = logging.getLogger(__name__)
 
 INITIATE_PATHS = ("/api/v1/payment/initiate", "/api/v1/payment-gateway/initiate")
+STATUS_PATH = "/api/v1/payment/status"
 _NOT_THERE = (404, 405)
 # Transaction kinds that must never add money to a wallet.
 NOT_A_PAYMENT = {"Refund", "Void", "Authorization", "Reversal", "Chargeback"}
@@ -58,6 +61,29 @@ class EdfaPay:
             raise EdfaPayError(f"HTTP {resp.status_code}: {str(message)[:300]}", resp.status_code)
         return data.get("data") or {}
 
+    async def status(self, order_id: str) -> dict | None:
+        """What EdfaPay says about one order: {"status": PAID | FAILED | ACTIVE,
+        "amount", "txn", "reason"}; None if it does not know the order."""
+        try:
+            resp = await self._http.get(STATUS_PATH, params={"orderId": order_id})
+            data = resp.json()
+        except (httpx.HTTPError, ValueError) as exc:
+            raise EdfaPayError(f"no usable answer from EdfaPay: {type(exc).__name__}") from exc
+        if resp.status_code == 404 or (isinstance(data, dict) and data.get("code") in (404, "404")):
+            return None
+        if not isinstance(data, dict) or resp.status_code != 200 or data.get("code") not in (200, "200"):
+            message = data.get("message") if isinstance(data, dict) else ""
+            raise EdfaPayError(f"HTTP {resp.status_code}: {str(message)[:300]}", resp.status_code)
+        info = data.get("data") if isinstance(data.get("data"), dict) else {}
+        order = info.get("order") if isinstance(info.get("order"), dict) else {}
+        try:
+            amount = to_decimal(order.get("amount")).quantize(CENT) if order.get("amount") is not None else None
+        except (InvalidAmount, ArithmeticError, ValueError, TypeError):
+            amount = None
+        return {"status": str(info.get("status") or "").strip().upper()[:20], "amount": amount,
+                "txn": str(info.get("transactionId") or "").strip()[:64],
+                "reason": str(info.get("reason") or "")[:200]}
+
     async def _first(self, body: dict) -> dict:
         for path in INITIATE_PATHS:
             try:
@@ -69,7 +95,7 @@ class EdfaPay:
 
     async def initiate(self, order_id: str, amount: Decimal, name: str, email: str, phone: str,
                        success_url: str, failure_url: str, item: str = "", store: str = "",
-                       lines: list[dict] | None = None) -> str:
+                       lines: list[dict] | None = None, back_url: str = "") -> str:
         """Open a checkout page for `amount` riyals; returns its URL. With `item`
         the page shows one line ("بطاقة رصيد 50") the way TRTTT lists products;
         with `lines` ({"title", "subtitle", "unit", "qty", "total"}) it lists a
@@ -84,6 +110,8 @@ class EdfaPay:
             "successUrl": success_url,
             "failureUrl": failure_url,
         }
+        if back_url:  # "back" on the payment page: the customer gave up, nothing was taken
+            body["backButtonUrl"] = back_url
         extra: dict = {}
         if lines:
             total = float(amount.quantize(CENT))
@@ -92,14 +120,10 @@ class EdfaPay:
                       "netTotal": float(li["total"]), "discountRate": 0, "discountAmount": 0,
                       "taxRate": 0, "taxTotal": 0, "total": float(li["total"])} for li in lines]
             listed = sum((Decimal(str(li["total"])) for li in lines), Decimal(0))
-            gap = (amount - listed).quantize(CENT)
-            if gap > 0:  # the minimum payment is more than the order: the rest stays in the wallet
-                items.append({"sku": "رصيد للمحفظة", "description": store[:120], "unitCost": float(gap),
-                              "quantity": 1, "netTotal": float(gap), "discountRate": 0, "discountAmount": 0,
-                              "taxRate": 0, "taxTotal": 0, "total": float(gap)})
+            wallet = max(Decimal(0), (listed - amount).quantize(CENT))  # never more than the cart (shop.card_share)
             extra["description"] = "، ".join(li["title"] for li in lines)[:120]
             extra["invoice"] = {"shippingCharges": 0, "extraCharges": 0,
-                                "extraDiscount": float(-gap) if gap < 0 else 0,  # paid from the wallet
+                                "extraDiscount": float(wallet),  # paid from the wallet
                                 "total": total, "lineItems": items}
         elif item:
             total = float(amount.quantize(CENT))

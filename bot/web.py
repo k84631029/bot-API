@@ -96,6 +96,9 @@ async def done(payments: PaymentService, topup_id: str, result: str) -> Response
     topup = await payments.repo.get_topup(topup_id) if TOPUP_ID_RE.match(topup_id) else None
     if topup is None:
         return _not_found()
+    if topup.status != "paid" and topup.attempts > 0:  # don't wait for the notice: ask EdfaPay
+        if await payments.confirm(topup.id, force=True):
+            topup = await payments.repo.get_topup(topup.id) or topup
     store, bot = payments.store_name, payments.bot_username
     web_return = getattr(payments, "web_return", None)
     if web_return is not None:  # the web store: its own receipt, or back where they came from
@@ -113,6 +116,8 @@ async def state(payments: PaymentService, topup_id: str) -> Response:
     topup = await payments.repo.get_topup(topup_id) if TOPUP_ID_RE.match(topup_id) else None
     if topup is None:
         return Response(404, json.dumps({"status": "missing"}), "application/json")
+    if topup.status != "paid" and topup.attempts > 0 and await payments.confirm(topup.id):
+        topup = await payments.repo.get_topup(topup.id) or topup
     status = "expired" if topup.expired(utcnow()) else topup.status
     return Response(200, json.dumps({"status": status, "amount": str(topup.amount)}),
                     "application/json")
