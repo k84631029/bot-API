@@ -149,8 +149,8 @@ async def test_invoice_page_payment_and_notice_credit_once(p):
     item = sent["invoice"]["lineItems"][0]
     assert item["sku"] == "بطاقة رصيد 50" and item["quantity"] == 1 and item["total"] == 50.0
 
-    waiting = await web.done(p.pay, tid, "ok")
-    assert "جاري التأكيد" in waiting.body
+    waiting = await web.done(p.pay, tid, "ok")  # the store's page for it (tests/test_tglogin.py)
+    assert waiting.location == f"/topup/{tid}"
     assert json.loads((await web.state(p.pay, tid)).body)["status"] == "pending"
     assert await balance(p, CUSTOMER) == Decimal("0")  # coming back proves nothing
 
@@ -166,7 +166,7 @@ async def test_invoice_page_payment_and_notice_credit_once(p):
     assert (await p.pay.handle_notice(raw2, sig2))[1]["result"] == "already_paid"
     assert await balance(p, CUSTOMER) == Decimal("50.00")
 
-    assert "تم شحن محفظتك" in (await web.done(p.pay, tid, "ok")).body
+    assert (await web.done(p.pay, tid, "ok")).location == f"/topup/{tid}"
     assert json.loads((await web.state(p.pay, tid)).body) == {"status": "paid", "amount": "50.00"}
     assert "تم شحن محفظتك" in (await web.pay(p.pay, tid, VALID_FORM)).body
     assert len(p.edfa.bodies) == 1
@@ -226,8 +226,8 @@ async def test_retry_after_decline_uses_a_new_order_id(p):
     await web.pay(p.pay, tid, VALID_FORM)
     raw, sig = signed(f"{tid}-1", status="DECLINED", txn="d1")
     await p.pay.handle_notice(raw, sig)
-    failed = await web.done(p.pay, tid, "fail")
-    assert "لم تكتمل" in failed.body and f"/p/{tid}" in failed.body
+    failed = await web.done(p.pay, tid, "fail")  # back to the top-up page, which says so
+    assert failed.location == f"/wallet?failed={tid}"
     await web.pay(p.pay, tid, VALID_FORM)
     assert p.edfa.bodies[-1]["orderId"] == f"{tid}-2"
     raw, sig = signed(f"{tid}-2", txn="ok2")

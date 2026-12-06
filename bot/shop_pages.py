@@ -294,10 +294,25 @@ def product(ctx: dict, info: dict, cat: dict, money) -> str:
     return _game(ctx, cat, money, info["id"])
 
 
-def cart(ctx: dict, payments_on: bool, card_min: str = "0") -> str:
+def _failed_box(failed: dict | None, money, what: str) -> str:
+    """The payment did not go through: say so, nothing was taken, try again."""
+    if not failed:
+        return ""
+    retry = (f'<a class="btn btn--primary btn--sm" href="/p/{esc(failed["id"])}">{icon("card")}حاول مرة ثانية</a>'
+             if failed["retry"] else "")
+    return (f'<div class="paybad rise" role="alert"><span class="paybad__ic">!</span>'
+            f'<div class="paybad__txt"><b>ما تمت عملية الدفع</b>'
+            f'<small>ما انخصم شي من بطاقتك. {esc(what)}</small></div>{retry}</div>')
+
+
+def cart(ctx: dict, payments_on: bool, card_min: str = "0", failed: dict | None = None) -> str:
+    restore = ""
+    if failed and failed["items"]:
+        restore = f' data-restore="{esc(json.dumps(failed["items"], ensure_ascii=False))}"'
     body = f"""
-<div class="wrap page" data-cart data-signed-in="{1 if ctx.get("user") else 0}" data-card="{1 if payments_on else 0}" data-min="{esc(card_min)}">
+<div class="wrap page" data-cart data-signed-in="{1 if ctx.get("user") else 0}" data-card="{1 if payments_on else 0}" data-min="{esc(card_min)}"{restore}>
   <h1 class="page__title">السلة</h1>
+  {_failed_box(failed, None, "سلتك على حالها، تقدر تدفع مرة ثانية أو تغيّر طريقة الدفع.")}
   <template data-empty><div class="empty">{icon("bag")}<p>سلتك فاضية.</p><a class="btn btn--primary" href="/games">تصفح الألعاب</a></div></template>
   <div data-cart-body><div class="skeleton"></div></div>
   <div class="checkout card" data-checkout hidden>
@@ -409,6 +424,44 @@ def orders(ctx: dict, items: list, money, params_of, flatten, arts: dict | None 
     return shell(ctx, "طلباتي", body, "orders")
 
 
+def topup_receipt(ctx: dict, r: dict, name: str, money) -> str:
+    """Back from paying a wallet top-up: thanks, who, when, how much, the balance now."""
+    store, bot = ctx.get("store") or "", ctx.get("bot_username") or ""
+    paid = r["state"] == "paid"
+    mood = "ok" if paid else "wait"
+    line = (f"انضاف {money(r['amount'])} لمحفظتك، وتقدر تشتري فيه من الموقع أو البوت."
+            if paid else "نتأكد من الدفع، الصفحة تتحدث لحالها.")
+    back = (f'<a class="btn btn--block" href="https://t.me/{esc(bot)}">الرجوع للبوت</a>' if bot else "")
+    refresh = "" if paid else '<meta http-equiv="refresh" content="4">'
+    body = f"""{refresh}
+<div class="wrap page narrow rise">
+  <section class="rcpt">
+    <div class="rcpt__hero rcpt__hero--{mood}">
+      <span class="rcpt__check">{icon("check" if paid else "clock")}</span>
+      <h1>{"تم شحن محفظتك 🤍" if paid else "جاري تأكيد الدفع"}</h1>
+      <p>{esc(line)}</p>
+    </div>
+    <div class="rcpt__meta">
+      <span>{icon("user")}<bdi>{esc(name)}</bdi></span>
+      <span>{icon("receipt")}<bdi dir="ltr">#{esc(r["number"])}</bdi></span>
+      <span>{icon("clock")}<bdi dir="ltr">{when(r["at"])}</bdi></span>
+    </div>
+  </section>
+  <section class="rcpt rcpt--sum">
+    <div class="rcpt__row"><span>العملية</span><b>شحن المحفظة</b></div>
+    <div class="rcpt__row"><span>طريقة الدفع</span><b class="rcpt__method">{icon("card")}مدى · Apple Pay · بطاقة</b></div>
+    <div class="rcpt__row rcpt__total"><span>المبلغ</span><b class="num">{esc(money(r["amount"]))}</b></div>
+    {f'<div class="rcpt__row"><span>رصيدك الحين</span><b class="num">{esc(money(r["balance"]))}</b></div>' if paid else ""}
+  </section>
+  <p class="muted" style="text-align:center;font-size:13px;margin:12px 0 0">شكراً لثقتك في {esc(store)}</p>
+  <div class="rcpt__actions">
+    <a class="btn btn--primary btn--block" href="/games">{icon("box")}تسوّق الحين</a>
+    {back}
+  </div>
+</div>"""
+    return shell(ctx, "شحن المحفظة", body, "account")
+
+
 def receipt(ctx: dict, r: dict, name: str, money, params_of, flatten, arts: dict, own_ids: frozenset) -> str:
     """After paying (wallet or card): thanks, who, when, what, how it was paid."""
     store = ctx.get("store") or ""
@@ -505,7 +558,7 @@ def account(ctx: dict, user, entries: list, money) -> str:
     return shell(ctx, "حسابي", body, "account")
 
 
-def wallet(ctx: dict, user, money, presets: list, low, high, enabled: bool) -> str:
+def wallet(ctx: dict, user, money, presets: list, low, high, enabled: bool, failed: dict | None = None) -> str:
     """Top up the wallet with a card (the bot sends customers here)."""
     if not enabled:
         form = ('<p class="muted">الدفع الإلكتروني متوقف حالياً. تقدر تشحن بطرق الدفع الأخرى '
@@ -530,6 +583,7 @@ def wallet(ctx: dict, user, money, presets: list, low, high, enabled: bool) -> s
     body = f"""
 <div class="wrap page narrow rise">
   <h1 class="page__title">شحن الرصيد</h1>
+  {_failed_box(failed, money, "تقدر تحاول بنفس المبلغ أو تختار مبلغ ثاني.")}
   <div class="wallet-card">
     <span class="wallet-card__label">{icon("wallet")}رصيدك الحالي</span>
     <b>{esc(money(user.balance))}</b>

@@ -28,7 +28,7 @@ from .money import CENT, ZERO, InvalidAmount, fmt, parse_user_amount, to_decimal
 from .orders import OrderRejectedBeforeDebit, OrderService, PlayerBlocked, PriceChanged
 from .payments import PaymentService
 from .ratelimit import RateLimiter
-from .repo import LEDGER, InsufficientFunds, Order, Repo, User, UserBanned, UserNotFound, utcnow
+from .repo import LEDGER, TOPUP_ID_RE, InsufficientFunds, Order, Repo, User, UserBanned, UserNotFound, utcnow
 from .own import is_own_id
 from .store import Tx
 
@@ -582,12 +582,50 @@ class ShopService:
     async def is_web_checkout(self, topup_id: str) -> bool:
         return await self.repo.store.get(CHECKOUTS, topup_id) is not None
 
-    async def return_url(self, topup_id: str) -> str | None:
-        """Where the customer lands after paying a website cart (None: a bot top-up)."""
-        doc = await self.repo.store.get(CHECKOUTS, topup_id)
-        if doc is None:
+    async def return_url(self, topup_id: str, result: str = "ok") -> str | None:
+        """Where the customer lands back from the payment page, on the website:
+        a cart → its receipt (or the cart again, still full, if the payment failed);
+        a wallet top-up → its receipt (or the top-up page again)."""
+        topup = await self.repo.get_topup(topup_id) if TOPUP_ID_RE.match(topup_id or "") else None
+        if topup is None:
             return None
-        return f"/receipt/{doc['checkout_id']}" if doc.get("checkout_id") else f"/checkout/{topup_id}"
+        failed = result == "fail" and topup.status != "paid"
+        doc = await self.repo.store.get(CHECKOUTS, topup_id)
+        if doc is not None:
+            if failed and doc.get("status") == "pending":
+                return f"/cart?failed={topup_id}"
+            return f"/receipt/{doc['checkout_id']}" if doc.get("checkout_id") else f"/checkout/{topup_id}"
+        return f"/wallet?failed={topup_id}" if failed else f"/topup/{topup_id}"
+
+    async def failed_payment(self, topup_id: str, user: User) -> dict | None:
+        """A payment of the customer's that did not go through: what to show and
+        to put back (the cart's items); None if it is not theirs or was paid."""
+        if not TOPUP_ID_RE.match(topup_id or ""):
+            return None
+        topup = await self.repo.get_topup(topup_id)
+        if topup is None or topup.user_hash != user.hash or topup.status == "paid":
+            return None
+        out = {"id": topup.id, "amount": topup.amount, "retry": not topup.expired(utcnow()), "items": []}
+        doc = await self.repo.store.get(CHECKOUTS, topup_id)
+        if doc is not None:
+            if doc.get("status") != "pending":
+                return None
+            cart = json.loads(self.repo._dec(CHECKOUTS, topup_id, "cart", doc.get("cart_enc"), "[]"))
+            out["items"] = [{"pid": int(i["pid"]), "qty": int(i.get("qty") or 1),
+                             "values": [str(v) for v in i.get("values") or []]} for i in cart]
+        return out
+
+    async def topup_receipt(self, topup_id: str, user: User) -> dict | None:
+        """A wallet top-up of the customer's: amount, when, and the balance now."""
+        if not TOPUP_ID_RE.match(topup_id or ""):
+            return None
+        topup = await self.repo.get_topup(topup_id)
+        if topup is None or topup.user_hash != user.hash or await self.is_web_checkout(topup_id):
+            return None
+        fresh = await self.repo.get_user_by_hash(user.hash) or user
+        state = "paid" if topup.status == "paid" else ("expired" if topup.expired(utcnow()) else "pending")
+        return {"id": topup.id, "number": topup.id.replace("-", "")[:8].upper(), "amount": topup.amount,
+                "state": state, "at": topup.paid_at or topup.created_at, "balance": fresh.balance}
 
     # -- receipts: what the customer sees after paying ---------------------------------
     async def _receipt(self, user: User, checkout_id: str, quote: Quote, method: str,

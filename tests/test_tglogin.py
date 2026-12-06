@@ -454,3 +454,53 @@ async def test_card_payment_for_a_cart_is_not_a_wallet_top_up(env):
     assert order.status == "accept" and order.replay[0].startswith("TR-")
     await h.press(CUSTOMER, "m:led")
     assert "💳 دفع بالبطاقة" in h.tg.last_text(CUSTOMER) and "شحن إلكتروني" not in h.tg.last_text(CUSTOMER)
+
+
+async def test_back_from_paying_a_top_up_or_a_cart(env):
+    """Back from the payment page: a wallet top-up gets its receipt (after a wait
+    while the payment is confirmed); a failed payment goes back where it came
+    from, saying nothing was taken, the cart still full, with a retry."""
+    from bot import web
+    from tests.test_payments import signed
+
+    site, _ = env
+    h = site.h
+    shop = h.app.bot_data["shop"]
+    me = cookie_of(await site.get("/auth/tg/shop?" + tapped(CUSTOMER)), "trs")
+    user = await h.svc.repo.get_user(CUSTOMER)
+
+    # A wallet top-up, paid.
+    tid = (await shop.wallet_topup(user, "50"))["url"].rsplit("/", 1)[1]
+    assert (await web.done(h.pay, tid, "ok")).location == f"/topup/{tid}"
+    waiting = (await site.get(f"/topup/{tid}", me)).body.decode()
+    assert "جاري تأكيد الدفع" in waiting and 'http-equiv="refresh"' in waiting
+    raw, sig = signed(f"{tid}-1", amount="50.00")
+    await h.pay.handle_notice(raw, sig)
+    page = (await site.get(f"/topup/{tid}", me)).body.decode()
+    assert "تم شحن محفظتك" in page and "Sara" in page and f"#{tid[:8].upper()}" in page
+    assert "50.00" in page and "رصيدك الحين" in page and "الرجوع للبوت" in page and "refresh" not in page
+    assert (await web.done(h.pay, tid, "fail")).location == f"/topup/{tid}"  # paid after all: the receipt
+    other = cookie_of(await site.get("/auth/tg/shop?" + tapped(OWNER)), "trs")
+    assert (await site.get(f"/topup/{tid}", other)).headers["Location"] == "/wallet"  # not theirs
+
+    # A wallet top-up that failed: back to the top-up page.
+    tid2 = (await shop.wallet_topup(user, "20"))["url"].rsplit("/", 1)[1]
+    assert (await web.done(h.pay, tid2, "fail")).location == f"/wallet?failed={tid2}"
+    wallet = (await site.get(f"/wallet?failed={tid2}", me)).body.decode()
+    assert "ما تمت عملية الدفع" in wallet and "ما انخصم شي من بطاقتك" in wallet and f'href="/p/{tid2}"' in wallet
+    assert "ما تمت عملية الدفع" not in (await site.get(f"/wallet?failed={tid2}", other)).body.decode()
+
+    # A cart paid by card that failed: the cart again, with its items.
+    pid = await h.svc.catalog.own.create("بطاقة 5$", "بطاقات", Decimal("20"), Decimal("0"), "instant", [])
+    await h.svc.catalog.own.add_codes(pid, "C-1")
+    items = [{"pid": pid, "qty": 1, "values": []}]
+    user = await h.svc.repo.get_user(CUSTOMER)
+    result = await shop.checkout(user, items, str((await shop.quote(items)).total), "card",
+                                 "12121212-1212-4212-8212-121212121212")
+    assert "url" in result, result
+    tid3 = result["url"].rsplit("/", 1)[1]
+    assert (await web.done(h.pay, tid3, "fail")).location == f"/cart?failed={tid3}"
+    cart = (await site.get(f"/cart?failed={tid3}", me)).body.decode()
+    assert "ما تمت عملية الدفع" in cart and "سلتك على حالها" in cart
+    assert f'data-restore="[{{&quot;pid&quot;: {pid}, &quot;qty&quot;: 1, &quot;values&quot;: []}}]"' in cart
+    assert (await web.done(h.pay, tid3, "ok")).location == "/receipt/12121212-1212-4212-8212-121212121212"

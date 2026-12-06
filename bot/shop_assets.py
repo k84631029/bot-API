@@ -301,6 +301,15 @@ p{margin:0}
 .rcpt__total span{color:var(--ink);font:800 16px/24px var(--f-head)}
 .rcpt__total b{font:800 18px/26px var(--f-head)}
 .rcpt__actions{display:grid;gap:10px;margin-top:16px}
+/* the payment did not go through */
+.paybad{display:flex;align-items:center;gap:12px;margin:0 0 16px;padding:14px;border-radius:var(--r-card);
+  background:var(--bad-bg);color:var(--bad)}
+.paybad__ic{flex:none;display:grid;place-items:center;width:32px;height:32px;border-radius:50%;background:var(--bad);
+  color:#fff;font:800 18px/1 var(--f-head)}
+.paybad__txt{flex:1;min-width:0;display:grid;gap:2px}
+.paybad__txt b{font:700 15px/22px var(--f-head)}
+.paybad__txt small{color:var(--ink);opacity:.8;font-size:13px;line-height:20px}
+.paybad .btn{flex:none}
 /* top up with a code */
 .redeem__hint{margin:0 0 10px;font-size:14px;line-height:22px}
 .redeem__row{display:flex;gap:8px}
@@ -562,6 +571,9 @@ APP_JS = r"""
     var errC = box.querySelector("[data-error]"), payBtn = box.querySelector("[data-pay-btn]");
     var loginBtn = box.querySelector("[data-login-btn]");
     var signed = cartEl.dataset.signedIn === "1", cardOn = cartEl.dataset.card === "1", quote = null;
+    if (cartEl.dataset.restore && !load().length) {  // back from a card payment that failed: the cart again
+      try { save(JSON.parse(cartEl.dataset.restore)); badge(); } catch (e0) {}
+    }
     var X = '<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>';
 
     var draw = function (c, d) {
@@ -633,7 +645,7 @@ APP_JS = r"""
       api("/api/checkout", { items: load(), expected_total: quote.total, method: m.value, checkout_id: cid }).then(function (d) {
         payBtn.disabled = false; payBtn.classList.remove("busy");
         if (d.state === "done" || d.state === "pay") {
-          save([]);
+          save([]);  // a failed card payment puts it back (/cart?failed=…)
           try { sessionStorage.removeItem(CHECKOUT); } catch (e) {}
           location.href = d.state === "done" ? "/orders?new=1" : d.url;
           return;

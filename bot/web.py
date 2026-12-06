@@ -98,8 +98,8 @@ async def done(payments: PaymentService, topup_id: str, result: str) -> Response
         return _not_found()
     store, bot = payments.store_name, payments.bot_username
     web_return = getattr(payments, "web_return", None)
-    if web_return is not None and result != "fail":
-        target = await web_return(topup.id)  # a website cart: show its order status
+    if web_return is not None:  # the web store: its own receipt, or back where they came from
+        target = await web_return(topup.id, result)
         if target:
             return Response(303, location=target)
     if topup.status == "paid":

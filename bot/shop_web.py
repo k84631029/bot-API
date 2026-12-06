@@ -196,7 +196,14 @@ class CartPage(_Shop):
             return
         enabled = await self.shop.payments.enabled()
         low = (await self.shop.payments.limits())[0] if enabled else 0
-        self.html(P.cart(self.ctx(), enabled, str(low)))
+        failed = await self._failed()
+        self.html(P.cart(self.ctx(), enabled, str(low), failed))
+
+    async def _failed(self) -> dict | None:
+        tid = self.get_query_argument("failed", "")[:40]
+        if not tid or self.user is None:
+            return None
+        return await self.shop.failed_payment(tid, self.user)
 
 
 class LoginPage(_Shop):
@@ -266,7 +273,24 @@ class WalletPage(_Shop):
         enabled = await payments.enabled()
         low, high = await payments.limits()
         presets = [p for p in self.shop.settings.topup_presets if low <= p <= high]
-        self.html(P.wallet(self.ctx(), self.user, self.shop.money, presets, low, high, enabled))
+        tid = self.get_query_argument("failed", "")[:40]
+        failed = await self.shop.failed_payment(tid, self.user) if tid else None
+        if failed is not None and failed["items"]:
+            failed = None  # a cart's payment: shown on the cart
+        self.html(P.wallet(self.ctx(), self.user, self.shop.money, presets, low, high, enabled, failed))
+
+
+class TopupReceiptPage(_Shop):
+    """Back from paying a wallet top-up: the receipt, or a wait while the payment is confirmed."""
+    async def get(self, topup_id: str) -> None:
+        if self.limited("pages") or self.need_login():
+            return
+        r = await self.shop.topup_receipt(topup_id, self.user)
+        if r is None:
+            return self.redirect("/wallet")
+        if r["state"] == "expired":
+            return self.redirect(f"/wallet?failed={topup_id}")
+        self.html(P.topup_receipt(self.ctx(), r, self.user.first_name or "", self.shop.money))
 
 
 class WaitPage(_Shop):
@@ -462,6 +486,7 @@ def shop_routes(shop: ShopService) -> list:
         (r"/account/?", AccountPage, kw),
         (r"/wallet/?", WalletPage, kw),
         (r"/receipt/([0-9a-f-]{36})", ReceiptPage, kw),
+        (r"/topup/([0-9a-f]{32})", TopupReceiptPage, kw),
         (rf"/checkout/{tid}/?", WaitPage, kw),
         (r"/api/quote", QuoteApi, kw),
         (r"/api/login/start", LoginStartApi, kw),
