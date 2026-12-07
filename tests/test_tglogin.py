@@ -608,3 +608,23 @@ async def test_back_button_onto_the_pay_address_shows_the_invoice(env):
     site, _ = env
     r = await site.get("/p/008b48ba953b95c30965b07e031d2a77/pay")
     assert r.code == 303 and r.headers["Location"] == "/p/008b48ba953b95c30965b07e031d2a77"
+
+
+async def test_my_orders_shows_the_newest_even_with_many(env):
+    """With more than 50 orders, «طلباتي» on the website must show the newest 50
+    (it used to take any 50 and sort them, so a new order could be missing)."""
+    from bot.balance import BAL_BASE
+
+    site, _ = env
+    h = site.h
+    shop = h.app.bot_data["shop"]
+    await h.svc.repo.adjust_balance(OWNER, Decimal("600"), "owner_credit")
+    items = [{"pid": BAL_BASE + 10, "qty": 1, "values": []}]
+    for i in range(55):
+        user = await h.svc.repo.get_user(OWNER)
+        result = await shop.checkout(user, items, "10", "wallet", f"{i:08d}-0000-4000-8000-000000000000")
+        assert result["state"] == "done"
+    newest = (await h.svc.repo.orders_for_user(OWNER, limit=1))[0]
+    me = cookie_of(await site.get("/auth/tg/shop?" + tapped(OWNER)), "trs")
+    page = (await site.get("/orders", me)).body.decode()
+    assert newest.uuid in page and page.count('class="ocard"') == 50

@@ -239,7 +239,8 @@ class OrdersPage(_Shop):
     async def get(self) -> None:
         if self.limited("pages") or self.need_login():
             return
-        items = await self.shop.repo.orders_by_hash(self.user.hash, limit=50)
+        # The newest 50 (not any 50 sorted afterwards: with more orders the newest were left out).
+        items = await self.shop.repo.latest_orders_by_hash(self.user.hash, limit=50)
         arts, own = await _arts(self.shop, items)
         self.html(P.orders(self.ctx(), items, self.shop.money, _params_of, _flatten, arts, own))
 

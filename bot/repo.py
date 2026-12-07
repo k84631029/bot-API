@@ -322,6 +322,12 @@ class Repo:
         orders.sort(key=lambda o: o.created_at or utcnow(), reverse=True)
         return orders
 
+    async def latest_orders_by_hash(self, uhash: str, limit: int = 50) -> list[Order]:
+        """A customer's newest orders (the user_hash + created_at index, firestore.indexes.json)."""
+        rows = await self.store.query(ORDERS, [("user_hash", "==", uhash)],
+                                      order_by="created_at", descending=True, limit=limit)
+        return [self._order(i, d) for i, d in rows]
+
     async def transfers_of(self, uhash: str) -> tuple[list[Transfer], list[Transfer]]:
         """(sent, received) transfers of a customer."""
         sent = await self.store.query(TRANSFERS, [("from_hash", "==", uhash)], limit=500)
