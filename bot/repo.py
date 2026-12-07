@@ -27,6 +27,7 @@ from typing import Any
 
 from .money import ZERO, to_decimal
 from .security import Crypto
+from . import activity
 from .edfapay import NOT_A_PAYMENT
 from .store import Store, Tx, new_id
 
@@ -515,7 +516,11 @@ class Repo:
             return doc
 
         doc = await self.store.run_transaction(fn)
-        return self._order(order_uuid, doc) if doc else None
+        if not doc:
+            return None
+        order = self._order(order_uuid, doc)
+        activity.order(order.uuid, status, order.product_name, order.amount)
+        return order
 
     async def orders_for_user(self, telegram_id: int, limit: int = 10) -> list[Order]:
         rows = await self.store.query(ORDERS, [("user_hash", "==", self.user_hash(telegram_id))],
@@ -528,6 +533,7 @@ class Repo:
 
     # -- logs ----------------------------------------------------------------
     async def log_user(self, telegram_id: int, action: str, details: str = "") -> None:
+        activity.act(telegram_id, action, details)
         log_id = new_id()
         now = utcnow()
         await self.store.set(LOGS, log_id, {
@@ -539,6 +545,7 @@ class Repo:
         })
 
     async def log_owner(self, owner_id: int, action: str, details: str = "") -> None:
+        activity.owner(owner_id, action, details)
         log_id = new_id()
         await self.store.set(OWNER_LOGS, log_id, {
             "owner_hash": self.user_hash(owner_id),

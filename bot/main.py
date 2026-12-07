@@ -26,6 +26,7 @@ from .jobs import (cleanup_job, daily_report_job, invoice_messages_job, make_not
                    price_guard_job, provider_balance_job, reconcile_job)
 from .stats import RIYADH
 from .orders import OrderService
+from . import activity
 from .balance import BalanceCodes
 from .own import OwnCatalog
 from .payments import PaymentService
@@ -172,7 +173,10 @@ def build_app(settings: Settings, store: Store | None = None, api: G4SClient | N
                 if service in app.bot_data:
                     app.bot_data[service].tg_login = True
 
+    app.add_handler(TypeHandler(Update, activity.bot_update), group=-2)  # the log line, before the gate
     app.add_handler(TypeHandler(Update, user.gate), group=-1)
+    app.bot_data["menu_labels"] = frozenset({user.BTN_PRODUCTS, user.BTN_BALANCE, user.BTN_ORDERS,
+                                             user.BTN_LEDGER, user.BTN_TOPUP, user.BTN_ACCOUNT})
 
     app.add_handler(CommandHandler("start", user.start))
     app.add_handler(CommandHandler("admin", owner.panel))

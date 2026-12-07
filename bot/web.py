@@ -23,7 +23,7 @@ from telegram.ext import Application
 from tornado.httpserver import HTTPServer
 from tornado.web import Application as WebApp, RequestHandler
 
-from . import pages
+from . import activity, pages
 from .payments import NOTICE_PATH, PaymentService
 from .repo import TOPUP_ID_RE, utcnow
 
@@ -320,7 +320,7 @@ def make_web_app(app: Application, payments: PaymentService, telegram_path: str,
                 service.tg_login = False
     if not store_routes:
         routes.append((r"/", Health, {"ctx": ctx}))
-    return WebApp(panel_routes + login_routes + routes + store_routes)
+    return WebApp(panel_routes + login_routes + routes + store_routes, log_function=activity.web)
 
 
 async def serve(app: Application, payments: PaymentService, *, port: int, base_url: str,

@@ -575,3 +575,30 @@ async def test_a_declined_card_ends_the_wait(env):
     assert (await site.get(f"/receipt/{cid}", me)).headers["Location"] == f"/cart?failed={tid3}"
     assert "سلتك على حالها" in (await site.get(f"/cart?failed={tid3}", me)).body.decode()
     assert (await h.svc.repo.get_user(CUSTOMER)).balance == Decimal("0")
+
+
+async def test_the_activity_log(env, caplog):
+    """Everything shows in the server log, one line each, without secrets: no
+    query strings (login tokens), no typed text (player IDs, codes)."""
+    import logging
+
+    site, _ = env
+    h = site.h
+    caplog.set_level(logging.INFO, logger="activity")
+    me = cookie_of(await site.get("/auth/tg/shop?" + tapped(CUSTOMER)), "trs")
+    await site.get("/games?q=secret-token", me)
+    await site.get("/s/app.css")
+    lines = [r.getMessage() for r in caplog.records if r.name == "activity"]
+    assert any(line.startswith("web 200 GET /games ") and f"user={CUSTOMER}" in line for line in lines)
+    assert not any("secret-token" in line or "hash=" in line for line in lines)
+    assert not any("/s/app.css" in line for line in lines)  # assets only when they fail
+    assert any(line.startswith(f"act user={CUSTOMER} web_login") for line in lines)
+
+    caplog.clear()
+    await h.press(CUSTOMER, "m:bal")
+    await h.text(CUSTOMER, "TR-ABCD-EFGH-JKLM")
+    await h.text(CUSTOMER, "💰 رصيدي")
+    lines = [r.getMessage() for r in caplog.records if r.name == "activity"]
+    assert f"bot user={CUSTOMER} button m:bal" in lines
+    assert f"bot user={CUSTOMER} text (17 chars)" in lines and not any("TR-ABCD" in line for line in lines)
+    assert f"bot user={CUSTOMER} menu 💰 رصيدي" in lines
