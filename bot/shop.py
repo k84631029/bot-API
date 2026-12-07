@@ -655,11 +655,18 @@ class ShopService:
         if order is None or order.user_hash != user.hash:
             return None
         doc = await self.repo.store.get(ORDERS, order_uuid) or {}
-        method = "wallet"
+        receipt = None
         if doc.get("checkout_id"):
-            receipt = await self.repo.store.get(RECEIPTS, doc["checkout_id"]) or {}
-            method = receipt.get("method", "wallet")
-        return order, method
+            receipt = await self.repo.store.get(RECEIPTS, doc["checkout_id"])
+        else:  # a website order from before orders kept their checkout: find it among the receipts
+            for checkout_id, r in await self.repo.store.query(RECEIPTS, [("user_hash", "==", user.hash)],
+                                                              limit=500):
+                if any(line_uuid(checkout_id, i) == order_uuid for i in range(len(r.get("lines") or []))):
+                    receipt = r
+                    await self.repo.store.merge(ORDERS, order_uuid, {"checkout_id": checkout_id})
+                    break
+        # No receipt: ordered in the bot (always from the wallet).
+        return order, (receipt or {}).get("method", "wallet")
 
     # -- receipts: what the customer sees after paying ---------------------------------
     async def _receipt(self, user: User, checkout_id: str, quote: Quote, method: str,

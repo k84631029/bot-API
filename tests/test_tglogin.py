@@ -681,3 +681,28 @@ async def test_an_order_paid_by_card_says_so_on_its_page(env):
     me = cookie_of(await site.get("/auth/tg/shop?" + tapped(CUSTOMER)), "trs")
     page = (await site.get(f"/order/{order.uuid}", me)).body.decode()
     assert "بطاقة" in page and "تم تنفيذ طلبك بنجاح" in page
+
+
+async def test_an_older_card_order_still_shows_card(env):
+    """An order paid by card before orders kept their checkout: its page still
+    finds how it was paid (from the receipts)."""
+    from bot import web
+    from bot.balance import BAL_BASE
+    from bot.repo import ORDERS
+    from tests.test_payments import VALID_FORM, signed
+
+    site, _ = env
+    h = site.h
+    shop = h.app.bot_data["shop"]
+    user = await h.svc.repo.get_user(CUSTOMER)
+    items = [{"pid": BAL_BASE + 10, "qty": 1, "values": []}]
+    tid = (await shop.checkout(user, items, "10", "card", "89898989-8989-4989-8989-898989898989"))["url"].rsplit("/", 1)[1]
+    await web.pay(h.pay, tid, VALID_FORM)
+    raw, sig = signed(f"{tid}-1", amount="10.00")
+    await h.pay.handle_notice(raw, sig)
+    [order] = await h.svc.repo.orders_for_user(CUSTOMER, limit=1)
+    doc = await h.svc.repo.store.get(ORDERS, order.uuid)
+    doc.pop("checkout_id")
+    await h.svc.repo.store.set(ORDERS, order.uuid, doc)  # as it was before
+    assert (await shop.my_order(order.uuid, user))[1] == "card"
+    assert (await h.svc.repo.store.get(ORDERS, order.uuid))["checkout_id"] == "89898989-8989-4989-8989-898989898989"
