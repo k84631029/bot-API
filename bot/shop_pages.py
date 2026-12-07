@@ -127,6 +127,15 @@ def shell(ctx: dict, title: str, body: str, tab: str = "", extra_class: str = ""
         current = ' aria-current="page"' if tab == name else ""
         return f'<a class="tab" href="{href}"{current}>{icon(ic)}<span>{label}</span>{extra}</a>'
 
+    def top_link(name: str, href: str, label: str) -> str:
+        current = ' aria-current="page"' if tab == name else ""
+        return f'<a href="{href}"{current}>{label}</a>'
+
+    topnav = "".join([
+        top_link("home", "/", "الرئيسية"), top_link("games", "/games", "الألعاب"),
+        top_link("orders", "/orders", "طلباتي"),
+        top_link("account", "/account" if user else "/login", "حسابي"),
+    ])
     tabs = "".join([
         tab_link("home", "/", "home", "الرئيسية"),
         tab_link("games", "/games", "apps", "الألعاب"),
@@ -142,12 +151,12 @@ def shell(ctx: dict, title: str, body: str, tab: str = "", extra_class: str = ""
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<meta name="theme-color" content="#FFFFFF">
+<meta name="theme-color" content="#FCF9F3">
 <meta name="robots" content="noindex">
 <title>{esc(full_title)}</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&family=Readex+Pro:wght@500;600;700&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&family=Reem+Kufi:wght@500;600;700&display=swap">
 <link rel="icon" href="/icon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="/s/app.css?v={ASSET_VERSION}">
 </head>
@@ -155,6 +164,7 @@ def shell(ctx: dict, title: str, body: str, tab: str = "", extra_class: str = ""
 <header class="bar">
   <div class="wrap bar__in">
     <a class="brand" href="/"><span class="brand__mark" dir="ltr">{esc(mark[:2])}</span><span dir="auto">{esc(store)}</span></a>
+    <nav class="topnav" aria-label="الأقسام">{topnav}</nav>
     <div class="bar__end">
       {account}
       <a class="iconbtn" href="/cart" aria-label="السلة">{icon("bag")}<b class="count" data-cart-count hidden></b></a>
@@ -250,7 +260,7 @@ def _pack(p: dict, money, checked: bool) -> str:
 
 
 def _game(ctx: dict, cat: dict, money, selected: int | None) -> str:
-    products = cat["products"]
+    products = sorted(cat["products"], key=lambda p: p["price"])  # small to big, like a price list
     pick = next((p for p in products if p["id"] == selected), products[0] if products else None)
     packs = "".join(_pack(p, money, p is pick) for p in products)
     fields = ""
@@ -314,7 +324,8 @@ def cart(ctx: dict, payments_on: bool, card_min: str = "0", failed: dict | None 
   <h1 class="page__title">السلة</h1>
   {_failed_box(failed, None, "سلتك على حالها، تقدر تدفع مرة ثانية أو تغيّر طريقة الدفع.")}
   <template data-empty><div class="empty">{icon("bag")}<p>سلتك فاضية.</p><a class="btn btn--primary" href="/games">تصفح الألعاب</a></div></template>
-  <div data-cart-body><div class="skeleton"></div></div>
+  <div class="cart-grid">
+  <div data-cart-body><div class="skeleton"></div><div class="skeleton"></div></div>
   <div class="checkout card" data-checkout hidden>
     <div class="sum"><span>الإجمالي</span><b data-total></b></div>
     <div class="sum sum--muted" data-balance-row hidden><span>رصيد محفظتك</span><b data-balance></b></div>
@@ -329,6 +340,7 @@ def cart(ctx: dict, payments_on: bool, card_min: str = "0", failed: dict | None 
     <button class="btn btn--primary btn--block" type="button" data-pay-btn>{icon("lock")}إتمام الدفع</button>
     <a class="btn btn--primary btn--block" href="/login?next=/cart" data-login-btn hidden>{icon("user")}سجّل دخولك للدفع</a>
     <p class="secure">{icon("shield")}دفع آمن، وما نحفظ بيانات بطاقتك</p>
+  </div>
   </div>
 </div>"""
     return shell(ctx, "السلة", body, "cart")
@@ -435,7 +447,7 @@ def orders(ctx: dict, items: list, money, params_of, flatten, arts: dict | None 
     button = (f'<button class="btn btn--block more-orders" type="button" data-more-orders="{len(items)}">'
               'تحميل المزيد</button>' if more else "")
     body = (f'<div class="wrap page"><h1 class="page__title">طلباتي</h1>'
-            f'<ul class="ocards rise" role="list" data-orders>{cards}</ul>{button}'
+            f'<ul class="ocards ocards--grid rise" role="list" data-orders>{cards}</ul>{button}'
             '<p class="form-error" data-more-error role="alert"></p></div>')
     return shell(ctx, "طلباتي", body, "orders")
 
@@ -582,7 +594,7 @@ def redeem_form() -> str:
     """🎟️ Top up the wallet with a balance code (account and wallet pages)."""
     return f"""
   <form class="sec redeem" data-redeem novalidate>
-    {_head("🎟️ شحن بكود")}
+    {_head("شحن بكود رصيد")}
     <p class="muted redeem__hint">عندك كود رصيد؟ اكتبه هنا وينضاف مبلغه لمحفظتك.</p>
     <div class="redeem__row">
       <input name="code" autocomplete="off" autocapitalize="characters" spellcheck="false" dir="ltr"
@@ -598,15 +610,19 @@ def account(ctx: dict, user, money) -> str:
     body = f"""
 <div class="wrap page rise">
   <h1 class="page__title">حسابي</h1>
-  <div class="wallet-card">
-    <span class="wallet-card__label">{icon("wallet")}رصيد المحفظة</span>
-    <b>{esc(money(user.balance))}</b>
-    <small>{esc(user.first_name or "")} · <bdi dir="ltr">{user.telegram_id}</bdi></small>
-    {topup}
+  <div class="acct">
+    <div class="wallet-card">
+      <span class="wallet-card__label">{icon("wallet")}رصيد المحفظة</span>
+      <b>{esc(money(user.balance))}</b>
+      <small><bdi>{esc(user.first_name or "")}</bdi> <bdi dir="ltr">#{user.telegram_id}</bdi></small>
+      {topup}
+    </div>
+    {redeem_form()}
   </div>
-  {redeem_form()}
-  <a class="btn btn--block" href="/orders" style="margin-top:24px">{icon("box")}طلباتي</a>
-  <button class="btn btn--block" type="button" data-logout style="margin-top:24px">{icon("logout")}تسجيل الخروج</button>
+  <div class="acct-links">
+    <a class="btn btn--block" href="/orders">{icon("box")}طلباتي</a>
+    <button class="btn btn--block btn--quiet" type="button" data-logout>{icon("logout")}تسجيل الخروج</button>
+  </div>
 </div>"""
     return shell(ctx, "حسابي", body, "account")
 

@@ -131,53 +131,77 @@ def clean_phone(raw: str) -> tuple[str, str]:
 
 # -- layout -------------------------------------------------------------------
 _CSS = """
+:root{--bg:#FCF9F3;--surface:#FFFFFF;--sunk:#F6EFE3;--ink:#2A1E16;--ink-2:#5A4636;--muted:#76604E;--line:#ECE2D3;--line-2:#DCCBB4;
+  --primary:#A5522A;--primary-press:#86401F;--primary-tint:#F7E8DB;--accent:#F07A1F;--ok:#2A7045;--ok-bg:#E5F0E7;
+  --warn:#9A5B0B;--warn-bg:#FAEED8;--bad:#B23A2C;--bad-bg:#FAE6E1;
+  --f-text:"IBM Plex Sans Arabic",system-ui,-apple-system,"Segoe UI",Tahoma,sans-serif;--f-head:"Reem Kufi","IBM Plex Sans Arabic",system-ui,sans-serif}
 *{box-sizing:border-box}
-body{margin:0;font-family:system-ui,-apple-system,"Segoe UI",Tahoma,sans-serif;background:#eef2f6;color:#1d2733}
-.wrap{max-width:440px;margin:0 auto;padding:20px 14px 40px}
-.card{background:#fff;border-radius:18px;padding:22px 20px;box-shadow:0 2px 14px rgba(20,40,70,.08)}
-.brand{text-align:center;color:#6b7785;font-size:14px;margin-bottom:12px}
-h1{font-size:21px;margin:0 0 4px}
-.amount{font-size:30px;font-weight:800;margin:6px 0 2px}
-.muted{color:#6b7785;font-size:14px}
-.timer{display:inline-block;margin:12px 0 4px;background:#fff6e5;color:#9a5b00;border-radius:999px;
-  padding:6px 14px;font-weight:700;font-size:15px}
-.timer.over{background:#fdecec;color:#b42318}
-label.f{display:block;font-weight:600;margin:16px 0 6px;font-size:15px}
-input[type=text],input[type=tel],input[type=email],select{width:100%;padding:12px 14px;border:1.5px solid #d3dbe4;
-  border-radius:12px;font-size:16px;background:#fbfcfd;color:inherit;font-family:inherit}
-input:focus,select:focus{outline:none;border-color:#229ED9;background:#fff}
+body{margin:0;font:400 16px/26px var(--f-text);background:var(--bg);color:var(--ink);-webkit-font-smoothing:antialiased}
+.wrap{max-width:460px;margin:0 auto;padding:22px 16px 44px}
+.card{position:relative;background:var(--surface);border:1px solid var(--line);border-radius:22px;padding:24px 22px;
+  box-shadow:0 1px 0 rgba(42,30,22,.04),0 10px 26px -14px rgba(90,58,30,.28)}
+.brand{display:flex;align-items:center;justify-content:center;gap:10px;margin-bottom:16px;font:700 18px/1 var(--f-head);color:var(--ink)}
+.brand i{position:relative;display:grid;place-items:center;width:34px;height:34px;border-radius:50%;font:700 12px/1 var(--f-text);
+  font-style:normal;color:#FFF6EC;background:radial-gradient(circle at 35% 30%,#C9743F,var(--primary) 55%,#7A3A1A)}
+.brand i::after{content:"";position:absolute;inset:3px;border-radius:50%;border:1px solid rgba(255,236,214,.55)}
+h1{font:700 23px/34px var(--f-head);margin:0 0 4px}
+.amount{font:700 34px/44px var(--f-text);font-variant-numeric:tabular-nums;margin:14px 0 2px;padding-top:14px;border-top:1.5px dashed var(--line-2)}
+.muted{color:var(--muted);font-size:14px}
+.timer{display:inline-flex;align-items:center;gap:6px;margin:12px 0 4px;background:var(--warn-bg);color:var(--warn);border-radius:999px;
+  padding:6px 14px;font-weight:700;font-size:15px;font-variant-numeric:tabular-nums}
+.timer.over{background:var(--bad-bg);color:var(--bad)}
+label.f{display:block;font-weight:600;margin:18px 0 6px;font-size:14px;color:var(--ink-2)}
+input[type=text],input[type=tel],input[type=email],select{width:100%;height:52px;padding:0 14px;border:1.5px solid var(--line-2);
+  border-radius:12px;font-size:16px;background:var(--surface);color:inherit;font-family:inherit;transition:border-color .15s,box-shadow .15s}
+input:hover,select:hover{border-color:#C8B394}
+input:focus,select:focus{outline:none;border-color:var(--primary);box-shadow:0 0 0 4px var(--primary-tint)}
 .phone{display:flex;gap:8px;direction:ltr}
-.phone select{width:auto;flex:none;padding:12px 8px;direction:ltr}
+.phone select{width:auto;flex:none;padding:0 8px;direction:ltr}
 .phone input{flex:1;min-width:0;text-align:left}
-.lines{margin:14px 0 4px;border-top:1px solid #e6ebf0}
-.line{display:flex;justify-content:space-between;gap:12px;padding:10px 0;border-bottom:1px solid #e6ebf0}
-.line b{display:block;font-size:15px}
-.line small{display:block;color:#6b7785;font-size:13px;margin-top:2px;word-break:break-all}
-.line span{white-space:nowrap;font-weight:700}
+.lines{margin:16px 0 4px}
+.line{display:flex;justify-content:space-between;gap:12px;padding:11px 0;border-bottom:1px solid var(--line)}
+.line:first-child{border-top:1px solid var(--line)}
+.line b{display:block;font-size:15px;font-weight:600}
+.line small{display:block;color:var(--muted);font-size:13px;margin-top:2px;word-break:break-all}
+.line span{white-space:nowrap;font-weight:700;font-variant-numeric:tabular-nums}
 .check{display:flex;gap:10px;align-items:flex-start;margin:14px 0 0;font-size:14.5px;line-height:1.6}
-.check input{width:20px;height:20px;margin-top:3px;flex:none}
-a{color:#1a7fb5}
-.btn{display:block;width:100%;margin-top:22px;padding:14px;border:0;border-radius:12px;background:#229ED9;
-  color:#fff;font-size:17px;font-weight:700;text-align:center;text-decoration:none;cursor:pointer}
-.btn[disabled]{background:#a9c7d8;cursor:not-allowed}
-.btn.alt{background:#eef2f6;color:#1d2733}
-.error{background:#fdecec;color:#b42318;border-radius:12px;padding:10px 14px;margin:14px 0 0;font-size:14.5px}
-.note{margin-top:16px;font-size:13px;color:#6b7785;line-height:1.7;text-align:center}
-.big{font-size:56px;text-align:center;margin:6px 0}
+.check input{width:20px;height:20px;margin-top:3px;flex:none;accent-color:var(--primary)}
+a{color:var(--primary);font-weight:600}
+.btn{display:flex;align-items:center;justify-content:center;width:100%;min-height:54px;margin-top:22px;padding:0 16px;border:1px solid var(--primary);
+  border-radius:14px;background:var(--primary);color:#FFF8F1;font:700 17px/1.2 var(--f-text);text-align:center;text-decoration:none;cursor:pointer;
+  box-shadow:0 1px 0 rgba(255,255,255,.18) inset,0 6px 16px -8px rgba(134,64,31,.7);transition:background-color .15s}
+.btn:hover{background:var(--primary-press)}
+.btn[disabled]{background:#D9BFAE;border-color:#D9BFAE;box-shadow:none;cursor:not-allowed}
+.btn.alt{background:var(--surface);color:var(--ink);border-color:var(--line-2);box-shadow:none}
+.btn+.btn{margin-top:10px}
+.error{display:flex;gap:8px;background:var(--bad-bg);color:var(--bad);border-radius:12px;padding:11px 14px;margin:14px 0 0;font-size:14.5px}
+.note{margin-top:18px;font-size:13px;color:var(--muted);line-height:1.8;text-align:center}
+.big{display:grid;place-items:center;width:78px;height:78px;margin:4px auto 14px;border-radius:50%;font-size:36px;background:var(--primary-tint);
+  box-shadow:0 0 0 8px color-mix(in srgb,var(--primary-tint) 55%,transparent)}
 .center{text-align:center}
-.policy h2{font-size:17px;margin:22px 0 6px}
-.policy p,.policy li{line-height:1.9;font-size:15px}
-.spin{width:38px;height:38px;border:4px solid #d3e6f2;border-top-color:#229ED9;border-radius:50%;
-  margin:10px auto;animation:s 1s linear infinite}
+.policy h2{font:700 18px/28px var(--f-head);margin:24px 0 6px}
+.policy p,.policy li{line-height:1.9;font-size:15px;color:var(--ink-2)}
+.spin{width:40px;height:40px;border:4px solid var(--primary-tint);border-top-color:var(--primary);border-radius:50%;
+  margin:12px auto;animation:s 1s linear infinite}
 @keyframes s{to{transform:rotate(360deg)}}
+@media (prefers-reduced-motion:reduce){.spin{animation-duration:3s}}
 """
 
 
+_FONTS = ('<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>'
+          '<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;600;700'
+          '&family=Reem+Kufi:wght@700&display=swap">')
+
+
 def page(title: str, body: str, store: str = "") -> str:
-    brand = f'<div class="brand">{esc(store)}</div>' if store else ""
+    first = store.split()[0] if store.split() else ""
+    mark = (first[:2].upper() if first.isascii() else first[:1]) if first else ""
+    brand = (f'<div class="brand"><i dir="ltr" aria-hidden="true">{esc(mark)}</i><span dir="auto">{esc(store)}</span></div>'
+             if store else "")
     return ("<!doctype html><html lang=\"ar\" dir=\"rtl\"><head><meta charset=\"utf-8\">"
             "<meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">"
-            "<meta name=\"robots\" content=\"noindex\">"
+            "<meta name=\"theme-color\" content=\"#FCF9F3\">"
+            "<meta name=\"robots\" content=\"noindex\">" + _FONTS +
             f"<title>{esc(title)}</title><style>{_CSS}</style></head>"
             f"<body><div class=\"wrap\">{brand}<div class=\"card\">{body}</div></div></body></html>")
 

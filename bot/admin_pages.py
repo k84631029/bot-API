@@ -27,7 +27,7 @@ main>.back+.adm-title{margin-top:8px}
   box-shadow:var(--shadow);transition:transform .15s var(--ease)}
 .tile:active{transform:scale(.98)}
 .tile__ic{display:grid;place-items:center;width:40px;height:40px;border-radius:12px;background:var(--primary-tint);color:var(--primary)}
-.tile b{font:600 15px/22px var(--f-head)}
+.tile b{font:600 15px/22px var(--f-text)}
 .tile small{color:var(--muted);font-size:12px;line-height:18px}
 .tile--warn .tile__ic{background:var(--bad-bg);color:var(--bad)}
 .group{font:600 13px/20px var(--f-text);color:var(--muted);margin:24px 0 10px}
@@ -38,13 +38,13 @@ main>.back+.adm-title{margin-top:8px}
 @media (min-width:640px){.kpis{grid-template-columns:repeat(4,1fr)}}
 .kpi{background:var(--surface);border-radius:var(--r-card);box-shadow:var(--shadow);padding:14px}
 .kpi small{color:var(--muted);font-size:13px}
-.kpi b{display:block;font:700 22px/30px var(--f-head);font-variant-numeric:tabular-nums}
+.kpi b{display:block;font:700 22px/30px var(--f-num);font-variant-numeric:tabular-nums}
 .tbl-wrap{overflow-x:auto;margin:0 -16px;padding:0 16px}
 .tbl{width:100%;border-collapse:collapse;font-size:14px;line-height:22px}
 .tbl th{text-align:start;color:var(--muted);font-weight:600;padding:8px 10px;border-bottom:1px solid var(--line);white-space:nowrap}
 .tbl td{padding:10px;border-bottom:1px solid var(--line);vertical-align:middle}
 .tbl tr:last-child td{border-bottom:0}
-.tbl .n{font-family:var(--f-head);font-variant-numeric:tabular-nums;white-space:nowrap}
+.tbl .n{font-family:var(--f-num);font-variant-numeric:tabular-nums;white-space:nowrap}
 .tbl a{color:var(--primary);font-weight:600}
 .row-actions{display:flex;flex-wrap:wrap;gap:6px}
 .inline{display:inline-flex;gap:6px;align-items:center;margin:0}
@@ -169,7 +169,7 @@ def shell(title: str, body: str, *, signed_in: bool = True, csrf: str = "", home
 <title>{esc(title)} | لوحة المالك</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&family=Readex+Pro:wght@500;600;700&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&family=Reem+Kufi:wght@500;600;700&display=swap">
 <link rel="icon" href="/icon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="/s/app.css">
 <link rel="stylesheet" href="/s/admin.css?v={ADMIN_CSS_VERSION}">

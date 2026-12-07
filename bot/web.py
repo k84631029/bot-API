@@ -262,10 +262,13 @@ class Favicon(_Base):
         self.set_header("Content-Type", "image/svg+xml")
         self.set_header("Cache-Control", "public, max-age=86400")
         self.set_header("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'")
-        self.write('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">'
-                   '<rect width="64" height="64" rx="18" fill="#0E1116"/>'
-                   '<text x="32" y="34" text-anchor="middle" dominant-baseline="middle" fill="#fff" '
-                   'font-family="Readex Pro,Segoe UI,Arial,sans-serif" font-weight="700" font-size="26">'
+        self.write('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">'  # the store's copper coin
+                   '<defs><radialGradient id="c" cx="35%" cy="30%" r="75%"><stop offset="0" stop-color="#C9743F"/>'
+                   '<stop offset=".55" stop-color="#A5522A"/><stop offset="1" stop-color="#7A3A1A"/></radialGradient></defs>'
+                   '<circle cx="32" cy="32" r="31" fill="url(#c)"/>'
+                   '<circle cx="32" cy="32" r="26.5" fill="none" stroke="#FFECD6" stroke-opacity=".55" stroke-width="1.5"/>'
+                   '<text x="32" y="34" text-anchor="middle" dominant-baseline="middle" fill="#FFF6EC" '
+                   'font-family="IBM Plex Sans Arabic,Segoe UI,Arial,sans-serif" font-weight="700" font-size="22">'
                    f'{mark}</text></svg>')
 
 
