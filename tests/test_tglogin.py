@@ -706,3 +706,27 @@ async def test_an_older_card_order_still_shows_card(env):
     await h.svc.repo.store.set(ORDERS, order.uuid, doc)  # as it was before
     assert (await shop.my_order(order.uuid, user))[1] == "card"
     assert (await h.svc.repo.store.get(ORDERS, order.uuid))["checkout_id"] == "89898989-8989-4989-8989-898989898989"
+
+
+async def test_game_page_wording_follows_the_kind_of_product(env):
+    """A top-up asks for the player ID; a code asks for nothing and says where it shows;
+    a service keeps the owner's own field names and says it starts after paying."""
+    site, _ = env
+    h = site.h
+    shop = h.app.bot_data["shop"]
+    code = await h.svc.catalog.own.create("بطاقة 10", "خدمات", Decimal("40"), Decimal("0"), "instant", [])
+    await h.svc.catalog.own.add_codes(code, "CODE-AAA")
+    service = await h.svc.catalog.own.create("تنين ماكس", "خدمات", Decimal("99"), Decimal("0"), "manual", ["يوزرك في اللعبة"])
+    [cat] = [c for c in await shop.categories() if c["name"] == "خدمات"]
+    assert {p["id"]: p["delivery"] for p in cat["products"]} == {code: "code", service: "service"}
+    provider = [p for p in await h.svc.catalog.all_products() if p.id < code]
+    assert {await shop.delivery_of(p) for p in provider if p.params} == {"id"}
+
+    page = (await site.get(f"/i/{code}")).body.decode()
+    assert '<p class="hint" data-show-for="code">' in page and "الكود يطلع لك مباشرة بعد الدفع" in page
+    assert '<span class="tag" data-show-for="code">' in page and 'data-show-for="service" hidden' in page
+    assert "تأكد من الآيدي" not in page and 'class="card is-bare"' in page
+
+    page = (await site.get(f"/i/{service}")).body.decode()
+    assert '<p class="hint" data-show-for="service">' in page and "نبدأ طلبك بعد الدفع" in page
+    assert 'placeholder="يوزرك في اللعبة"' in page and "5123456789" not in page and "is-bare" not in page

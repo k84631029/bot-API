@@ -25,6 +25,13 @@ STATUS = {
     "accept": ("مكتمل", "ok"),
     "reject": ("مرفوض، ورجع المبلغ", "bad"),
 }
+# How each kind of product reaches the customer, as the game page says it:
+# the tag at the top, the title of step 2, and the note under the fields (icon, text).
+DELIVERY = {
+    "id": ("bolt", "شحن فوري", "بيانات الشحن", "shield", "تأكد من الآيدي، الشحن ينفذ مباشرة وما يتلغى بعد الدفع."),
+    "code": ("bolt", "تسليم فوري", "التسليم", "ticket", "الكود يطلع لك مباشرة بعد الدفع، وتلقاه في طلباتي."),
+    "service": ("clock", "ينفذ بعد الطلب", "بيانات الطلب", "clock", "نبدأ طلبك بعد الدفع، وتتابعه من طلباتي."),
+}
 LEDGER = {
     "order": "طلب", "refund": "استرجاع", "owner_credit": "شحن", "owner_debit": "خصم",
     "transfer_out": "تحويل", "transfer_in": "تحويل وارد", "transfer_refund": "استرجاع تحويل",
@@ -303,6 +310,7 @@ def _pack(p: dict, money, checked: bool) -> str:
     amount, unit = split_amount(p["name"])
     data = (f'data-name="{esc(p["name"])}" data-price-text="{esc(money(p["price"]))}" '
             f'data-fields="{esc(json.dumps(p["fields"], ensure_ascii=False))}" data-kind="{p["qty_kind"]}" '
+            f'data-delivery="{p.get("delivery", "id")}" '
             f'data-min="{p["qty_min"]}" data-max="{p["qty_max"]}" '
             f'data-choices="{esc(json.dumps(p["qty_choices"]))}"'
             + (f' data-stock="{p["stock"]}"' if p.get("stock") is not None else ""))
@@ -315,31 +323,44 @@ def _pack(p: dict, money, checked: bool) -> str:
             f'<span class="pack__check" aria-hidden="true">{icon("check")}</span></label>')
 
 
+def _shown(kind: str, now: str) -> str:
+    """Marks a part that belongs to one kind of product; only the picked pack's kind shows."""
+    return f' data-show-for="{kind}"' + ("" if kind == now else " hidden")
+
+
 def _game(ctx: dict, cat: dict, money, selected: int | None) -> str:
     products = sorted(cat["products"], key=lambda p: p["price"])  # small to big, like a price list
     pick = next((p for p in products if p["id"] == selected), products[0] if products else None)
     packs = "".join(_pack(p, money, p is pick) for p in products)
+    now = pick.get("delivery", "id") if pick else "id"
+    kinds = [k for k in DELIVERY if any(p.get("delivery", "id") == k for p in products)]
     fields = ""
     if pick:
         for i, label in enumerate(pick["fields"]):
-            numeric = ' inputmode="numeric"' if i == 0 else ""
-            hint = "مثال: 5123456789" if i == 0 else label
+            player_id = i == 0 and now == "id"  # the provider's player ID: digits; the owner's fields: their own words
+            numeric = ' inputmode="numeric"' if player_id else ""
+            hint = "مثال: 5123456789" if player_id else label
             fields += (f'<label class="field"><span>{esc(label)}</span><input name="f{i}" required maxlength="120" '
                        f'autocomplete="off" dir="auto"{numeric} placeholder="{esc(hint)}"></label>')
+    single = pick is None or pick["qty_kind"] == "one"
+    bare = single and not fields  # nothing to fill: the card is just the note
+    tags = "".join(f'<span class="tag"{_shown(k, now)}>{icon(DELIVERY[k][0])}{DELIVERY[k][1]}</span>' for k in kinds)
+    titles = "".join(f'<span{_shown(k, now)}>{DELIVERY[k][2]}</span>' for k in kinds)
+    notes = "".join(f'<p class="hint"{_shown(k, now)}>{icon(DELIVERY[k][3])}{DELIVERY[k][4]}</p>' for k in kinds)
     body = f"""
 <div class="wrap page rise">
   <a class="back" href="/games">{icon("chevron")}الألعاب</a>
   <div class="game-hero">{app_icon(cat, "app-ic--lg")}
     <div><h1 dir="auto">{esc(cat["name"])}</h1>
-      <div class="tags"><span class="tag">{icon("bolt")}شحن فوري</span><span class="tag">{icon("box")}{len(products)} باقة</span></div></div>
+      <div class="tags">{tags}<span class="tag">{icon("box")}{len(products)} باقة</span></div></div>
   </div>
   <form class="buy" data-buy novalidate>
     <section class="step"><h2 class="step__t"><span class="step__n">1</span>اختر الباقة</h2>
       <div class="packs" role="radiogroup" aria-label="الباقات">{packs}</div></section>
-    <section class="step"><h2 class="step__t"><span class="step__n">2</span>بيانات الشحن</h2>
-      <div class="card"><div data-fields style="display:grid;gap:14px">{fields}</div>
-        <div data-qty><input type="hidden" name="qty" value="1"></div>
-        <p class="hint">{icon("shield")}تأكد من الآيدي، الشحن ينفذ مباشرة وما يتلغى بعد الدفع.</p>
+    <section class="step"><h2 class="step__t"><span class="step__n">2</span>{titles}</h2>
+      <div class="card{" is-bare" if bare else ""}" data-buy-card><div data-fields-box>{fields}</div>
+        <div data-qty{" hidden" if single else ""}><input type="hidden" name="qty" value="1"></div>
+        {notes}
         <p class="form-error" data-error role="alert"></p></div></section>
     <div class="buybar"><div class="buybar__in">
       <div class="buybar__sum"><small data-sel-name dir="auto">{esc(pick["name"] if pick else "")}</small>

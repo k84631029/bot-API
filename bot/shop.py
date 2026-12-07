@@ -169,8 +169,17 @@ class ShopService:
             "fields": [field_label(label, i, is_own_id(p.id)) for i, label in enumerate(p.params)],
             "category_key": category_key(p.category_name),
             "stock": await self.stock_of(p),
+            "delivery": await self.delivery_of(p),
         }
         return info
+
+    async def delivery_of(self, p: Product) -> str:
+        """How the customer gets it, for the wording on the page: "id" a top-up to the
+        player ID they type, "code" a code shown after paying, "service" the owner does it."""
+        if is_own_id(p.id):
+            item = await self.catalog.own.get(p.id) if self.catalog.own is not None else None
+            return "service" if item is not None and item.kind == "manual" else "code"
+        return "id" if p.params else "code"
 
     async def stock_of(self, p: Product) -> int | None:
         """How many can be bought now: the codes left of an own instant product; None: no limit."""

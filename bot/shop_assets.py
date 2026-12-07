@@ -288,6 +288,11 @@ p{margin:0}
 .pack:has(input:checked) .pack__check .ic{opacity:1}
 .pack:has(input:focus-visible){outline:2.5px solid var(--primary);outline-offset:3px}
 .card{background:var(--surface);border-radius:var(--r-card);padding:18px;border:1px solid var(--line);box-shadow:var(--shadow);display:grid;gap:14px}
+.buy [data-fields-box]{display:grid;gap:14px}
+.buy [data-fields-box]:empty{display:none}
+/* nothing to fill (a code): the card is only the note on how it arrives */
+.card.is-bare{background:var(--sunk);border:1.5px dashed var(--line-2);box-shadow:none;padding:14px 16px}
+.card.is-bare .hint{color:var(--ink-2)}
 /* the buy bar follows the form and sticks above the tabs while it scrolls,
    so it never covers the player ID field at the end */
 .buybar{position:sticky;bottom:calc(var(--tabbar) + env(safe-area-inset-bottom));z-index:25;margin:10px -16px 0;
@@ -720,17 +725,24 @@ APP_JS = r"""
   // game page: pick a package, fill the ID, buy or add to the cart
   var buy = document.querySelector("[data-buy]");
   if (buy) {
-    var err = buy.querySelector("[data-error]"), fieldsBox = buy.querySelector("[data-fields]");
+    var err = buy.querySelector("[data-error]"), fieldsBox = buy.querySelector("[data-fields-box]");
     var qtyBox = buy.querySelector("[data-qty]"), priceEl = document.querySelector("[data-price]");
-    var selName = document.querySelector("[data-sel-name]"), go = "buy", timer;
+    var selName = document.querySelector("[data-sel-name]"), card = buy.querySelector("[data-buy-card]"), go = "buy", timer;
+    var shape = function (p) { return p.dataset.fields + "|" + p.dataset.delivery; };
+    var fit = function (p) {  // the wording and the card for this pack's kind (a top-up, a code, a service)
+      document.querySelectorAll("[data-show-for]").forEach(function (el) { el.hidden = el.dataset.showFor !== p.dataset.delivery; });
+      qtyBox.hidden = p.dataset.kind === "one";
+      card.classList.toggle("is-bare", qtyBox.hidden && !fieldsBox.children.length);
+    };
     var picked = function () { return buy.querySelector("input[name=pid]:checked"); };
     var drawFields = function (p) {
       var labels = JSON.parse(p.dataset.fields || "[]"), old = [];
       fieldsBox.querySelectorAll("input").forEach(function (i) { old.push(i.value); });
       var html = "";
       labels.forEach(function (l, i) {
+        var pid = i === 0 && p.dataset.delivery === "id";  // the provider's player ID; the owner's fields keep their own words
         html += '<label class="field"><span>' + esc(l) + '</span><input name="f' + i + '" required maxlength="120" autocomplete="off" dir="auto"' +
-          (i === 0 ? ' inputmode="numeric"' : "") + ' placeholder="' + esc(i === 0 ? "مثال: 5123456789" : l) + '" value="' + esc(old[i] || "") + '"></label>';
+          (pid ? ' inputmode="numeric"' : "") + ' placeholder="' + esc(pid ? "مثال: 5123456789" : l) + '" value="' + esc(old[i] || "") + '"></label>';
       });
       fieldsBox.innerHTML = html;
       var kind = p.dataset.kind;
@@ -766,9 +778,10 @@ APP_JS = r"""
       if (!p) return;
       priceEl.textContent = p.dataset.priceText;
       selName.textContent = p.dataset.name;
-      if (p.dataset.fields !== fieldsBox.dataset.current || p.dataset.kind !== "one" || qtyBox.dataset.kind !== "one") {
-        drawFields(p); fieldsBox.dataset.current = p.dataset.fields; qtyBox.dataset.kind = p.dataset.kind;
+      if (shape(p) !== fieldsBox.dataset.current || p.dataset.kind !== "one" || qtyBox.dataset.kind !== "one") {
+        drawFields(p); fieldsBox.dataset.current = shape(p); qtyBox.dataset.kind = p.dataset.kind;
       }
+      fit(p);
       if (history.replaceState) history.replaceState(null, "", "/i/" + p.value);
     };
     buy.addEventListener("change", function (e) { if (e.target.name === "pid") { err.textContent = ""; select(e.target); } });
@@ -778,7 +791,11 @@ APP_JS = r"""
       var it = item();
       if (!it.pid) { err.textContent = "اختر الباقة أول."; return; }
       for (var i = 0; i < it.values.length; i++) {
-        if (!it.values[i]) { err.textContent = "اكتب " + (i === 0 ? "ايدي اللاعب" : "البيانات المطلوبة") + "."; buy.elements["f" + i].focus(); return; }
+        if (!it.values[i]) {
+          var p0 = picked(), label = JSON.parse(p0.dataset.fields || "[]")[i] || "";
+          err.textContent = i === 0 && p0.dataset.delivery === "id" ? "اكتب ايدي اللاعب." : "عبّ خانة «" + label + "».";
+          buy.elements["f" + i].focus(); return;
+        }
       }
       var q = buy.elements.qty;
       if (q.type === "number" && (it.qty < +q.min || it.qty > +q.max)) { err.textContent = "الكمية من " + q.min + " إلى " + q.max + "."; return; }
@@ -797,7 +814,7 @@ APP_JS = r"""
       if (go === "buy") location.href = "/cart"; else toast("انضاف للسلة ✓");
     });
     var first = picked();
-    if (first) { fieldsBox.dataset.current = first.dataset.fields; qtyBox.dataset.kind = first.dataset.kind; if (first.dataset.kind !== "one") drawFields(first); }
+    if (first) { fieldsBox.dataset.current = shape(first); qtyBox.dataset.kind = first.dataset.kind; if (first.dataset.kind !== "one") drawFields(first); fit(first); }
   }
 
   // cart
