@@ -28,8 +28,14 @@ log = logging.getLogger(__name__)
 INITIATE_PATHS = ("/api/v1/payment/initiate", "/api/v1/payment-gateway/initiate")
 STATUS_PATH = "/api/v1/payment/status"
 _NOT_THERE = (404, 405)
-# Transaction kinds that must never add money to a wallet.
-NOT_A_PAYMENT = {"Refund", "Void", "Authorization", "Reversal", "Chargeback"}
+# Transaction kinds that must never add money to a wallet. The docs list Purchase,
+# Authorization, Capture, Refund and Void; we always pay at once (auth "N"), so
+# only a Purchase is money in (a Capture would follow an Authorization we never ask for).
+NOT_A_PAYMENT = {"Refund", "Void", "Authorization", "Capture", "Reversal", "Chargeback"}
+# What EdfaPay's status answers mean (checkout status: PAID / FAILED / ACTIVE; the
+# transaction search: paymentStatus APPROVED / DECLINED, transactionStatus SUCCESS / FAILED).
+_PAID = {"PAID", "APPROVED", "SUCCESS"}
+_FAILED = {"FAILED", "DECLINED"}
 
 
 class EdfaPayError(Exception):
@@ -75,14 +81,28 @@ class EdfaPay:
             message = data.get("message") if isinstance(data, dict) else ""
             raise EdfaPayError(f"HTTP {resp.status_code}: {str(message)[:300]}", resp.status_code)
         info = data.get("data") if isinstance(data.get("data"), dict) else {}
-        order = info.get("order") if isinstance(info.get("order"), dict) else {}
+        content = info.get("content")
+        if isinstance(content, list):  # the transaction-search shape: our order among the results
+            mine = [c for c in content if isinstance(c, dict) and str(c.get("orderId") or "") == order_id]
+            if not mine:
+                return None
+            item = mine[0]
+            pay = str(item.get("paymentStatus") or "").upper()
+            txn_state = str(item.get("transactionStatus") or "").upper()
+            status = ("PAID" if pay == "APPROVED" and txn_state in ("SUCCESS", "") else
+                      "FAILED" if pay in _FAILED or txn_state in _FAILED else "ACTIVE")
+            raw_amount, txn, reason = item.get("amount"), item.get("transactionId"), item.get("declineReason")
+        else:
+            order = info.get("order") if isinstance(info.get("order"), dict) else {}
+            word = str(info.get("status") or "").strip().upper()
+            status = "PAID" if word in _PAID else "FAILED" if word in _FAILED else (word or "ACTIVE")
+            raw_amount, txn, reason = order.get("amount"), info.get("transactionId"), info.get("reason")
         try:
-            amount = to_decimal(order.get("amount")).quantize(CENT) if order.get("amount") is not None else None
+            amount = to_decimal(raw_amount).quantize(CENT) if raw_amount is not None else None
         except (InvalidAmount, ArithmeticError, ValueError, TypeError):
             amount = None
-        return {"status": str(info.get("status") or "").strip().upper()[:20], "amount": amount,
-                "txn": str(info.get("transactionId") or "").strip()[:64],
-                "reason": str(info.get("reason") or "")[:200]}
+        return {"status": status[:20], "amount": amount, "txn": str(txn or "").strip()[:64],
+                "reason": str(reason or "")[:200]}
 
     async def _first(self, body: dict) -> dict:
         for path in INITIATE_PATHS:

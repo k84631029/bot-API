@@ -256,6 +256,8 @@ class PaymentService:
                 except asyncio.TimeoutError:
                     log.info("EdfaPay status of %s: no answer in time", order_id)
                     break
+                if info and info["status"] in ("PAID", "FAILED"):
+                    log.info("EdfaPay status of %s: %s %s", order_id, info["status"], info["amount"])
                 if info and info["status"] == "FAILED" and attempt == topup.attempts:
                     declined = True  # the latest try; an older one may still have been paid
                     if not topup.last_error:

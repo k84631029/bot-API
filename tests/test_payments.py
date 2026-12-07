@@ -578,3 +578,39 @@ async def test_the_minute_job_finds_a_paid_invoice(p):
     assert await p.pay.confirm_open() == 1
     assert await balance(p, CUSTOMER) == Decimal("50.00")
     assert await p.pay.confirm_open() == 0  # paid: not asked again
+
+
+async def test_status_answers_in_either_shape():
+    """EdfaPay documents two ways to ask: the checkout status (PAID / FAILED /
+    ACTIVE, the order's amount) and the transaction search (paymentStatus and
+    transactionStatus per transaction). Both are understood."""
+    from bot.edfapay import EdfaPay
+
+    answers = {}
+
+    def handle(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json={"code": 200, "message": "Success",
+                                         "data": answers[request.url.params["orderId"]]})
+
+    g = EdfaPay("k", "s", transport=httpx.MockTransport(handle))
+    answers["a-1"] = {"status": "PAID", "order": {"number": "a-1", "amount": 50}, "transactionId": "t1"}
+    answers["b-1"] = {"content": [{"orderId": "b-1", "amount": "25.00", "transactionId": "t2",
+                                   "paymentStatus": "APPROVED", "transactionStatus": "SUCCESS"}]}
+    answers["c-1"] = {"content": [{"orderId": "c-1", "amount": "25.00", "paymentStatus": "DECLINED",
+                                   "transactionStatus": "FAILED", "declineReason": "Card frozen"}]}
+    answers["d-1"] = {"content": [{"orderId": "zzz", "amount": "25.00", "paymentStatus": "APPROVED"}]}
+    answers["e-1"] = {"status": "ACTIVE", "order": {"number": "e-1", "amount": 50}}
+    assert await g.status("a-1") == {"status": "PAID", "amount": Decimal("50.00"), "txn": "t1", "reason": ""}
+    assert await g.status("b-1") == {"status": "PAID", "amount": Decimal("25.00"), "txn": "t2", "reason": ""}
+    assert (await g.status("c-1"))["status"] == "FAILED" and (await g.status("c-1"))["reason"] == "Card frozen"
+    assert await g.status("d-1") is None  # someone else's order: never counted as ours
+    assert (await g.status("e-1"))["status"] == "ACTIVE"
+    await g.aclose()
+
+
+async def test_a_capture_never_credits(p):
+    tid = await open_invoice(p)
+    await web.pay(p.pay, tid, VALID_FORM)
+    raw, sig = signed(f"{tid}-1", kind="CAPTURE", txn="cap-1")
+    assert (await p.pay.handle_notice(raw, sig))[1]["result"] == "refund"
+    assert await balance(p, CUSTOMER) == Decimal("0")
