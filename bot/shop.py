@@ -165,12 +165,14 @@ class ShopService:
             "qty_kind": p.qty.kind,
             "qty_choices": list(p.qty.choices[:MAX_QTY_CHOICES]),
             "qty_min": p.qty.min,
-            "qty_max": p.qty.max,
+            "qty_max": p.qty.max,  # codes: no more than are left (below)
             "fields": [field_label(label, i, is_own_id(p.id)) for i, label in enumerate(p.params)],
             "category_key": category_key(p.category_name),
             "stock": await self.stock_of(p),
             "delivery": await self.delivery_of(p),
         }
+        if info["stock"] is not None and p.qty.kind == "range":
+            info["qty_max"] = max(1, min(p.qty.max, info["stock"]))
         return info
 
     async def delivery_of(self, p: Product) -> str:

@@ -168,15 +168,20 @@ class OrderService:
             if current is not None and current.status == "manual":
                 await self.notify_manual(current)
             return PlaceResult(current or order)
-        code = await self.own.claim(order.product_id, order.uuid) if item is not None else None
-        if code is None:
+        current = await self.repo.get_order(order.uuid)
+        if current is not None and current.is_final:  # a retry after it ended: take nothing more
+            return PlaceResult(current)
+        count = max(1, int(order.qty or 1))  # one code per unit, all in this order
+        codes = await self.own.claim_many(order.product_id, order.uuid, count) if item is not None else None
+        if codes is None:
             final = await self.repo.finalize(order.uuid, "reject", error="out_of_stock")
-            await self.alert_owner(f"⚠️ نفدت أكواد «{order.product_name}»، وانرفض طلب ورجع المبلغ للعميل.\n"
-                                   "أضف أكواد من لوحة المالك ← منتجاتي.")
+            short = (f"⚠️ ما كفت أكواد «{order.product_name}» لطلب فيه {count}، وانرفض ورجع المبلغ للعميل."
+                     if count > 1 else f"⚠️ نفدت أكواد «{order.product_name}»، وانرفض طلب ورجع المبلغ للعميل.")
+            await self.alert_owner(short + "\nأضف أكواد من لوحة المالك ← منتجاتي.")
             return PlaceResult(final or await self.repo.get_order(order.uuid))
-        final = await self.repo.finalize(order.uuid, "accept", replay=[code])
+        final = await self.repo.finalize(order.uuid, "accept", replay=codes)
         left = await self.own.stock(order.product_id)
-        if left in (0, LOW_STOCK):
+        if left == 0 or left <= LOW_STOCK < left + count:  # just ran out, or just got low
             await self.alert_owner(f"📦 باقي {left} كود من «{order.product_name}»."
                                    + (" المنتج صار غير متوفر لين تضيف أكواد." if left == 0 else ""))
         return PlaceResult(final or await self.repo.get_order(order.uuid))

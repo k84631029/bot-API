@@ -11,7 +11,7 @@ import re
 from datetime import timedelta, timezone
 from urllib.parse import quote
 
-from .own import is_balance_id
+from .own import is_balance_id, is_own_id
 from .shop_assets import APP_CSS, APP_JS
 
 ASSET_VERSION = hashlib.sha1((APP_CSS + APP_JS).encode()).hexdigest()[:10]
@@ -31,6 +31,15 @@ DELIVERY = {
     "id": ("bolt", "شحن فوري", "بيانات الشحن", "shield", "تأكد من الآيدي، الشحن ينفذ مباشرة وما يتلغى بعد الدفع."),
     "code": ("bolt", "تسليم فوري", "التسليم", "ticket", "الكود يطلع لك مباشرة بعد الدفع، وتلقاه في طلباتي."),
     "service": ("clock", "ينفذ بعد الطلب", "بيانات الطلب", "clock", "نبدأ طلبك بعد الدفع، وتتابعه من طلباتي."),
+}
+# The details sheet of a pack (the eye button): how it arrives, and what to check before paying.
+DETAILS = {
+    "id": ("الشحن يتنفذ تلقائياً بعد الدفع على الآيدي اللي تكتبه، ويوصل لحسابك في اللعبة. تتابع حالته من طلباتي.",
+           "تأكد من الآيدي قبل الدفع، لأن الشحن ما يتلغى بعد ما يتنفذ."),
+    "code": ("بعد الدفع يطلع لك الكود في صفحة الطلب وفي طلباتي، وتنسخه بضغطة.",
+             "الكود ما يتلغى ولا ينرد بعد ما يطلع لك."),
+    "service": ("بعد الدفع يوصلنا طلبك وننفذه بأنفسنا. يبقى «قيد التنفيذ» لين نخلصه، وبعدها يصير «مكتمل» في طلباتي.",
+                "تأكد من البيانات اللي تكتبها قبل الدفع."),
 }
 LEDGER = {
     "order": "طلب", "refund": "استرجاع", "owner_credit": "شحن", "owner_debit": "خصم",
@@ -67,6 +76,8 @@ _ICONS = {
     "send": '<path d="M10 14L21 3M21 3l-6.5 18a.55.55 0 0 1-1 0L10 14l-7-3.5a.55.55 0 0 1 0-1L21 3"/>',
     "logout": '<path d="M14 8V6a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h7a2 2 0 0 0 2-2v-2"/><path d="M9 12h12l-3-3m0 6l3-3"/>',
     "check": '<path d="M5 12l5 5L20 7"/>',
+    "eye": '<path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z"/><circle cx="12" cy="12" r="3"/>',
+    "x": '<path d="M6 6l12 12M18 6L6 18"/>',
     "copy": '<rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/>',
     "clock": '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
     "receipt": '<path d="M5 21V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v16l-3-2-2 2-2-2-2 2-2-2-3 2"/><path d="M9 8h6M9 12h6"/>',
@@ -317,10 +328,68 @@ def _pack(p: dict, money, checked: bool) -> str:
     prefix = "من " if p["qty_kind"] != "one" else ""
     big = (f'<span class="pack__amt" dir="ltr">{esc(amount)}</span><span class="pack__unit" dir="auto">{esc(unit)}</span>'
            if amount else f'<span class="pack__amt" style="font-size:17px;line-height:24px" dir="auto">{esc(unit)}</span>')
-    return (f'<label class="pack"><input type="radio" name="pid" value="{p["id"]}" {data}{" checked" if checked else ""}>'
+    # The eye button sits beside the label, not in it: tapping it opens the details without picking the pack.
+    return (f'<div class="pack-slot"><label class="pack"><input type="radio" name="pid" value="{p["id"]}" {data}'
+            f'{" checked" if checked else ""}>'
             f'<span class="pack__coin" aria-hidden="true">{icon("coin")}</span>{big}'
             f'<span class="pack__price">{prefix}{esc(money(p["price"]))}</span>'
-            f'<span class="pack__check" aria-hidden="true">{icon("check")}</span></label>')
+            f'<span class="pack__check" aria-hidden="true">{icon("check")}</span></label>'
+            f'<button class="pack__info" type="button" data-sheet-open="{p["id"]}" aria-label="تفاصيل {esc(p["name"])}">'
+            f'{icon("eye")}</button></div>')
+
+
+def _details(p: dict, money) -> str:
+    """What the eye button shows: the pack, how it arrives, what we need, how many, and before paying."""
+    kind = p.get("delivery", "id")
+    many = p["qty_kind"] == "range"
+    price = esc(money(p["price"]))
+    if many and is_own_id(p["id"]):
+        price_line = f'{price} <small>للوحدة</small>'
+    elif p["qty_kind"] != "one":
+        price_line = f'<small>من</small> {price}'
+    else:
+        price_line = price
+    how, check = DETAILS[kind]
+    if kind == "code" and many:
+        how += " لو طلبت أكثر من واحد، كل كود يطلع في مربع لحاله."
+    need = ("ما يحتاج منك أي بيانات." if not p["fields"]
+            else "، ".join(f"«{esc(label)}»" for label in p["fields"]))
+    if p["qty_kind"] == "one":
+        qty = "واحد في كل طلب، وتقدر تضيف غيره للسلة."
+    elif p["qty_kind"] == "choices":
+        qty = "تختار الكمية من القائمة."
+    elif is_own_id(p["id"]):
+        qty = f'تختار من 1 إلى <bdi class="num">{p["qty_max"]}</bdi> في الطلب الواحد.'
+        if p.get("stock") is not None:
+            qty += f' المتوفر الحين: <bdi class="num">{p["stock"]}</bdi>.'
+    else:
+        qty = (f'من <bdi class="num">{p["qty_min"]}</bdi> إلى <bdi class="num">{p["qty_max"]}</bdi>، '
+               "والسعر يتغير حسب الكمية.")
+    check += ' ولو ما تنفذ الطلب لأي سبب، يرجع المبلغ كامل لرصيدك. <a href="/refund">سياسة الاسترداد</a>'
+
+    def row(ic: str, title: str, text: str) -> str:
+        return f'<div><span class="dfacts__ic">{icon(ic)}</span><dt>{title}</dt><dd>{text}</dd></div>'
+
+    tag = DELIVERY[kind]
+    return (f'<template data-sheet-for="{p["id"]}">'
+            f'<h2 class="sheet__t" id="sheet-t" dir="auto">{esc(p["name"])}</h2>'
+            f'<div class="sheet__meta"><b class="sheet__price">{price_line}</b>'
+            f'<span class="tag">{icon(tag[0])}{tag[1]}</span></div>'
+            '<dl class="dfacts">'
+            + row(tag[3] if kind != "id" else "bolt", "طريقة التسليم", how)
+            + row("receipt", "المطلوب منك", need)
+            + row("box", "الكمية", qty)
+            + row("shield", "قبل الدفع", check)
+            + "</dl></template>")
+
+
+_SHEET = ('<div class="sheet" data-sheet hidden><div class="sheet__scrim" data-sheet-close></div>'
+          '<section class="sheet__panel" role="dialog" aria-modal="true" aria-labelledby="sheet-t" tabindex="-1">'
+          '<span class="sheet__grab" aria-hidden="true"></span>'
+          f'<button class="sheet__x" type="button" data-sheet-close aria-label="إغلاق">{icon("x")}</button>'
+          '<div class="sheet__body" data-sheet-body></div>'
+          '<div class="sheet__foot"><button class="btn btn--primary btn--block" type="button" data-sheet-pick>'
+          f'{icon("check")}اختر هذي الباقة</button></div></section></div>')
 
 
 def _shown(kind: str, now: str) -> str:
@@ -332,6 +401,7 @@ def _game(ctx: dict, cat: dict, money, selected: int | None) -> str:
     products = sorted(cat["products"], key=lambda p: p["price"])  # small to big, like a price list
     pick = next((p for p in products if p["id"] == selected), products[0] if products else None)
     packs = "".join(_pack(p, money, p is pick) for p in products)
+    details = "".join(_details(p, money) for p in products)
     now = pick.get("delivery", "id") if pick else "id"
     kinds = [k for k in DELIVERY if any(p.get("delivery", "id") == k for p in products)]
     fields = ""
@@ -369,7 +439,9 @@ def _game(ctx: dict, cat: dict, money, selected: int | None) -> str:
       <button class="btn btn--primary" type="submit" name="go" value="buy">{icon("bolt")}اشحن الحين</button>
     </div></div>
   </form>
-</div>"""
+  {details}
+</div>
+{_SHEET}"""
     return shell(ctx, cat["name"], body, "games")
 
 

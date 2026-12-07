@@ -287,6 +287,51 @@ p{margin:0}
 .pack:has(input:checked) .pack__check{background:var(--primary);border-color:var(--primary);animation:pop .25s var(--ease)}
 .pack:has(input:checked) .pack__check .ic{opacity:1}
 .pack:has(input:focus-visible){outline:2.5px solid var(--primary);outline-offset:3px}
+/* the eye beside a pack: its details in a sheet, without picking it */
+.pack-slot{position:relative;display:grid}
+.pack__info{position:absolute;z-index:2;bottom:8px;inset-inline-end:8px;display:grid;place-items:center;width:36px;height:36px;
+  border:0;border-radius:50%;color:var(--ink-2);background:var(--sunk);cursor:pointer;transition:color .15s,background-color .15s}
+.pack__info .ic{width:18px;height:18px}
+.pack__info:hover{color:var(--primary);background:var(--primary-tint)}
+/* how many: minus, the number, plus */
+.stepper{display:grid;grid-template-columns:52px minmax(0,1fr) 52px;height:52px;border:1.5px solid var(--line-2);border-radius:var(--r-field);
+  overflow:hidden;background:var(--surface);transition:border-color .15s,box-shadow .15s}
+.stepper:focus-within{border-color:var(--primary);box-shadow:0 0 0 4px var(--primary-tint)}
+.stepper button{display:grid;place-items:center;border:0;color:var(--primary);background:var(--sunk);cursor:pointer;transition:background-color .15s,color .15s}
+.stepper button .ic{width:20px;height:20px}
+.stepper button:hover{background:var(--primary-tint)}
+.stepper button:disabled{color:#C8B394;background:var(--sunk);cursor:not-allowed}
+.field .stepper input{height:auto;border:0;border-radius:0;padding:0;text-align:center;font:700 19px/1 var(--f-num);box-shadow:none;
+  -moz-appearance:textfield;appearance:textfield}
+.stepper input::-webkit-inner-spin-button,.stepper input::-webkit-outer-spin-button{-webkit-appearance:none;margin:0}
+.field small{color:var(--muted);font-weight:500}
+/* a pack's details: a sheet from the bottom, about half the screen */
+.sheet{position:fixed;inset:0;z-index:90;display:flex;align-items:flex-end;justify-content:center}
+.sheet__scrim{position:absolute;inset:0;background:rgba(42,30,22,.5);opacity:0;transition:opacity .22s}
+.sheet__panel{position:relative;outline:0;display:grid;grid-template-rows:auto minmax(0,1fr) auto;width:100%;max-width:560px;max-height:min(70vh,640px);
+  border-radius:24px 24px 0 0;background:var(--bg);box-shadow:0 -16px 40px -16px rgba(42,30,22,.5);
+  transform:translateY(100%);transition:transform .26s var(--ease)}
+.sheet.is-open .sheet__scrim{opacity:1}
+.sheet.is-open .sheet__panel{transform:none}
+.sheet__grab{width:44px;height:5px;margin:10px auto 2px;border-radius:5px;background:var(--line-2)}
+.sheet__x{position:absolute;top:12px;inset-inline-end:12px;display:grid;place-items:center;width:40px;height:40px;border:0;border-radius:50%;
+  color:var(--ink-2);background:var(--sunk);cursor:pointer;transition:background-color .15s,color .15s}
+.sheet__x:hover{background:var(--primary-tint);color:var(--primary)}
+.sheet__x .ic{width:18px;height:18px}
+.sheet__body{overflow-y:auto;overscroll-behavior:contain;padding:8px 20px 18px}
+.sheet__t{font-size:21px;line-height:30px;padding-inline-end:48px}
+.sheet__meta{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;margin-top:6px}
+.sheet__price{font:700 19px/28px var(--f-num);color:var(--primary)}
+.sheet__price small{font:500 13px/1 var(--f-text);color:var(--muted)}
+.sheet__foot{padding:12px 20px calc(14px + env(safe-area-inset-bottom));border-top:1px solid var(--line);background:var(--surface)}
+.dfacts{margin:14px 0 0}
+.dfacts>div{display:grid;grid-template-columns:38px minmax(0,1fr);column-gap:12px;padding:13px 0;border-top:1px solid var(--line)}
+.dfacts__ic{grid-row:span 2;display:grid;place-items:center;width:38px;height:38px;border-radius:50%;background:var(--primary-tint);color:var(--primary)}
+.dfacts__ic .ic{width:18px;height:18px}
+.dfacts dt{font:700 15px/22px var(--f-text);color:var(--ink)}
+.dfacts dd{margin:2px 0 0;color:var(--ink-2);font-size:14px;line-height:23px}
+.dfacts dd a{color:var(--primary);font-weight:600;text-decoration:underline;text-underline-offset:3px}
+.no-scroll,.no-scroll body{overflow:hidden}
 .card{background:var(--surface);border-radius:var(--r-card);padding:18px;border:1px solid var(--line);box-shadow:var(--shadow);display:grid;gap:14px}
 .buy [data-fields-box]{display:grid;gap:14px}
 .buy [data-fields-box]:empty{display:none}
@@ -538,6 +583,11 @@ p{margin:0}
   .page__title{font-size:34px;line-height:46px;margin-bottom:24px}
   .tiles{grid-template-columns:repeat(6,minmax(0,1fr));gap:18px}
   .page>.search{max-width:560px}
+  .sheet{align-items:center;padding:24px}
+  .sheet__panel{border-radius:24px;max-height:min(80vh,680px);opacity:0;transform:translateY(16px);
+    transition:transform .22s var(--ease),opacity .22s}
+  .sheet.is-open .sheet__panel{opacity:1}
+  .sheet__grab{visibility:hidden;height:2px}
   /* home: the ticket gets room for its coins; the packs wrap instead of scrolling */
   .home{padding-top:28px;padding-bottom:64px}
   .hero{--pad:44px;grid-template-columns:minmax(0,1fr) auto;column-gap:40px}
@@ -607,6 +657,7 @@ APP_JS = r"""
     clearTimeout(t._h); t._h = setTimeout(function () { t.classList.remove("on"); }, 2400);
   }
   function esc(s) { var d = document.createElement("div"); d.textContent = s == null ? "" : String(s); return d.innerHTML; }
+  var PLUS = '<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>', MINUS = '<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M5 12h14"/></svg>';
   function uid() {
     if (window.crypto && crypto.randomUUID) return crypto.randomUUID();
     return "xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g, function (c) {
@@ -747,8 +798,10 @@ APP_JS = r"""
       fieldsBox.innerHTML = html;
       var kind = p.dataset.kind;
       if (kind === "range") {
-        qtyBox.innerHTML = '<label class="field"><span>الكمية (من ' + p.dataset.min + " إلى " + p.dataset.max + ')</span><input name="qty" type="number" inputmode="numeric" min="' +
-          p.dataset.min + '" max="' + p.dataset.max + '" value="' + p.dataset.min + '"></label>';
+        qtyBox.innerHTML = '<div class="field"><span id="qty-l">الكمية <small>(من ' + p.dataset.min + " إلى " + p.dataset.max + ')</small></span>' +
+          '<div class="stepper"><button type="button" data-step="1" aria-label="زيادة">' + PLUS + '</button>' +
+          '<input name="qty" type="number" inputmode="numeric" aria-labelledby="qty-l" min="' + p.dataset.min + '" max="' + p.dataset.max +
+          '" value="' + p.dataset.min + '"><button type="button" data-step="-1" aria-label="نقص">' + MINUS + "</button></div></div>";
       } else if (kind === "choices") {
         var opts = JSON.parse(p.dataset.choices || "[]").map(function (n) { return '<option value="' + n + '">' + n + "</option>"; }).join("");
         qtyBox.innerHTML = '<label class="field"><span>الكمية</span><select name="qty">' + opts + "</select></label>";
@@ -756,8 +809,25 @@ APP_JS = r"""
         qtyBox.innerHTML = '<input type="hidden" name="qty" value="1">';
       }
       var q = buy.elements.qty;
-      if (q && q.type !== "hidden") { q.addEventListener("input", reprice); q.addEventListener("change", reprice); }
+      if (q && q.type !== "hidden") { q.addEventListener("input", reprice); q.addEventListener("change", reprice); q.addEventListener("input", ends); }
+      ends();
     };
+    // the stepper's buttons stop at the limits
+    var ends = function () {
+      var q = buy.elements.qty;
+      if (!q || q.type !== "number") return;
+      var n = parseInt(q.value, 10) || 0;
+      qtyBox.querySelectorAll("[data-step]").forEach(function (b) {
+        b.disabled = +b.dataset.step > 0 ? n >= +q.max : n <= +q.min;
+      });
+    };
+    buy.addEventListener("click", function (e) {
+      var b = e.target.closest("[data-step]");
+      if (!b) return;
+      var q = buy.elements.qty, n = (parseInt(q.value, 10) || +q.min) + +b.dataset.step;
+      q.value = Math.max(+q.min, Math.min(+q.max, n));
+      q.dispatchEvent(new Event("input", { bubbles: true }));
+    });
     var item = function () {
       var p = picked(), values = [];
       for (var i = 0; buy.elements["f" + i]; i++) values.push(buy.elements["f" + i].value.trim());
@@ -815,6 +885,50 @@ APP_JS = r"""
     });
     var first = picked();
     if (first) { fieldsBox.dataset.current = shape(first); qtyBox.dataset.kind = first.dataset.kind; if (first.dataset.kind !== "one") drawFields(first); fit(first); }
+  }
+
+  // a pack's details (the eye): a sheet from the bottom; "pick this pack" picks it and closes
+  var sheet = document.querySelector("[data-sheet]");
+  if (sheet) {
+    var sheetBody = sheet.querySelector("[data-sheet-body]"), opener = null, sheetPid = "", sheetTimer;
+    var closeSheet = function () {
+      if (sheet.hidden) return;
+      sheet.classList.remove("is-open");
+      document.documentElement.classList.remove("no-scroll");
+      clearTimeout(sheetTimer);
+      sheetTimer = setTimeout(function () { sheet.hidden = true; sheetBody.innerHTML = ""; }, 260);
+      if (opener) opener.focus();
+    };
+    var openSheet = function (btn) {
+      var t = document.querySelector('template[data-sheet-for="' + btn.dataset.sheetOpen + '"]');
+      if (!t) return;
+      clearTimeout(sheetTimer);
+      opener = btn; sheetPid = btn.dataset.sheetOpen;
+      sheetBody.innerHTML = ""; sheetBody.appendChild(t.content.cloneNode(true)); sheetBody.scrollTop = 0;
+      sheet.hidden = false;
+      document.documentElement.classList.add("no-scroll");
+      requestAnimationFrame(function () { requestAnimationFrame(function () { sheet.classList.add("is-open"); }); });
+      sheet.querySelector(".sheet__panel").focus();  // the reader hears the pack's name; Tab goes on from here
+    };
+    document.addEventListener("click", function (e) {
+      var open = e.target.closest("[data-sheet-open]");
+      if (open) { e.preventDefault(); openSheet(open); return; }
+      if (e.target.closest("[data-sheet-close]")) closeSheet();
+    });
+    sheet.querySelector("[data-sheet-pick]").addEventListener("click", function () {
+      var r = document.querySelector('input[name=pid][value="' + sheetPid + '"]');
+      if (r && !r.checked) { r.checked = true; r.dispatchEvent(new Event("change", { bubbles: true })); }
+      closeSheet();
+    });
+    document.addEventListener("keydown", function (e) {
+      if (sheet.hidden) return;
+      if (e.key === "Escape") { closeSheet(); return; }
+      if (e.key !== "Tab") return;  // keep the keyboard inside the sheet while it is open
+      var f = sheet.querySelectorAll("button, a[href]"), first = f[0], last = f[f.length - 1];
+      var at = document.activeElement;
+      if (e.shiftKey && (at === first || at === sheet.querySelector(".sheet__panel"))) { e.preventDefault(); last.focus(); }
+      else if (!e.shiftKey && at === last) { e.preventDefault(); first.focus(); }
+    });
   }
 
   // cart

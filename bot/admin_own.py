@@ -4,7 +4,7 @@ from __future__ import annotations
 from . import admin_pages as A
 from .admin_web import _Admin, _who
 from .money import InvalidAmount, parse_user_amount
-from .own import KINDS, MAX_CODES_AT_ONCE, MAX_FIELDS, OwnCatalog, is_balance_id, is_own_id
+from .own import KINDS, MAX_CODES_AT_ONCE, MAX_FIELDS, MAX_QTY, OwnCatalog, clean_max_qty, is_balance_id, is_own_id
 from .shop_pages import esc, when
 
 KIND_NAMES = {"instant": "⚡ تسليم فوري (أكواد)", "manual": "✋ تسليم يدوي"}
@@ -15,6 +15,11 @@ def _textarea(name: str, label: str, value: str = "", rows: int = 4, placeholder
     return (f'<label class="field"><span>{esc(label)}</span><textarea name="{name}" rows="{rows}" '
             f'placeholder="{esc(placeholder)}"{" required" if required else ""} dir="{"ltr" if ltr else "auto"}" '
             f'autocomplete="off">{esc(value)}</textarea></label>')
+
+
+def _max_qty(value: int = 1) -> str:
+    return A.field("max_qty", f"أعلى كمية في الطلب الواحد (1 = حبة وحدة، لين {MAX_QTY})", value=str(value),
+                   inputmode="numeric", ltr=True, required=False)
 
 
 def _kind_select(current: str = "instant") -> str:
@@ -41,7 +46,7 @@ class _Own(_Admin):
             return None, "bad"
         fields = [f.strip()[:40] for f in (self.get_body_argument("fields", "") or "").splitlines() if f.strip()]
         return {"name": name, "category": category, "price": price, "cost": cost,
-                "fields": fields[:MAX_FIELDS]}, ""
+                "fields": fields[:MAX_FIELDS], "max_qty": clean_max_qty(self.arg("max_qty", 4) or 1)}, ""
 
 
 class OwnProducts(_Own):
@@ -49,7 +54,7 @@ class OwnProducts(_Own):
         items = sorted((await self.own.items(fresh=True)).values(), key=lambda p: (p.category, p.name))
         rows = []
         for p in items:
-            stock = f"{p.stock} كود" if p.kind == "instant" else "يدوي"
+            stock = (f"{p.stock} كود" if p.kind == "instant" else "يدوي") + (f" · لين {p.max_qty} بالطلب" if p.max_qty > 1 else "")
             state = "🟢" if p.available else ("🔴 نفد" if p.active else "⚪ متوقف")
             rows.append([f'<a href="/admin/own/{p.id}"><b>{esc(p.name)}</b></a>', esc(p.category),
                          esc(KIND_NAMES[p.kind].split(" ", 1)[1]), f"{p.price}", stock, state])
@@ -63,6 +68,7 @@ class OwnProducts(_Own):
                      + A.field("price", "سعر البيع (ر.س)", inputmode="decimal", ltr=True)
                      + A.field("cost", "كم يكلّفك (اختياري، للربح)", inputmode="decimal", ltr=True, required=False)
                      + _kind_select()
+                     + _max_qty()
                      + _textarea("fields", "للتسليم اليدوي: وش تطلب من العميل؟ كل سطر خانة (لين 3)",
                                  placeholder="الإيميل"),
                      "إضافة المنتج")
@@ -70,6 +76,8 @@ class OwnProducts(_Own):
                                            "ما أضفت منتجات للحين."))
                 + A.panel("منتج جديد", '<p class="hint-box" style="margin-bottom:12px">'
                           "⚡ الفوري: تضيف الأكواد بعد ما تحفظ المنتج، وكل مشتري ياخذ كود على طول.<br>"
+                          "🔢 الكمية: لو حطيت أعلى من 1، العميل يختار كم يبي. في الأكواد ياخذ كل الأكواد في طلب واحد، "
+                          "وما يقدر يطلب أكثر من المتوفر.<br>"
                           "✋ اليدوي: الطلب يوصلك في البوت بزرين: تم التسليم (ومعه نص للعميل) أو استرجاع.<br>"
                           "صورة القسم ترفعها من «المتجر على الموقع» بعد ما يكون فيه منتج متوفر.</p>" + add))
         self.page("منتجاتي", body)
@@ -80,7 +88,7 @@ class OwnProducts(_Own):
         if data is None or kind not in KINDS:
             return self.back("/admin/own", error or "bad")
         pid = await self.own.create(data["name"], data["category"], data["price"], data["cost"] or 0,
-                                    kind, data["fields"])
+                                    kind, data["fields"], data["max_qty"])
         await self.log("own_add", f"{pid} {data['name']}")
         self.back(f"/admin/own/{pid}", "own_added")
 
@@ -104,6 +112,7 @@ class OwnProductPage(_Own):
                       + A.field("price", "سعر البيع (ر.س)", value=str(p.price), inputmode="decimal", ltr=True)
                       + A.field("cost", "كم يكلّفك (اختياري)", value=str(p.cost) if p.cost else "",
                                 inputmode="decimal", ltr=True, required=False)
+                      + _max_qty(p.max_qty)
                       + (_textarea("fields", "وش تطلب من العميل؟ كل سطر خانة", "\n".join(p.fields))
                          if p.kind == "manual" else ""),
                       "حفظ")
@@ -179,7 +188,7 @@ class OwnProductPage(_Own):
             if data is None:
                 return self.back(url, error or "bad")
             changes = {"name": data["name"], "category": data["category"], "price": data["price"],
-                       "cost": data["cost"] or 0}
+                       "cost": data["cost"] or 0, "max_qty": data["max_qty"]}
             if p.kind == "manual":
                 changes["fields"] = data["fields"]
             await self.own.update(p.id, **changes)

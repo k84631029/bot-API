@@ -730,3 +730,36 @@ async def test_game_page_wording_follows_the_kind_of_product(env):
     page = (await site.get(f"/i/{service}")).body.decode()
     assert '<p class="hint" data-show-for="service">' in page and "نبدأ طلبك بعد الدفع" in page
     assert 'placeholder="يوزرك في اللعبة"' in page and "5123456789" not in page and "is-bare" not in page
+
+
+async def test_quantity_and_details_on_the_game_page(env):
+    """An own product sold by quantity: the page offers 1 up to the codes left, the cart
+    cannot ask for more, and each pack has its details sheet."""
+    site, _ = env
+    h = site.h
+    shop = h.app.bot_data["shop"]
+    pid = await h.svc.catalog.own.create("كود هدية", "هدايا", Decimal("25"), Decimal("0"), "instant", [], max_qty=5)
+    await h.svc.catalog.own.add_codes(pid, "G1\nG2\nG3")
+    [cat] = [c for c in await shop.categories() if c["name"] == "هدايا"]
+    info = cat["products"][0]
+    assert info["qty_kind"] == "range" and info["qty_max"] == 3  # 5 allowed, 3 left
+    quote = await shop.quote([{"pid": pid, "qty": 4, "values": []}])
+    assert quote.errors and not quote.lines
+    quote = await shop.quote([{"pid": pid, "qty": 3, "values": []}])
+    assert not quote.errors and quote.total == Decimal("75")
+
+    page = (await site.get(f"/i/{pid}")).body.decode()
+    assert f'data-sheet-open="{pid}"' in page and f'<template data-sheet-for="{pid}">' in page
+    assert "للوحدة" in page and "المتوفر الحين" in page and "كل كود يطلع في مربع لحاله" in page
+    assert 'data-sheet hidden' in page and 'role="dialog"' in page
+
+    await h.svc.repo.adjust_balance(CUSTOMER, Decimal("100"), "owner_credit")
+    user = await h.svc.repo.get_user(CUSTOMER)
+    cid = "77777777-7777-4777-8777-777777777777"
+    items = [{"pid": pid, "qty": 3, "values": []}]
+    result = await shop.checkout(user, items, "75.00", "wallet", cid)
+    assert result["state"] == "done"
+    me = cookie_of(await site.get("/auth/tg/shop?" + tapped(CUSTOMER)), "trs")
+    receipt = (await site.get(f"/receipt/{cid}", me)).body.decode()
+    assert all(f'data-copy="{c}"' in receipt for c in ("G1", "G2", "G3")) and "75.00" in receipt
+    assert await h.svc.catalog.own.stock(pid) == 0

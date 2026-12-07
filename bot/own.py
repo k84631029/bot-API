@@ -30,6 +30,7 @@ OWN_BASE = 900_000_000
 KINDS = ("instant", "manual")
 LOW_STOCK = 3          # tell the owner when this many codes are left (and at 0)
 MAX_FIELDS = 3
+MAX_QTY = 50          # the most of one product in a single order
 MAX_CODES_AT_ONCE = 1000
 MAX_CODE_LEN = 500
 
@@ -46,6 +47,13 @@ def is_balance_id(product_id: int) -> bool:
     return BAL_BASE <= int(product_id) < BAL_TOP
 
 
+def clean_max_qty(raw) -> int:
+    try:
+        return max(1, min(int(raw), MAX_QTY))
+    except (TypeError, ValueError):
+        return 1
+
+
 @dataclass(frozen=True)
 class OwnProduct:
     id: int
@@ -57,14 +65,17 @@ class OwnProduct:
     fields: tuple[str, ...]
     active: bool
     stock: int          # unused codes (instant); -1 for manual
+    max_qty: int = 1    # the most in one order (codes and manual); 1: one at a time
 
     @property
     def available(self) -> bool:
         return self.active and (self.kind in ("manual", "balance") or self.stock > 0)
 
     def as_product(self) -> Product:
+        many = self.max_qty > 1 and self.kind in KINDS
+        qty = QtyRule("range", min=1, max=self.max_qty) if many else QtyRule("one")
         return Product(id=self.id, name=self.name, price=self.cost, params=self.fields,
-                       category_name=self.category, available=self.available, qty=QtyRule("one"),
+                       category_name=self.category, available=self.available, qty=qty,
                        product_type="package", parent_id=0)
 
 
@@ -96,7 +107,7 @@ class OwnCatalog:
         return OwnProduct(id=pid, name=str(d.get("name", "")), category=str(d.get("category", "")),
                           price=to_decimal(d.get("price", "0")), cost=to_decimal(d.get("cost", "0")),
                           kind=str(d.get("kind", "manual")), fields=tuple(d.get("fields") or ()),
-                          active=bool(d.get("active", True)), stock=stock)
+                          active=bool(d.get("active", True)), stock=stock, max_qty=clean_max_qty(d.get("max_qty", 1)))
 
     async def get(self, pid: int, fresh: bool = False) -> OwnProduct | None:
         if is_balance_id(pid):
@@ -130,7 +141,7 @@ class OwnCatalog:
 
     # -- the owner's changes ----------------------------------------------------------
     async def create(self, name: str, category: str, price: Decimal, cost: Decimal, kind: str,
-                     fields: list[str]) -> int:
+                     fields: list[str], max_qty: int = 1) -> int:
         assert kind in KINDS
 
         async def next_id(tx: Tx):
@@ -143,7 +154,7 @@ class OwnCatalog:
         await self.repo.store.set(OWN_PRODUCTS, str(pid), {
             "name": name, "category": category, "price": str(price), "cost": str(cost), "kind": kind,
             "fields": list(fields if kind == "manual" else [])[:MAX_FIELDS], "active": True,
-            "created_at": utcnow()})
+            "max_qty": clean_max_qty(max_qty), "created_at": utcnow()})
         self.invalidate()
         return pid
 
@@ -151,6 +162,8 @@ class OwnCatalog:
         for k in ("price", "cost"):
             if k in fields:
                 fields[k] = str(fields[k])
+        if "max_qty" in fields:
+            fields["max_qty"] = clean_max_qty(fields["max_qty"])
         await self.repo.store.merge(OWN_PRODUCTS, str(pid), fields)
         self.invalidate()
 
@@ -219,12 +232,26 @@ class OwnCatalog:
         return added, len([c for c in lines if c]) - added
 
     async def claim(self, pid: int, order_uuid: str) -> str | None:
-        """A code for this order: the one it already took (a retry), or a fresh
-        one taken atomically. None when there is none left."""
-        mine = await self.repo.store.query(OWN_CODES, [("order_uuid", "==", order_uuid)], limit=1)
-        if mine:
-            doc_id, d = mine[0]
-            return self.repo._dec(OWN_CODES, doc_id, "code", d.get("code_enc"))
+        """A code for this order (see claim_many)."""
+        codes = await self.claim_many(pid, order_uuid, 1)
+        return codes[0] if codes else None
+
+    async def claim_many(self, pid: int, order_uuid: str, count: int) -> list[str] | None:
+        """count codes for this order, all or none: the ones it already took (a retry)
+        and fresh ones taken atomically. When there are not enough, the ones taken go
+        back on sale and None comes back."""
+        count = max(1, int(count))
+        mine = await self.repo.store.query(OWN_CODES, [("order_uuid", "==", order_uuid)], limit=count)
+        codes = [self.repo._dec(OWN_CODES, doc_id, "code", d.get("code_enc")) for doc_id, d in mine]
+        while len(codes) < count:
+            code = await self._take(pid, order_uuid)
+            if code is None:
+                await self.release(order_uuid)
+                return None
+            codes.append(code)
+        return codes
+
+    async def _take(self, pid: int, order_uuid: str) -> str | None:
         for _ in range(5):  # someone may take the same candidate at the same moment
             candidates = await self.repo.store.query(
                 OWN_CODES, [("product_id", "==", pid), ("used", "==", False)], limit=5)
@@ -245,3 +272,18 @@ class OwnCatalog:
                     self.invalidate()
                     return self.repo._dec(OWN_CODES, doc_id, "code", d.get("code_enc"))
         return None
+
+    async def release(self, order_uuid: str) -> int:
+        """Put back on sale the codes an order took (it could not get them all)."""
+        mine = await self.repo.store.query(OWN_CODES, [("order_uuid", "==", order_uuid)], limit=MAX_QTY)
+        for doc_id, _ in mine:
+
+            async def back(tx: Tx, doc_id=doc_id):
+                d = await tx.get(OWN_CODES, doc_id)
+                if d and d.get("order_uuid") == order_uuid:
+                    tx.merge(OWN_CODES, doc_id, {"used": False, "order_uuid": "", "used_at": None})
+
+            await self.repo.store.run_transaction(back)
+        if mine:
+            self.invalidate()
+        return len(mine)

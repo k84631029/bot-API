@@ -78,7 +78,7 @@ async def test_a_code_race_refunds(h, monkeypatch):
     async def gone(*args):
         return None
 
-    monkeypatch.setattr(own(h), "claim", gone)  # someone took the last code a moment earlier
+    monkeypatch.setattr(own(h), "_take", gone)  # someone took the last code a moment earlier
     order = await buy(h, pid)
     assert order.status == "reject" and order.refunded
     assert await balance(h) == Decimal("100")
@@ -198,9 +198,10 @@ async def test_managed_from_the_owner_panel(site):
     assert r.headers["Location"] == f"{url}?m=code_deleted" and await h.svc.catalog.own.stock(pid) == 1
 
     await site.post(url, {"csrf": token, "do": "edit", "name": "بطاقة PS 20$", "category": "بطاقات بلايستيشن",
-                          "price": "85", "cost": "70"})
+                          "price": "85", "cost": "70", "max_qty": "4"})
     item = await h.svc.catalog.own.get(pid, fresh=True)
     assert item.name == "بطاقة PS 20$" and item.price == Decimal("85") and item.cost == Decimal("70")
+    assert item.max_qty == 4 and 'name="max_qty" type="text" value="4"' in (await site.get(url)).body.decode()
     await site.post(f"{url}?do=active", {"csrf": token, "on": "0"})
     assert not (await h.svc.catalog.own.get(pid, fresh=True)).active
     assert (await site.post("/admin/own", {"csrf": token, "name": "", "category": "x", "price": "1",
@@ -254,3 +255,51 @@ async def test_sold_in_the_web_store_too(site):
     assert order.status == "manual" and order.labels == ["الإيميل"]
     assert "طلب يدوي" in h.tg.last_text(OWNER)
 
+
+
+async def test_codes_by_quantity_come_in_one_order(h):
+    """3 of a code product: one order, 3 codes, 3 times the price; the low-stock alert still comes."""
+    pid = await own(h).create("بطاقة", "بطاقات", Decimal("10"), Decimal("4"), "instant", [], max_qty=5)
+    await own(h).add_codes(pid, "C1\nC2\nC3\nC4")
+    order = await buy(h, pid, "3")
+    assert order.status == "accept" and order.qty == 3 and order.amount == Decimal("30")
+    assert sorted(order.replay) == sorted(set(order.replay)) and len(order.replay) == 3
+    assert set(order.replay) <= {"C1", "C2", "C3", "C4"}
+    assert await balance(h) == Decimal("70") and await own(h).stock(pid) == 1
+    assert "باقي 1 كود" in h.tg.last_text(OWNER)
+
+
+async def test_not_enough_codes_refunds_and_puts_them_back(h, monkeypatch):
+    """The codes ran short while the order was being filled: nothing is handed over,
+    the codes it took go back on sale and the whole amount comes back."""
+    pid = await own(h).create("بطاقة", "بطاقات", Decimal("10"), Decimal("0"), "instant", [], max_qty=5)
+    await own(h).add_codes(pid, "C1\nC2")
+    taken = []
+    real = own(h)._take
+
+    async def two_then_none(p, uuid):
+        if len(taken) == 2:
+            return None  # someone else bought the third a moment earlier
+        taken.append(await real(p, uuid))
+        return taken[-1]
+
+    monkeypatch.setattr(own(h), "_take", two_then_none)
+    order = await buy(h, pid, "3")
+    assert order.status == "reject" and order.refunded and not order.replay
+    assert await balance(h) == Decimal("100") and await own(h).stock(pid) == 2
+    assert "ما كفت أكواد" in h.tg.last_text(OWNER)
+
+
+async def test_manual_quantity_reaches_the_owner(h):
+    pid = await own(h).create("شغلة", "خدمات", Decimal("20"), Decimal("0"), "manual", ["اليوزر"], max_qty=3)
+    order = await buy(h, pid, "player_1", "2")  # the bot asks for the fields, then how many
+    assert order.status == "manual" and order.qty == 2 and order.amount == Decimal("40")
+    assert "الكمية: 2" in h.tg.last_text(OWNER)
+
+
+async def test_max_qty_is_kept_in_range(h):
+    pid = await own(h).create("بطاقة", "بطاقات", Decimal("10"), Decimal("0"), "instant", [], max_qty=999)
+    assert (await own(h).get(pid, fresh=True)).max_qty == 50
+    await own(h).update(pid, max_qty="x")
+    item = await own(h).get(pid, fresh=True)
+    assert item.max_qty == 1 and item.as_product().qty.kind == "one"

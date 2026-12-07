@@ -1005,6 +1005,8 @@ async def _manual_card(s, order) -> tuple[str, InlineKeyboardMarkup]:
     for i, value in enumerate(order.params.values()):
         label = order.labels[i] if i < len(order.labels) and order.labels[i] else f"خانة {i + 1}"
         lines.append(f"📝 {esc(label)}: <code>{esc(value)}</code>")
+    if order.qty > 1:
+        lines.append(f"🔢 الكمية: {order.qty}")
     lines += [f"💰 {s.money(order.amount)}", f"🧾 <code>{order.uuid}</code>"]
     b = InlineKeyboardButton
     markup = InlineKeyboardMarkup([[b("✅ تم التسليم", callback_data=f"a:jo:{order.uuid}"),
