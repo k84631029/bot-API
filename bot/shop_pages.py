@@ -198,33 +198,90 @@ def _tiles(cats: list[dict]) -> str:
 
 
 # -- pages ----------------------------------------------------------------------------------
+HOME_PACKS = 8  # packs shown per game on the home page; the rest are on the game's page
+
+_NO_MATCH = ('<div class="empty" data-search-empty hidden>' + icon("search") +
+             '<p>ما لقينا لعبة أو باقة بهذا الاسم. جرّب اسم اللعبة بالعربي أو بالإنجليزي.</p></div>')
+
+
+def _search(placeholder: str) -> str:
+    return (f'<label class="search">{icon("search")}<span class="sr">بحث</span>'
+            f'<input type="search" placeholder="{placeholder}" data-search-input autocomplete="off" enterkeyhint="search"></label>')
+
+
+def _gicon(cat: dict) -> str:
+    """A game in the index at the top of the home page: its icon and name."""
+    return (f'<li><a class="gicon" href="/c/{cat["key"]}" data-search="{esc(cat["name"])}">'
+            f'{app_icon(cat)}<span dir="auto">{esc(cat["name"])}</span></a></li>')
+
+
+def _ticket(p: dict, money) -> str:
+    """A pack as a small ticket that opens it on the game's page, picked."""
+    amount, unit = split_amount(p["name"])
+    prefix = "من " if p["qty_kind"] != "one" else ""
+    top = (f'<b class="tk__amt" dir="ltr">{esc(amount)}</b><small class="tk__unit" dir="auto">{esc(unit)}</small>'
+           if amount else f'<b class="tk__name" dir="auto">{esc(unit)}</b>')
+    return (f'<a class="tk" href="/i/{p["id"]}" role="listitem">{top}'
+            f'<span class="tk__price">{prefix}{esc(money(p["price"]))}</span></a>')
+
+
+def _shelf(cat: dict, money) -> str:
+    """A game with its cheapest packs in a row, so a pack is one tap from the home page."""
+    products = sorted(cat["products"], key=lambda p: p["price"])
+    shown = products[:HOME_PACKS]
+    tickets = "".join(_ticket(p, money) for p in shown)
+    if len(products) > len(shown):
+        tickets += (f'<a class="tk tk--more" href="/c/{cat["key"]}" role="listitem">'
+                    f'<b dir="ltr">+{len(products) - len(shown)}</b><small>باقات ثانية</small></a>')
+    words = " ".join([cat["name"]] + [p["name"] for p in products])
+    return (f'<li><div class="shelf" data-search="{esc(words)}">'
+            f'<a class="shelf__head" href="/c/{cat["key"]}">{app_icon(cat, "app-ic--sm")}'
+            f'<span class="shelf__t"><b dir="auto">{esc(cat["name"])}</b>'
+            f'<small>تبدأ من <bdi class="num">{esc(money(cat["from_price"]))}</bdi></small></span>'
+            f'<span class="shelf__all">كل الباقات{icon("chevron", "flip")}</span></a>'
+            f'<div class="shelf__row" role="list" aria-label="باقات {esc(cat["name"])}">{tickets}</div></div></li>')
+
+
 def home(ctx: dict, cats: list[dict], money) -> str:
     name = ctx["user"]["name"] if ctx.get("user") else ""
     greet = f"أهلاً {esc(name)}" if name else f"أهلاً بك في {esc(ctx['store'])}"
+    cats = [c for c in cats if c["products"]]
+    hero = f"""
+<section class="hero">
+  <div class="hero__body">
+    <p class="hero__hi" dir="auto">{greet}</p>
+    <h1 class="hero__t">اشحن لعبتك في ثواني</h1>
+    <p class="hero__sub">اختر الباقة، اكتب الآيدي، وادفع بمدى أو Apple Pay أو من رصيدك.</p>
+    {_search("ابحث عن لعبة أو باقة") if cats else ""}
+  </div>
+  <span class="hero__coins" aria-hidden="true"><i>{icon("coin")}</i><i>{icon("coin")}</i></span>
+  <ul class="hero__facts" role="list">
+    <li>{icon("bolt")}شحن فوري</li><li>{icon("shield")}دفع آمن</li><li>{icon("headset")}دعم سريع</li>
+  </ul>
+</section>"""
     if not cats:
-        body = (f'<div class="wrap rise"><div class="hello"><p class="muted">{greet}</p>'
-                f'<h1 class="display">وش تبي تشحن اليوم؟</h1></div>'
+        body = (f'<div class="wrap home rise">{hero}'
                 f'<div class="empty">{icon("box")}<p>ما فيه منتجات معروضة حالياً. ارجع قريب.</p></div></div>')
         return shell(ctx, "", body, "home")
-    quick = ""
-    for c in cats[:6]:
-        p = min(c["products"], key=lambda x: x["price"])
-        quick += (f'<li><a class="row" href="/i/{p["id"]}" data-search="{esc(p["name"])} {esc(c["name"])}">'
-                  f'{app_icon(c, "app-ic--sm")}<span class="row__t"><b dir="auto">{esc(p["name"])}</b>'
-                  f'<small dir="auto">{esc(c["name"])}</small></span>'
-                  f'<span class="price-pill">{esc(money(p["price"]))}</span></a></li>')
+    codes = ""
+    if any(is_balance_id(p["id"]) for c in cats for p in c["products"]):
+        codes = (f'<a class="codecard" href="/account#redeem">{icon("ticket")}'
+                 f'<span><b>عندك كود رصيد؟</b><small>اكتبه في حسابك، وينضاف مبلغه لمحفظتك.</small></span>'
+                 f'{icon("chevron", "flip")}</a>')
+    bot = ctx.get("bot_username") or ""
+    help_line = (f'<p>تحتاج مساعدة؟ <a href="https://t.me/{esc(bot)}" target="_blank" rel="noopener">'
+                 f'كلمنا في تيليجرام</a></p>') if bot else ""
     body = f"""
-<div class="wrap rise">
-  <div class="hello"><p class="muted">{greet}</p><h1 class="display">وش تبي تشحن اليوم؟</h1></div>
-  <label class="search">{icon("search")}<span class="sr">بحث</span>
-    <input type="search" placeholder="ابحث عن لعبة أو باقة" data-search-input autocomplete="off" enterkeyhint="search"></label>
-  <section class="sec">{_head("الألعاب", "/games")}{_tiles(cats)}</section>
-  <section class="sec">{_head("باقات تبدأ بأقل سعر")}<ul class="rows" role="list" data-searchable>{quick}</ul></section>
-  <ul class="trust" role="list">
-    <li>{icon("bolt")}<span>شحن فوري</span><small>ينفذ مباشرة</small></li>
-    <li>{icon("shield")}<span>دفع آمن</span><small>مدى و Apple Pay</small></li>
-    <li>{icon("headset")}<span>دعم سريع</span><small>عبر تيليجرام</small></li>
-  </ul>
+<div class="wrap home rise">
+  {hero}
+  <section class="sec">{_head("الألعاب", "/games")}
+    <ul class="gicons" role="list" data-searchable>{"".join(_gicon(c) for c in cats)}</ul></section>
+  <section class="sec">{_head("الباقات والأسعار")}
+    <ul class="shelves" role="list" data-searchable>{"".join(_shelf(c, money) for c in cats)}</ul></section>
+  {_NO_MATCH}
+  {codes}
+  <footer class="foot">{help_line}
+    <nav aria-label="السياسات"><a href="/terms">الشروط والأحكام</a><a href="/refund">سياسة الاسترداد</a></nav></footer>
 </div>"""
     return shell(ctx, "", body, "home")
 
@@ -235,10 +292,9 @@ def games(ctx: dict, cats: list[dict], money=None) -> str:
     body = f"""
 <div class="wrap page rise">
   <h1 class="page__title">الألعاب</h1>
-  <label class="search" style="margin:0 0 20px">{icon("search")}<span class="sr">بحث</span>
-    <input type="search" placeholder="ابحث عن لعبة" data-search-input autocomplete="off" enterkeyhint="search"></label>
-  <section class="sec" style="margin:0">{_tiles(cats)}</section>
-  {empty}
+  {_search("ابحث عن لعبة") if cats else ""}
+  <section class="sec games-list">{_tiles(cats)}</section>
+  {_NO_MATCH}{empty}
 </div>"""
     return shell(ctx, "الألعاب", body, "games")
 
@@ -593,7 +649,7 @@ def receipt(ctx: dict, r: dict, name: str, money, params_of, flatten, arts: dict
 def redeem_form() -> str:
     """🎟️ Top up the wallet with a balance code (account and wallet pages)."""
     return f"""
-  <form class="sec redeem" data-redeem novalidate>
+  <form class="sec redeem" id="redeem" data-redeem novalidate>
     {_head("شحن بكود رصيد")}
     <p class="muted redeem__hint">عندك كود رصيد؟ اكتبه هنا وينضاف مبلغه لمحفظتك.</p>
     <div class="redeem__row">
