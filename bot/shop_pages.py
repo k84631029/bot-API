@@ -376,8 +376,10 @@ def _copy(value: str) -> str:
             f'{icon("copy")}<span>نسخ</span></button>')
 
 
-def order_card(o, money, params_of, flatten, art: dict | None = None, own: bool = False) -> str:
-    """One order: what, to whom, how much, its status, and the code or reply."""
+def order_card(o, money, params_of, flatten, art: dict | None = None, own: bool = False,
+               link: bool = False) -> str:
+    """One order: what, to whom, how much, its status, and the code or reply.
+    link=True: the card opens the order's own page (its receipt)."""
     label, tone = STATUS.get(o.status, ("قيد التحقق", "wait"))
     art = art or {"key": o.product_name.encode().hex()[:6] or "0", "name": o.product_name, "image": ""}
     rows = ""
@@ -403,25 +405,80 @@ def order_card(o, money, params_of, flatten, art: dict | None = None, own: bool 
             extra = f'<p class="ocard__note">{icon("check")}رد المزود: <span dir="auto">{esc(flatten(o.replay))}</span></p>'
     elif o.status == "reject":
         extra = ('<p class="ocard__note ocard__note--bad">ما تنفذ الطلب، ورجع المبلغ لمحفظتك.</p>')
-    return (f'<li class="ocard"><div class="ocard__head">{app_icon(art)}'
+    href = f"/order/{o.uuid}"
+    opener = (f'<a class="ocard__open" href="{href}">عرض الإيصال{icon("chevron", "flip")}</a>' if link else "")
+    return (f'<li class="ocard{" ocard--link" if link else ""}"{f" data-href={chr(34)}{href}{chr(34)}" if link else ""}>'
+            f'<div class="ocard__head">{app_icon(art)}'
             f'<div class="ocard__title"><b dir="auto">{esc(o.product_name)}{" × " + str(o.qty) if o.qty > 1 else ""}</b>'
             f'<small>{icon("clock")}<bdi dir="ltr">{when(o.created_at)}</bdi></small></div>'
             f'<span class="badge badge--{tone}">{label}</span></div>'
             f'<div class="ocard__rows">{rows}</div>{extra}'
             f'<details class="ocard__more"><summary>رقم الطلب</summary>'
-            f'<div class="ocard__id"><code dir="ltr">{esc(o.uuid)}</code>{_copy(o.uuid)}</div></details></li>')
+            f'<div class="ocard__id"><code dir="ltr">{esc(o.uuid)}</code>{_copy(o.uuid)}</div></details>'
+            f'{opener}</li>')
+
+
+def order_cards(items: list, money, params_of, flatten, arts: dict | None = None,
+                own_ids: frozenset = frozenset()) -> str:
+    """The cards of «طلباتي» (the page, and each «تحميل المزيد»): each opens its order."""
+    arts = arts or {}
+    return "".join(order_card(o, money, params_of, flatten, arts.get(o.product_id), o.product_id in own_ids,
+                              link=True) for o in items)
 
 
 def orders(ctx: dict, items: list, money, params_of, flatten, arts: dict | None = None,
-           own_ids: frozenset = frozenset()) -> str:
-    arts = arts or {}
-    cards = "".join(order_card(o, money, params_of, flatten, arts.get(o.product_id), o.product_id in own_ids)
-                    for o in items)
+           own_ids: frozenset = frozenset(), more: bool = False) -> str:
+    cards = order_cards(items, money, params_of, flatten, arts, own_ids)
     if not items:
         cards = (f'<li class="empty">{icon("box")}<p>ما عندك طلبات للحين.</p>'
                  '<a class="btn btn--primary" href="/games">تصفح الألعاب</a></li>')
-    body = f'<div class="wrap page"><h1 class="page__title">طلباتي</h1><ul class="ocards rise" role="list">{cards}</ul></div>'
+    button = (f'<button class="btn btn--block more-orders" type="button" data-more-orders="{len(items)}">'
+              'تحميل المزيد</button>' if more else "")
+    body = (f'<div class="wrap page"><h1 class="page__title">طلباتي</h1>'
+            f'<ul class="ocards rise" role="list" data-orders>{cards}</ul>{button}'
+            '<p class="form-error" data-more-error role="alert"></p></div>')
     return shell(ctx, "طلباتي", body, "orders")
+
+
+def order_page(ctx: dict, o, name: str, money, params_of, flatten, art: dict | None, own: bool,
+               method: str) -> str:
+    """One order on its own, in the receipt's design (opened from «طلباتي»)."""
+    store = ctx.get("store") or ""
+    if o.status == "accept":
+        mood, line = "ok", "تم تنفيذ طلبك بنجاح، استمتع 🎮"
+    elif o.status == "reject":
+        mood, line = "bad", "ما تنفذ الطلب، ورجع المبلغ لمحفظتك."
+    else:
+        mood, line = "wait", "طلبك جاري تنفيذه، والصفحة تتحدث لحالها."
+    pay = (f'{icon("card")}مدى · Apple Pay · بطاقة' if method == "card" else f'{icon("wallet")}المحفظة')
+    refresh = '<meta http-equiv="refresh" content="6">' if mood == "wait" else ""
+    number = o.uuid.replace("-", "")[:8].upper()
+    body = f"""{refresh}
+<div class="wrap page narrow rise">
+  <section class="rcpt">
+    <div class="rcpt__hero rcpt__hero--{mood}">
+      <span class="rcpt__check">{icon("check" if mood == "ok" else ("clock" if mood == "wait" else "receipt"))}</span>
+      <h1>شكراً لتسوّقك من {esc(store)} 🤍</h1>
+      <p>{esc(line)}</p>
+    </div>
+    <div class="rcpt__meta">
+      <span>{icon("user")}<bdi>{esc(name)}</bdi></span>
+      <span>{icon("receipt")}<bdi dir="ltr">#{esc(number)}</bdi></span>
+      <span>{icon("clock")}<bdi dir="ltr">{when(o.created_at)}</bdi></span>
+    </div>
+  </section>
+  <section class="sec">{_head("المنتج")}<ul class="ocards" role="list">
+    {order_card(o, money, params_of, flatten, art, own)}</ul></section>
+  <section class="rcpt rcpt--sum">
+    <div class="rcpt__row"><span>طريقة الدفع</span><b class="rcpt__method">{pay}</b></div>
+    <div class="rcpt__row rcpt__total"><span>الإجمالي</span><b class="num">{esc(money(o.amount))}</b></div>
+  </section>
+  <div class="rcpt__actions">
+    <a class="btn btn--primary btn--block" href="/orders">{icon("box")}طلباتي</a>
+    <a class="btn btn--block" href="/games">متابعة التسوق</a>
+  </div>
+</div>"""
+    return shell(ctx, "تفاصيل الطلب", body, "orders")
 
 
 def topup_receipt(ctx: dict, r: dict, name: str, money) -> str:
@@ -536,11 +593,7 @@ def redeem_form() -> str:
   </form>"""
 
 
-def account(ctx: dict, user, entries: list, money) -> str:
-    rows = "".join(
-        f'<li><span>{esc(LEDGER.get(e.type, e.type))}</span>'
-        f'<b class="{"plus" if e.amount > 0 else "minus"}" dir="ltr">{"+" if e.amount > 0 else ""}{esc(money(e.amount))}</b>'
-        f'<small>{when(e.created_at)}</small></li>' for e in entries) or '<li class="muted">ما فيه حركات.</li>'
+def account(ctx: dict, user, money) -> str:
     topup = f'<a class="btn btn--primary btn--sm" href="/wallet">{icon("plus")}اشحن رصيدك</a>'
     body = f"""
 <div class="wrap page rise">
@@ -552,7 +605,7 @@ def account(ctx: dict, user, entries: list, money) -> str:
     {topup}
   </div>
   {redeem_form()}
-  <section class="sec">{_head("آخر الحركات")}<ul class="ledger" role="list">{rows}</ul></section>
+  <a class="btn btn--block" href="/orders" style="margin-top:24px">{icon("box")}طلباتي</a>
   <button class="btn btn--block" type="button" data-logout style="margin-top:24px">{icon("logout")}تسجيل الخروج</button>
 </div>"""
     return shell(ctx, "حسابي", body, "account")

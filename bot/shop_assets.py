@@ -264,6 +264,13 @@ p{margin:0}
   background:var(--ok-bg);color:var(--ok);font-size:13px;line-height:18px}
 .ocard__note .ic{width:16px;height:16px;flex:none}
 .ocard__note--bad{background:var(--bad-bg);color:var(--bad)}
+.ocard--link{cursor:pointer;transition:box-shadow .15s,transform .15s}
+.ocard--link:hover{box-shadow:0 6px 22px rgba(0,0,0,.10)}
+.ocard--link:active{transform:scale(.995)}
+.ocard__open{display:flex;align-items:center;justify-content:center;gap:4px;margin-top:10px;padding-top:10px;
+  border-top:1px solid var(--line);color:var(--primary);font:700 14px/20px var(--f-text);text-decoration:none}
+.ocard__open .ic{width:18px;height:18px}
+.more-orders{margin-top:14px}
 .ocard__hint{margin:8px 0 0;color:var(--muted);font-size:13px;line-height:20px}
 .ocard--skip{opacity:.75}
 .ocard--skip .ocard__head{justify-content:space-between}
@@ -409,6 +416,28 @@ APP_JS = r"""
 
   badge();
   if (/[?&]new=1/.test(location.search)) toast("تم استلام طلبك ✓");
+
+  // «طلباتي»: a card opens its order (not when tapping a button, a link or the order number)
+  document.addEventListener("click", function (e) {
+    var card = e.target.closest("[data-href]");
+    if (!card || e.target.closest("a, button, summary, details, input, label")) return;
+    location.href = card.getAttribute("data-href");
+  });
+  // «تحميل المزيد»: 10 more orders each time, on the same page
+  var moreBtn = document.querySelector("[data-more-orders]");
+  if (moreBtn) {
+    var list = document.querySelector("[data-orders]"), moreErr = document.querySelector("[data-more-error]");
+    moreBtn.addEventListener("click", function () {
+      moreBtn.disabled = true; moreBtn.classList.add("busy"); moreErr.textContent = "";
+      api("/api/orders", { offset: +moreBtn.getAttribute("data-more-orders") }).then(function (d) {
+        moreBtn.disabled = false; moreBtn.classList.remove("busy");
+        if (d.error || d.html === undefined) { moreErr.textContent = d.error || "صار خطأ، حاول مرة ثانية."; return; }
+        list.insertAdjacentHTML("beforeend", d.html);
+        moreBtn.setAttribute("data-more-orders", +moreBtn.getAttribute("data-more-orders") + d.count);
+        if (!d.more) moreBtn.remove();
+      });
+    });
+  }
 
   // copy buttons (codes, order numbers)
   document.addEventListener("click", function (e) {

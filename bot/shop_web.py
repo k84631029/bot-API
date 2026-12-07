@@ -239,10 +239,23 @@ class OrdersPage(_Shop):
     async def get(self) -> None:
         if self.limited("pages") or self.need_login():
             return
-        # The newest 50 (not any 50 sorted afterwards: with more orders the newest were left out).
-        items = await self.shop.repo.latest_orders_by_hash(self.user.hash, limit=50)
+        items, more = await self.shop.my_orders(self.user)
         arts, own = await _arts(self.shop, items)
-        self.html(P.orders(self.ctx(), items, self.shop.money, _params_of, _flatten, arts, own))
+        self.html(P.orders(self.ctx(), items, self.shop.money, _params_of, _flatten, arts, own, more))
+
+
+class OrderPage(_Shop):
+    """One order, in the receipt's design; only its owner sees it."""
+    async def get(self, order_uuid: str) -> None:
+        if self.limited("pages") or self.need_login():
+            return
+        found = await self.shop.my_order(order_uuid, self.user)
+        if found is None:
+            return self.redirect("/orders")
+        order, method = found
+        arts, own = await _arts(self.shop, [order])
+        self.html(P.order_page(self.ctx(), order, self.user.first_name or "", self.shop.money, _params_of,
+                               _flatten, arts.get(order.product_id), order.product_id in own, method))
 
 
 class ReceiptPage(_Shop):
@@ -264,8 +277,7 @@ class AccountPage(_Shop):
     async def get(self) -> None:
         if self.limited("pages") or self.need_login():
             return
-        entries = await self.shop.repo.ledger_by_hash(self.user.hash, limit=15)
-        self.html(P.account(self.ctx(), self.user, entries, self.shop.money))
+        self.html(P.account(self.ctx(), self.user, self.shop.money))
 
 
 class WalletPage(_Shop):
@@ -460,6 +472,26 @@ class RedeemApi(_Api):
             self.json({"error": str(exc)}, 400)
 
 
+class OrdersApi(_Api):
+    """«تحميل المزيد»: the next orders, as cards."""
+    async def post(self) -> None:
+        if self.limited("pages", as_json=True):
+            return
+        data = self.body_json()
+        if data is None:
+            return
+        if self.user is None:
+            return self.json({"error": "سجّل دخول أول."}, 401)
+        try:
+            offset = int(data.get("offset") or 0)
+        except (TypeError, ValueError):
+            offset = 0
+        items, more = await self.shop.my_orders(self.user, offset)
+        arts, own = await _arts(self.shop, items)
+        self.json({"html": P.order_cards(items, self.shop.money, _params_of, _flatten, arts, own),
+                   "count": len(items), "more": more})
+
+
 class CheckoutStateApi(_Api):
     async def post(self, topup_id: str) -> None:
         if self.limited("pages", as_json=True):
@@ -489,6 +521,8 @@ def shop_routes(shop: ShopService) -> list:
         (r"/account/?", AccountPage, kw),
         (r"/wallet/?", WalletPage, kw),
         (r"/receipt/([0-9a-f-]{36})", ReceiptPage, kw),
+        (r"/order/([0-9a-f-]{36})", OrderPage, kw),
+        (r"/api/orders", OrdersApi, kw),
         (r"/topup/([0-9a-f]{32})", TopupReceiptPage, kw),
         (rf"/checkout/{tid}/?", WaitPage, kw),
         (r"/api/quote", QuoteApi, kw),

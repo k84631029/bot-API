@@ -373,7 +373,7 @@ async def test_receipt_orders_page_and_stock_limit(env):
     assert "بطاقة آيتونز 10$" in page and "ITUNES-AAA" in page and 'data-copy="ITUNES-AAA"' in page
     assert "40.00" in page
     orders = (await get("/orders", me)).body.decode()
-    assert 'class="ocard"' in orders and "ITUNES-AAA" in orders
+    assert 'class="ocard ocard--link"' in orders and "ITUNES-AAA" in orders
 
     # Someone else's receipt: not shown.
     await h.text(OWNER, "/start")
@@ -610,9 +610,13 @@ async def test_back_button_onto_the_pay_address_shows_the_invoice(env):
     assert r.code == 303 and r.headers["Location"] == "/p/008b48ba953b95c30965b07e031d2a77"
 
 
-async def test_my_orders_shows_the_newest_even_with_many(env):
-    """With more than 50 orders, «طلباتي» on the website must show the newest 50
-    (it used to take any 50 and sort them, so a new order could be missing)."""
+async def test_my_orders_ten_at_a_time_and_each_order_page(env):
+    """«طلباتي»: the newest 10, then «تحميل المزيد» adds 10 at a time (the newest
+    first, even with many orders); each card opens its order's page, which only
+    its owner can see; «حسابي» no longer lists the recent movements."""
+    import json as _json
+    import re
+
     from bot.balance import BAL_BASE
 
     site, _ = env
@@ -620,11 +624,60 @@ async def test_my_orders_shows_the_newest_even_with_many(env):
     shop = h.app.bot_data["shop"]
     await h.svc.repo.adjust_balance(OWNER, Decimal("600"), "owner_credit")
     items = [{"pid": BAL_BASE + 10, "qty": 1, "values": []}]
-    for i in range(55):
+    for i in range(25):
         user = await h.svc.repo.get_user(OWNER)
         result = await shop.checkout(user, items, "10", "wallet", f"{i:08d}-0000-4000-8000-000000000000")
         assert result["state"] == "done"
-    newest = (await h.svc.repo.orders_for_user(OWNER, limit=1))[0]
+    everything = await h.svc.repo.latest_orders_by_hash(h.svc.repo.user_hash(OWNER), limit=100)
+    assert len(everything) == 25
     me = cookie_of(await site.get("/auth/tg/shop?" + tapped(OWNER)), "trs")
+
     page = (await site.get("/orders", me)).body.decode()
-    assert newest.uuid in page and page.count('class="ocard"') == 50
+    shown = re.findall(r'data-href="/order/([0-9a-f-]{36})"', page)
+    assert shown == [o.uuid for o in everything[:10]]  # the newest 10, newest first
+    assert 'data-more-orders="10"' in page and "تحميل المزيد" in page
+
+    async def more(offset, cookie=me):
+        r = await site.client.fetch(site.url + "/api/orders", method="POST", raise_error=False,
+                                    body=_json.dumps({"offset": offset}),
+                                    headers={"Cookie": cookie, "Content-Type": "application/json",
+                                             "X-Requested-With": "tr", "Origin": site.url})
+        return r.code, _json.loads(r.body)
+
+    code, d = await more(10)
+    assert code == 200 and d["count"] == 10 and d["more"] is True
+    assert re.findall(r'data-href="/order/([0-9a-f-]{36})"', d["html"]) == [o.uuid for o in everything[10:20]]
+    code, d = await more(20)
+    assert d["count"] == 5 and d["more"] is False  # the button goes away
+    assert (await more(0, ""))[0] == 401
+
+    # Each order's own page, in the receipt's design.
+    newest = everything[0]
+    page = (await site.get(f"/order/{newest.uuid}", me)).body.decode()
+    assert "شكراً لتسوّقك من" in page and newest.replay[0] in page and "المحفظة" in page
+    assert f"#{newest.uuid.replace('-', '')[:8].upper()}" in page
+    other = cookie_of(await site.get("/auth/tg/shop?" + tapped(CUSTOMER)), "trs")
+    assert (await site.get(f"/order/{newest.uuid}", other)).headers["Location"] == "/orders"
+
+    account = (await site.get("/account", me)).body.decode()
+    assert "آخر الحركات" not in account and 'href="/orders"' in account
+
+
+async def test_an_order_paid_by_card_says_so_on_its_page(env):
+    from bot import web
+    from bot.balance import BAL_BASE
+    from tests.test_payments import VALID_FORM, signed
+
+    site, _ = env
+    h = site.h
+    shop = h.app.bot_data["shop"]
+    user = await h.svc.repo.get_user(CUSTOMER)
+    items = [{"pid": BAL_BASE + 10, "qty": 1, "values": []}]
+    tid = (await shop.checkout(user, items, "10", "card", "78787878-7878-4878-8878-787878787878"))["url"].rsplit("/", 1)[1]
+    await web.pay(h.pay, tid, VALID_FORM)
+    raw, sig = signed(f"{tid}-1", amount="10.00")
+    await h.pay.handle_notice(raw, sig)
+    [order] = await h.svc.repo.orders_for_user(CUSTOMER, limit=1)
+    me = cookie_of(await site.get("/auth/tg/shop?" + tapped(CUSTOMER)), "trs")
+    page = (await site.get(f"/order/{order.uuid}", me)).body.decode()
+    assert "بطاقة" in page and "تم تنفيذ طلبك بنجاح" in page

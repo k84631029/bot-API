@@ -28,7 +28,7 @@ from .money import CENT, ZERO, InvalidAmount, fmt, parse_user_amount, to_decimal
 from .orders import OrderRejectedBeforeDebit, OrderService, PlayerBlocked, PriceChanged
 from .payments import PaymentService
 from .ratelimit import RateLimiter
-from .repo import LEDGER, TOPUP_ID_RE, InsufficientFunds, Order, Repo, User, UserBanned, UserNotFound, utcnow
+from .repo import LEDGER, ORDERS, TOPUP_ID_RE, InsufficientFunds, Order, Repo, User, UserBanned, UserNotFound, utcnow
 from .own import is_own_id
 from .store import Tx
 
@@ -36,6 +36,8 @@ log = logging.getLogger(__name__)
 
 CODES, SESSIONS, CHECKOUTS = "web_codes", "web_sessions", "web_checkouts"
 RECEIPTS = "web_receipts"  # checkout id -> what was bought and how it was paid
+ORDERS_PAGE = 10          # «طلباتي»: shown at first, and added by each «تحميل المزيد»
+MAX_ORDERS_SHOWN = 500
 CODE_TTL = timedelta(minutes=5)
 CODE_ATTEMPTS = 5
 CODE_RESEND_SECONDS = 60
@@ -500,6 +502,8 @@ class ShopService:
             try:
                 res = await self.orders.place(telegram_id, order_uuid, line.product.id, line.qty,
                                               line.values, line.total, player_name=line.player_name)
+                # The order knows its checkout: its own page shows how it was paid.
+                await self.repo.store.merge(ORDERS, order_uuid, {"checkout_id": checkout_id})
                 results.append(self._result(res.order))
             except InsufficientFunds:
                 stop_reason = "رصيدك ما كفّى لباقي السلة."
@@ -634,6 +638,28 @@ class ShopService:
         fresh = await self.repo.get_user_by_hash(user.hash) or user
         return {"id": topup.id, "number": topup.id.replace("-", "")[:8].upper(), "amount": topup.amount,
                 "state": state, "at": topup.paid_at or topup.created_at, "balance": fresh.balance}
+
+    # -- «طلباتي» and each order's page ---------------------------------------------------
+    async def my_orders(self, user: User, offset: int = 0, size: int = ORDERS_PAGE) -> tuple[list[Order], bool]:
+        """A page of the customer's orders, newest first, and whether there are more."""
+        offset = max(0, min(int(offset), MAX_ORDERS_SHOWN))
+        rows = await self.repo.latest_orders_by_hash(user.hash, limit=offset + size + 1)
+        page = rows[offset:offset + size]
+        return page, len(rows) > offset + size and offset + size < MAX_ORDERS_SHOWN
+
+    async def my_order(self, order_uuid: str, user: User) -> tuple[Order, str] | None:
+        """One of the customer's own orders and how it was paid (card | wallet)."""
+        if not re.fullmatch(r"[0-9a-f-]{36}", order_uuid or ""):
+            return None
+        order = await self.repo.get_order(order_uuid)
+        if order is None or order.user_hash != user.hash:
+            return None
+        doc = await self.repo.store.get(ORDERS, order_uuid) or {}
+        method = "wallet"
+        if doc.get("checkout_id"):
+            receipt = await self.repo.store.get(RECEIPTS, doc["checkout_id"]) or {}
+            method = receipt.get("method", "wallet")
+        return order, method
 
     # -- receipts: what the customer sees after paying ---------------------------------
     async def _receipt(self, user: User, checkout_id: str, quote: Quote, method: str,
