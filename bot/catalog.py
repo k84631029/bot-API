@@ -133,6 +133,10 @@ class RuntimeSettings:
     def invalidate(self) -> None:
         self._loaded_at = float("-inf")
 
+    async def raw(self) -> dict:
+        """The whole settings document, from the short cache."""
+        return await self._get()
+
     async def maintenance(self) -> bool:
         return bool((await self._get()).get("maintenance", False))
 

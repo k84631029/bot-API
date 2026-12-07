@@ -121,10 +121,11 @@ class _Admin(RequestHandler):
     def flash(self) -> str:
         return self.get_query_argument("m", "")
 
-    def page(self, title: str, body: str, refresh: int | None = None, status: int = 200) -> None:
+    def page(self, title: str, body: str, refresh: int | None = None, status: int = 200,
+             back: tuple[str, str] = ("/admin", "لوحة المالك")) -> None:
         self.set_status(status)
         self.set_header("Content-Type", "text/html; charset=utf-8")
-        self.finish(A.shell(title, body, csrf=self.csrf, refresh=refresh, flash=self.flash()))
+        self.finish(A.shell(title, body, csrf=self.csrf, refresh=refresh, flash=self.flash(), back=back))
 
     def back(self, url: str, flash: str = "saved") -> None:
         self.redirect(f"{url}{'&' if '?' in url else '?'}m={flash}")
@@ -1038,6 +1039,9 @@ def admin_routes(admin: AdminService, with_app_css: bool = False) -> list:
         (rf"/img/{CAT}", Image, {"admin": admin}),
         (r"/s/admin\.css", Css, {"body": A.ADMIN_CSS}),
     ]
+    from .admin_showcase import showcase_routes
+
+    routes += showcase_routes(kw)
     if admin.catalog.own is not None:
         from .admin_own import own_routes
 

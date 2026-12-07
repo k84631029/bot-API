@@ -30,6 +30,7 @@ from .payments import PaymentService
 from .ratelimit import RateLimiter
 from .repo import LEDGER, ORDERS, TOPUP_ID_RE, InsufficientFunds, Order, Repo, User, UserBanned, UserNotFound, utcnow
 from .own import is_own_id
+from .showcase import Showcase, ordered
 from .store import Tx
 
 log = logging.getLogger(__name__)
@@ -115,6 +116,7 @@ class ShopService:
         self.api = api
         self.app = app
         self.checkout_limiter = RateLimiter(6)
+        self.showcase = Showcase(repo, runtime)
         self._names: dict[str, tuple[float, str]] = {}
 
     # -- small helpers ----------------------------------------------------------
@@ -191,20 +193,28 @@ class ShopService:
         return item.stock if item is not None and item.kind == "instant" else None
 
     async def categories(self) -> list[dict]:
-        """Visible categories with their products, cheapest first."""
+        """Visible categories with their products, in the owner's order (see showcase.py):
+        games as he placed them, packs as he placed them or else from the cheapest."""
         images = (await self.repo.get_settings()).get("category_images") or {}
+        sc, descs = await self.showcase.data()
+        qty_place = self.showcase.qty_place(sc)
         out = []
         for cat in await self.catalog.categories(await self.visible_ids()):
-            products = [await self.product_info(p) for p in cat.products]
+            products = sorted([await self.product_info(p) for p in cat.products], key=lambda p: p["price"])
+            products = ordered(products, (sc.get("packs") or {}).get(cat.key), key=lambda p: p["id"])
+            for p in products:
+                p["desc"] = descs.get(str(p["id"]), "")
             image = str(images.get(cat.key) or "")
+            mode, size = self.showcase.game(sc, cat.key)
             out.append({
                 "key": cat.key,
                 "name": await self.runtime.category_name(cat),
                 "image": image if image.startswith(("https://", "/img/")) else "",
                 "products": products,
                 "from_price": min((p["price"] for p in products), default=ZERO),
+                "name_mode": mode, "name_size": size, "qty_place": qty_place,
             })
-        return out
+        return ordered(out, sc.get("cats"), key=lambda c: c["key"])
 
     async def category(self, key: str) -> dict | None:
         return next((c for c in await self.categories() if c["key"] == key), None)

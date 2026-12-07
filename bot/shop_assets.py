@@ -256,6 +256,12 @@ p{margin:0}
 .step{margin-bottom:26px}
 .step__t{display:flex;align-items:center;gap:10px;font-size:20px;line-height:28px;margin-bottom:14px}
 .step__n{display:grid;place-items:center;width:28px;height:28px;border-radius:50%;background:var(--ink);color:var(--bg);font:700 14px/1 var(--f-num)}
+/* steps count themselves, so a hidden one (the quantity of a single pack) leaves no gap */
+.buy{counter-reset:step}
+.buy>.step{counter-increment:step}
+.buy .step__n::before{content:counter(step)}
+.qty-under{margin-top:16px}
+.step--qty .qty-word{display:none}  /* the step's title already says it */
 .packs{display:grid;grid-template-columns:repeat(2,1fr);gap:12px}
 /* a pack is a ticket: notched sides, the price below a perforated line */
 .pack{position:relative;display:grid;gap:2px;padding:14px 16px 12px;border-radius:16px;background:var(--surface);
@@ -276,6 +282,12 @@ p{margin:0}
 .pack__coin .ic{width:17px;height:17px}
 .pack__amt{justify-self:start;font:700 26px/32px var(--f-num);font-variant-numeric:tabular-nums lining-nums;color:var(--ink)}
 .pack__unit{color:var(--muted);font-size:13px;line-height:18px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pack__name{text-align:right;font:700 17px/24px var(--f-text);color:var(--ink);overflow-wrap:anywhere}
+/* the owner's size for pack names (per game): small, medium (the default), large */
+.pack--s .pack__amt{font-size:22px;line-height:28px}
+.pack--s .pack__name{font-size:15px;line-height:22px}
+.pack--l .pack__amt{font-size:32px;line-height:40px}
+.pack--l .pack__name{font-size:20px;line-height:28px}
 .pack__price{margin-top:10px;padding-top:9px;border-top:1.5px dashed var(--line-2);font:700 15px/22px var(--f-num);color:var(--ink);
   font-variant-numeric:tabular-nums;transition:color .15s,border-color .15s}
 .pack__check{position:absolute;top:10px;inset-inline-end:10px;display:grid;place-items:center;width:24px;height:24px;border-radius:50%;
@@ -324,6 +336,17 @@ p{margin:0}
 .sheet__price{font:700 19px/28px var(--f-num);color:var(--primary)}
 .sheet__price small{font:500 13px/1 var(--f-text);color:var(--muted)}
 .sheet__foot{padding:12px 20px calc(14px + env(safe-area-inset-bottom));border-top:1px solid var(--line);background:var(--surface)}
+/* the owner's description: paragraphs, a small heading, a list, a note in a box */
+.rt{color:var(--ink-2);font-size:15px;line-height:25px}
+.rt p+p,.rt p+ul,.rt ul+p{margin-top:8px}
+.rt b{color:var(--ink);font-weight:700}
+.rt-h{margin:14px 0 4px;font:700 16px/24px var(--f-text);color:var(--primary)}
+.rt-h:first-child{margin-top:0}
+.rt-list{margin:6px 0 0;padding-inline-start:20px}
+.rt-list li{margin-top:2px}
+.rt-list li::marker{color:var(--primary)}
+.rt-note{margin-top:10px;padding:10px 12px;border-radius:12px;background:var(--primary-tint);color:var(--ink);font-size:14px;line-height:23px}
+.sheet__desc{margin-top:14px}
 .dfacts{margin:14px 0 0}
 .dfacts>div{display:grid;grid-template-columns:38px minmax(0,1fr);column-gap:12px;padding:13px 0;border-top:1px solid var(--line)}
 .dfacts__ic{grid-row:span 2;display:grid;place-items:center;width:38px;height:38px;border-radius:50%;background:var(--primary-tint);color:var(--primary)}
@@ -618,12 +641,12 @@ p{margin:0}
   /* game page: packs on one side, the form and the total on the other */
   .game-hero{margin-bottom:34px}
   .game-hero h1{font-size:36px;line-height:48px}
-  .buy{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(0,1fr);grid-template-rows:auto 1fr;gap:0 32px;align-items:start}
-  .buy>.step:first-child{grid-row:span 2}
-  .buy>.step:nth-child(2){margin-bottom:14px}
+  .buy{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(0,1fr);grid-template-rows:auto auto 1fr;gap:0 32px;align-items:start}
+  .buy>.step:first-child{grid-row:1/span 3}
+  .buy>.step+.step{margin-bottom:14px}
   .buybar{position:static;margin:0;border-radius:var(--r-card);border:1px solid var(--line);box-shadow:var(--shadow);background:var(--surface);
     backdrop-filter:none;-webkit-backdrop-filter:none}
-  .buy .step:nth-child(2),.buy .buybar{grid-column:2}
+  .buy>:not(:first-child){grid-column:2}
   .packs{grid-template-columns:repeat(3,1fr)}
   /* cart: the lines, and the payment beside them */
   .cart-grid{display:grid;grid-template-columns:minmax(0,1.6fr) minmax(0,1fr);gap:28px;align-items:start}
@@ -780,10 +803,12 @@ APP_JS = r"""
     var qtyBox = buy.querySelector("[data-qty]"), priceEl = document.querySelector("[data-price]");
     var selName = document.querySelector("[data-sel-name]"), card = buy.querySelector("[data-buy-card]"), go = "buy", timer;
     var shape = function (p) { return p.dataset.fields + "|" + p.dataset.delivery; };
+    var qtyStep = buy.querySelector("[data-qty-step]");
     var fit = function (p) {  // the wording and the card for this pack's kind (a top-up, a code, a service)
       document.querySelectorAll("[data-show-for]").forEach(function (el) { el.hidden = el.dataset.showFor !== p.dataset.delivery; });
       qtyBox.hidden = p.dataset.kind === "one";
-      card.classList.toggle("is-bare", qtyBox.hidden && !fieldsBox.children.length);
+      if (qtyStep) qtyStep.hidden = qtyBox.hidden;  // the owner put the quantity in a step of its own
+      card.classList.toggle("is-bare", !fieldsBox.children.length && (qtyBox.hidden || !card.contains(qtyBox)));
     };
     var picked = function () { return buy.querySelector("input[name=pid]:checked"); };
     var drawFields = function (p) {
@@ -798,7 +823,7 @@ APP_JS = r"""
       fieldsBox.innerHTML = html;
       var kind = p.dataset.kind;
       if (kind === "range") {
-        qtyBox.innerHTML = '<div class="field"><span id="qty-l">الكمية <small>(من ' + p.dataset.min + " إلى " + p.dataset.max + ')</small></span>' +
+        qtyBox.innerHTML = '<div class="field"><span id="qty-l"><span class="qty-word">الكمية </span><small>(من ' + p.dataset.min + " إلى " + p.dataset.max + ')</small></span>' +
           '<div class="stepper"><button type="button" data-step="1" aria-label="زيادة">' + PLUS + '</button>' +
           '<input name="qty" type="number" inputmode="numeric" aria-labelledby="qty-l" min="' + p.dataset.min + '" max="' + p.dataset.max +
           '" value="' + p.dataset.min + '"><button type="button" data-step="-1" aria-label="نقص">' + MINUS + "</button></div></div>";

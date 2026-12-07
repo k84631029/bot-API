@@ -215,6 +215,54 @@ def _tiles(cats: list[dict]) -> str:
     return f'<ul class="tiles" role="list" data-searchable>{"".join(_tile(c) for c in cats)}</ul>'
 
 
+_BOLD = re.compile(r"\*\*(.+?)\*\*")
+
+
+def rich(text: str) -> str:
+    """The owner's description of a pack, with a few marks (all else is plain text):
+    "# " a small heading, "- " a list item, "> " a note in a box, **bold**, an empty line
+    between paragraphs."""
+    out, para, items = [], [], []
+
+    def inline(line: str) -> str:
+        return _BOLD.sub(r"<b>\1</b>", esc(line))
+
+    def flush() -> None:
+        if para:
+            out.append("<p>" + "<br>".join(para) + "</p>")
+            para.clear()
+        if items:
+            out.append('<ul class="rt-list">' + "".join(f"<li>{i}</li>" for i in items) + "</ul>")
+            items.clear()
+
+    for raw in (text or "").replace("\r", "").split("\n"):
+        line = raw.strip()
+        if not line:
+            flush()
+        elif line[:2] in ("- ", "• "):
+            if para:
+                flush()
+            items.append(inline(line[2:].strip()))
+        elif line[:2] in ("# ", "> "):
+            flush()
+            tag = '<h3 class="rt-h">' if line[0] == "#" else '<p class="rt-note">'
+            out.append(tag + inline(line[2:].strip()) + ("</h3>" if line[0] == "#" else "</p>"))
+        else:
+            if items:
+                flush()
+            para.append(inline(line))
+    flush()
+    return "".join(out)
+
+
+def pack_face(p: dict, mode: str = "auto") -> tuple[str, str]:
+    """(big, small) text of a pack: a number big and the rest under it, or the whole name."""
+    amount, unit = split_amount(p["name"])
+    if mode == "full" or not amount:
+        return "", p["name"]
+    return amount, unit
+
+
 # -- pages ----------------------------------------------------------------------------------
 HOME_PACKS = 8  # packs shown per game on the home page; the rest are on the game's page
 
@@ -233,9 +281,9 @@ def _gicon(cat: dict) -> str:
             f'{app_icon(cat)}<span dir="auto">{esc(cat["name"])}</span></a></li>')
 
 
-def _ticket(p: dict, money) -> str:
+def _ticket(p: dict, money, mode: str = "auto") -> str:
     """A pack as a small ticket that opens it on the game's page, picked."""
-    amount, unit = split_amount(p["name"])
+    amount, unit = pack_face(p, mode)
     prefix = "من " if p["qty_kind"] != "one" else ""
     top = (f'<b class="tk__amt" dir="ltr">{esc(amount)}</b><small class="tk__unit" dir="auto">{esc(unit)}</small>'
            if amount else f'<b class="tk__name" dir="auto">{esc(unit)}</b>')
@@ -244,10 +292,10 @@ def _ticket(p: dict, money) -> str:
 
 
 def _shelf(cat: dict, money) -> str:
-    """A game with its cheapest packs in a row, so a pack is one tap from the home page."""
-    products = sorted(cat["products"], key=lambda p: p["price"])
+    """A game with its first packs in a row (the owner's order), so a pack is one tap from the home page."""
+    products = cat["products"]
     shown = products[:HOME_PACKS]
-    tickets = "".join(_ticket(p, money) for p in shown)
+    tickets = "".join(_ticket(p, money, cat.get("name_mode", "auto")) for p in shown)
     if len(products) > len(shown):
         tickets += (f'<a class="tk tk--more" href="/c/{cat["key"]}" role="listitem">'
                     f'<b dir="ltr">+{len(products) - len(shown)}</b><small>باقات ثانية</small></a>')
@@ -317,8 +365,8 @@ def games(ctx: dict, cats: list[dict], money=None) -> str:
     return shell(ctx, "الألعاب", body, "games")
 
 
-def _pack(p: dict, money, checked: bool) -> str:
-    amount, unit = split_amount(p["name"])
+def _pack(p: dict, money, checked: bool, mode: str = "auto", size: str = "m") -> str:
+    amount, unit = pack_face(p, mode)
     data = (f'data-name="{esc(p["name"])}" data-price-text="{esc(money(p["price"]))}" '
             f'data-fields="{esc(json.dumps(p["fields"], ensure_ascii=False))}" data-kind="{p["qty_kind"]}" '
             f'data-delivery="{p.get("delivery", "id")}" '
@@ -327,9 +375,9 @@ def _pack(p: dict, money, checked: bool) -> str:
             + (f' data-stock="{p["stock"]}"' if p.get("stock") is not None else ""))
     prefix = "من " if p["qty_kind"] != "one" else ""
     big = (f'<span class="pack__amt" dir="ltr">{esc(amount)}</span><span class="pack__unit" dir="auto">{esc(unit)}</span>'
-           if amount else f'<span class="pack__amt" style="font-size:17px;line-height:24px" dir="auto">{esc(unit)}</span>')
+           if amount else f'<span class="pack__name" dir="auto">{esc(unit)}</span>')
     # The eye button sits beside the label, not in it: tapping it opens the details without picking the pack.
-    return (f'<div class="pack-slot"><label class="pack"><input type="radio" name="pid" value="{p["id"]}" {data}'
+    return (f'<div class="pack-slot"><label class="pack pack--{size}"><input type="radio" name="pid" value="{p["id"]}" {data}'
             f'{" checked" if checked else ""}>'
             f'<span class="pack__coin" aria-hidden="true">{icon("coin")}</span>{big}'
             f'<span class="pack__price">{prefix}{esc(money(p["price"]))}</span>'
@@ -375,7 +423,8 @@ def _details(p: dict, money) -> str:
             f'<h2 class="sheet__t" id="sheet-t" dir="auto">{esc(p["name"])}</h2>'
             f'<div class="sheet__meta"><b class="sheet__price">{price_line}</b>'
             f'<span class="tag">{icon(tag[0])}{tag[1]}</span></div>'
-            '<dl class="dfacts">'
+            + (f'<div class="sheet__desc rt">{rich(p["desc"])}</div>' if p.get("desc") else "")
+            + '<dl class="dfacts">'
             + row(tag[3] if kind != "id" else "bolt", "طريقة التسليم", how)
             + row("receipt", "المطلوب منك", need)
             + row("box", "الكمية", qty)
@@ -398,9 +447,10 @@ def _shown(kind: str, now: str) -> str:
 
 
 def _game(ctx: dict, cat: dict, money, selected: int | None) -> str:
-    products = sorted(cat["products"], key=lambda p: p["price"])  # small to big, like a price list
+    products = cat["products"]  # in the owner's order (or from the cheapest)
     pick = next((p for p in products if p["id"] == selected), products[0] if products else None)
-    packs = "".join(_pack(p, money, p is pick) for p in products)
+    mode, size, place = cat.get("name_mode", "auto"), cat.get("name_size", "m"), cat.get("qty_place", "card")
+    packs = "".join(_pack(p, money, p is pick, mode, size) for p in products)
     details = "".join(_details(p, money) for p in products)
     now = pick.get("delivery", "id") if pick else "id"
     kinds = [k for k in DELIVERY if any(p.get("delivery", "id") == k for p in products)]
@@ -413,7 +463,11 @@ def _game(ctx: dict, cat: dict, money, selected: int | None) -> str:
             fields += (f'<label class="field"><span>{esc(label)}</span><input name="f{i}" required maxlength="120" '
                        f'autocomplete="off" dir="auto"{numeric} placeholder="{esc(hint)}"></label>')
     single = pick is None or pick["qty_kind"] == "one"
-    bare = single and not fields  # nothing to fill: the card is just the note
+    bare = not fields and (single or place != "card")  # nothing to fill in the card: it is just the note
+    qty = f'<div data-qty{" hidden" if single else ""}><input type="hidden" name="qty" value="1"></div>'
+    qty_step = (f'<section class="step step--qty" data-qty-step{" hidden" if single else ""}>'
+                f'<h2 class="step__t"><span class="step__n"></span>الكمية</h2><div class="card">{qty}</div></section>'
+                if place == "step" else "")
     tags = "".join(f'<span class="tag"{_shown(k, now)}>{icon(DELIVERY[k][0])}{DELIVERY[k][1]}</span>' for k in kinds)
     titles = "".join(f'<span{_shown(k, now)}>{DELIVERY[k][2]}</span>' for k in kinds)
     notes = "".join(f'<p class="hint"{_shown(k, now)}>{icon(DELIVERY[k][3])}{DELIVERY[k][4]}</p>' for k in kinds)
@@ -425,11 +479,12 @@ def _game(ctx: dict, cat: dict, money, selected: int | None) -> str:
       <div class="tags">{tags}<span class="tag">{icon("box")}{len(products)} باقة</span></div></div>
   </div>
   <form class="buy" data-buy novalidate>
-    <section class="step"><h2 class="step__t"><span class="step__n">1</span>اختر الباقة</h2>
-      <div class="packs" role="radiogroup" aria-label="الباقات">{packs}</div></section>
-    <section class="step"><h2 class="step__t"><span class="step__n">2</span>{titles}</h2>
+    <section class="step"><h2 class="step__t"><span class="step__n"></span>اختر الباقة</h2>
+      <div class="packs" role="radiogroup" aria-label="الباقات">{packs}</div>{f'<div class="qty-under">{qty}</div>' if place == "packs" else ""}</section>
+    {qty_step}
+    <section class="step step--data"><h2 class="step__t"><span class="step__n"></span>{titles}</h2>
       <div class="card{" is-bare" if bare else ""}" data-buy-card><div data-fields-box>{fields}</div>
-        <div data-qty{" hidden" if single else ""}><input type="hidden" name="qty" value="1"></div>
+        {qty if place == "card" else ""}
         {notes}
         <p class="form-error" data-error role="alert"></p></div></section>
     <div class="buybar"><div class="buybar__in">

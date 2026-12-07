@@ -28,6 +28,53 @@ main>.back+.adm-title{margin-top:8px}
 .tile:active{transform:scale(.98)}
 .tile__ic{display:grid;place-items:center;width:40px;height:40px;border-radius:12px;background:var(--primary-tint);color:var(--primary)}
 .tile b{font:600 15px/22px var(--f-text)}
+/* the showcase: choices as cards, packs in order with their description */
+.opts{display:grid;gap:8px;margin-bottom:6px}
+@media (min-width:640px){.opts{grid-template-columns:repeat(auto-fit,minmax(180px,1fr))}}
+.opt{position:relative;display:flex;gap:10px;align-items:flex-start;padding:12px 14px;border:1.5px solid var(--line-2);
+  border-radius:14px;background:var(--surface);cursor:pointer;transition:border-color .15s,background-color .15s}
+.opt input{margin-top:4px;accent-color:var(--primary);width:18px;height:18px;flex:none}
+.opt span{display:grid;gap:2px}
+.opt b{font:600 15px/22px var(--f-text)}
+.opt small{color:var(--muted);font-size:13px;line-height:20px}
+.opt:hover{border-color:#C8B394}
+.opt:has(input:checked){border-color:var(--primary);background:var(--primary-tint)}
+.sc-label{margin:14px 0 8px;font:600 14px/22px var(--f-text);color:var(--ink-2)}
+.sc-label:first-of-type{margin-top:0}
+.sc-preview{margin-top:4px;pointer-events:none}
+.sc-game{display:flex;align-items:center;gap:10px;min-width:0}
+.sc-game span{display:grid}
+.sc-game b{font:600 15px/22px var(--f-text)}
+.sc-game small{display:flex;flex-wrap:wrap;gap:4px;margin-top:2px}
+.sc-game:hover b{color:var(--primary)}
+.sc-kind{display:inline-block;padding:1px 8px;border-radius:999px;font:600 12px/20px var(--f-text);white-space:nowrap}
+.sc-kind--id{background:#E7EEF7;color:#244D7A}
+.sc-kind--code{background:var(--accent-tint);color:#8A4209}
+.sc-kind--service{background:var(--ok-bg);color:var(--ok)}
+.sc-moves{display:flex;gap:4px;justify-content:flex-end}
+.sc-moves form{margin:0}
+.btn.sc-mv{width:36px;height:36px;min-height:0;padding:0;border-radius:10px;font:700 17px/1 var(--f-num)}
+.sc-marks ul{margin:6px 0 0;padding-inline-start:18px}
+.sc-marks li{margin-top:2px}
+.sc-marks code{display:inline-block;min-width:22px;margin-inline-end:6px;padding:0 6px;border-radius:6px;background:var(--surface);
+  border:1px solid var(--line);font:600 13px/20px ui-monospace,Menlo,monospace;color:var(--primary);text-align:center;unicode-bidi:isolate}
+.sc-packs{list-style:none;margin:0;padding:0}
+.sc-pack{padding:12px 0;border-top:1px solid var(--line);scroll-margin-top:80px}
+.sc-pack:first-child{border-top:0;padding-top:0}
+.sc-pack__top{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:10px;align-items:center}
+.sc-pos{display:grid;place-items:center;width:28px;height:28px;border-radius:50%;background:var(--sunk);font:700 13px/1 var(--f-num)}
+.sc-pack__t{display:grid;min-width:0}
+.sc-pack__t b{font:600 15px/22px var(--f-text);overflow-wrap:anywhere}
+.sc-pack__t small{color:var(--muted);font-size:13px;line-height:22px}
+.sc-more{margin:8px 0 0;margin-inline-start:38px}
+.sc-more summary{cursor:pointer;color:var(--primary);font:600 14px/22px var(--f-text);width:max-content}
+.sc-more[open] summary{margin-bottom:10px}
+.sc-desc{padding:14px 16px;border-radius:14px;background:var(--bg);border:1px dashed var(--line-2)}
+.sc-link{margin-top:10px;font-size:14px}
+.sc-link a{color:var(--primary);font-weight:600}
+.sc-game{scroll-margin-top:80px}
+.sc-game:target b,.sc-pack:target .sc-pack__t b{color:var(--primary)}
+.sc-pack:target{background:var(--primary-tint)}
 .tile small{color:var(--muted);font-size:12px;line-height:18px}
 .tile--warn .tile__ic{background:var(--bad-bg);color:var(--bad)}
 .group{font:600 13px/20px var(--f-text);color:var(--muted);margin:24px 0 10px}
@@ -101,6 +148,7 @@ TILES = [
         ("/admin/margin", "📈", "نسبة الربح", "النسبة الدائمة", "bolt"),
         ("/admin/prices", "🎯", "أسعار المنتجات", "السعر الثابت", "coin"),
         ("/admin/own", "📦", "منتجاتي", "أكواد وتسليم يدوي", "box"),
+        ("/admin/showcase", "🗂️", "ترتيب وعرض المتجر", "الترتيب والوصف وشكل الباقات", "apps"),
         ("/admin/balance", "🎟️", "أكواد الرصيد", "الفئات والتوليد والقائمة", "card"),
         ("/admin/name-check", "🔍", "تحقق اسم اللاعب", "لكل قسم", "search"),
     ]),
@@ -143,13 +191,16 @@ FLASH = {
     "code_busy": ("bad", "ما تغيّر شي: الكود انستخدم أو حالته تغيّرت."),
     "code_stopped": ("ok", "انوقف الكود، ما يقدر أحد يستخدمه."),
     "code_started": ("ok", "رجع الكود يشتغل."),
+    "moved": ("ok", "تم الترتيب."),
+    "order_reset": ("ok", "رجع الترتيب التلقائي."),
+    "desc_saved": ("ok", "انحفظ الوصف."),
 }
 
 
 def shell(title: str, body: str, *, signed_in: bool = True, csrf: str = "", home: bool = False,
-          refresh: int | None = None, flash: str = "") -> str:
+          refresh: int | None = None, flash: str = "", back: tuple[str, str] = ("/admin", "لوحة المالك")) -> str:
     back = "" if home or not signed_in else (
-        f'<a class="back" href="/admin">{icon("chevron")}لوحة المالك</a>')
+        f'<a class="back" href="{esc(back[0])}">{icon("chevron")}{esc(back[1])}</a>')
     logout = (f'<form method="post" action="/admin/logout" class="inline"><input type="hidden" name="csrf" '
               f'value="{esc(csrf)}"><button class="btn btn--sm" type="submit">{icon("logout")}خروج</button></form>'
               if signed_in else "")
