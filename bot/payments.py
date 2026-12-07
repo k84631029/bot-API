@@ -257,7 +257,8 @@ class PaymentService:
                     log.info("EdfaPay status of %s: no answer in time", order_id)
                     break
                 if info and info["status"] in ("PAID", "FAILED"):
-                    log.info("EdfaPay status of %s: %s %s", order_id, info["status"], info["amount"])
+                    log.info("EdfaPay status of %s: %s %s %s", order_id, info["status"], info["amount"],
+                             info["reason"][:80])
                 if info and info["status"] == "FAILED" and attempt == topup.attempts:
                     declined = True  # the latest try; an older one may still have been paid
                     if not topup.last_error:
@@ -274,12 +275,14 @@ class PaymentService:
 
     async def confirm_open(self, now: datetime | None = None) -> int:
         """Every open invoice whose payment page was opened (and those that ran out
-        in the last 15 minutes: the customer may have paid at the last moment)."""
+        in the last 15 minutes: the customer may have paid at the last moment).
+        A try already known to be declined is not asked about again; a new try
+        (a new payment page) clears that, and EdfaPay's notice still counts."""
         now = now or utcnow()
         ahead = timedelta(minutes=self.settings.topup_minutes + 1)
         paid = 0
         for topup in await self.repo.topups_expiring(now - timedelta(minutes=15), now + ahead):
-            if topup.status != "paid" and topup.attempts > 0:
+            if topup.status != "paid" and topup.attempts > 0 and not topup.last_error:
                 paid += await self.confirm(topup.id)
         return paid
 

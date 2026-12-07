@@ -614,3 +614,19 @@ async def test_a_capture_never_credits(p):
     raw, sig = signed(f"{tid}-1", kind="CAPTURE", txn="cap-1")
     assert (await p.pay.handle_notice(raw, sig))[1]["result"] == "refund"
     assert await balance(p, CUSTOMER) == Decimal("0")
+
+
+
+async def test_a_declined_try_is_not_asked_about_every_minute(p):
+    tid = await open_invoice(p)
+    await web.pay(p.pay, tid, VALID_FORM)
+    p.edfa.statuses[f"{tid}-1"] = {"status": "FAILED", "amount": 50, "reason": "Declined"}
+    await p.pay.confirm_open()
+    asked = len(p.edfa.asked)
+    p.pay._asked.clear()
+    await p.pay.confirm_open()  # a minute later: known declined, not asked again
+    assert len(p.edfa.asked) == asked
+    await web.pay(p.pay, tid, VALID_FORM)  # a new try: asked about again
+    p.pay._asked.clear()
+    await p.pay.confirm_open()
+    assert f"{tid}-2" in p.edfa.asked[asked:]
