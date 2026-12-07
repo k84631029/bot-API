@@ -1,7 +1,7 @@
 """Stylesheet and script of the web store, served from /s/app.css and /s/app.js
 (no inline scripts, so the pages run under a strict Content-Security-Policy).
 Tokens: cream white, copper for actions, orange for what is
-live; Reem Kufi for headings, IBM Plex Sans Arabic for text and numbers."""
+live; one plain font, IBM Plex Sans Arabic, for headings, text and numbers."""
 
 APP_CSS = r"""
 /* TRPAY UC: cream white, copper for what you can press, orange for what is live.
@@ -16,7 +16,7 @@ APP_CSS = r"""
   --shadow-lift:0 2px 0 rgba(42,30,22,.04),0 14px 30px -12px rgba(90,58,30,.26);
   --shadow-bar:0 -1px 0 var(--line),0 -10px 24px -14px rgba(90,58,30,.22);
   --f-text:"IBM Plex Sans Arabic",system-ui,-apple-system,"Segoe UI",Tahoma,sans-serif;
-  --f-head:"Reem Kufi","IBM Plex Sans Arabic",system-ui,sans-serif;
+  --f-head:"IBM Plex Sans Arabic",system-ui,-apple-system,"Segoe UI",Tahoma,sans-serif;
   --f-num:"IBM Plex Sans Arabic",system-ui,sans-serif;
   --f-code:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
   --ease:cubic-bezier(.2,.8,.2,1);

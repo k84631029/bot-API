@@ -134,7 +134,7 @@ _CSS = """
 :root{--bg:#FCF9F3;--surface:#FFFFFF;--sunk:#F6EFE3;--ink:#2A1E16;--ink-2:#5A4636;--muted:#76604E;--line:#ECE2D3;--line-2:#DCCBB4;
   --primary:#A5522A;--primary-press:#86401F;--primary-tint:#F7E8DB;--accent:#F07A1F;--ok:#2A7045;--ok-bg:#E5F0E7;
   --warn:#9A5B0B;--warn-bg:#FAEED8;--bad:#B23A2C;--bad-bg:#FAE6E1;
-  --f-text:"IBM Plex Sans Arabic",system-ui,-apple-system,"Segoe UI",Tahoma,sans-serif;--f-head:"Reem Kufi","IBM Plex Sans Arabic",system-ui,sans-serif}
+  --f-text:"IBM Plex Sans Arabic",system-ui,-apple-system,"Segoe UI",Tahoma,sans-serif;--f-head:var(--f-text)}
 *{box-sizing:border-box}
 body{margin:0;font:400 16px/26px var(--f-text);background:var(--bg);color:var(--ink);-webkit-font-smoothing:antialiased}
 .wrap{max-width:460px;margin:0 auto;padding:22px 16px 44px}
@@ -190,7 +190,7 @@ a{color:var(--primary);font-weight:600}
 
 _FONTS = ('<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>'
           '<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;600;700'
-          '&family=Reem+Kufi:wght@700&display=swap">')
+          '&display=swap">')
 
 
 def page(title: str, body: str, store: str = "") -> str:
