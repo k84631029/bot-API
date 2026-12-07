@@ -602,3 +602,9 @@ async def test_the_activity_log(env, caplog):
     assert f"bot user={CUSTOMER} button m:bal" in lines
     assert f"bot user={CUSTOMER} text (17 chars)" in lines and not any("TR-ABCD" in line for line in lines)
     assert f"bot user={CUSTOMER} menu 💰 رصيدي" in lines
+
+
+async def test_back_button_onto_the_pay_address_shows_the_invoice(env):
+    site, _ = env
+    r = await site.get("/p/008b48ba953b95c30965b07e031d2a77/pay")
+    assert r.code == 303 and r.headers["Location"] == "/p/008b48ba953b95c30965b07e031d2a77"

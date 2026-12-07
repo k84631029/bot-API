@@ -206,6 +206,10 @@ class InvoicePage(_Base):
 
 
 class PayForm(_Base):
+    def get(self, topup_id: str) -> None:
+        """The browser's back button or a reload lands here: show the invoice again."""
+        self.redirect(f"/p/{topup_id}", status=303)
+
     async def post(self, topup_id: str) -> None:
         if self.limited("pay"):
             return
