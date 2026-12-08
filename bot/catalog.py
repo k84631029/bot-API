@@ -2,14 +2,19 @@
 from __future__ import annotations
 
 import hashlib
+import logging
 import time
 from dataclasses import dataclass
 from decimal import Decimal
 
-from .g4s import G4SClient, Product
+from .g4s import G4SClient, G4SError, G4SUnavailable, Product
 from .money import sell_total, to_decimal
 from .own import is_own_id
 from .repo import Repo
+
+
+log = logging.getLogger(__name__)
+RETRY_SECONDS = 60  # after the provider fails, ask it again no sooner than this
 
 
 def category_key(name: str) -> str:
@@ -28,6 +33,10 @@ class Catalog:
 
     Customers see only products that are available AND that the owner made
     visible. The owner's product manager sees every product.
+
+    When the provider can't be reached, customers keep the last list it gave
+    (and, right after a restart with no list yet, the owner's own products),
+    so the store stays open; paying still checks the live price first.
     """
 
     def __init__(self, api: G4SClient, ttl_seconds: int = 300):
@@ -35,12 +44,26 @@ class Catalog:
         self.ttl = ttl_seconds
         self._products: dict[int, Product] = {}
         self._loaded_at = 0.0
+        self._failed_at = float("-inf")
         self.own = None  # own.OwnCatalog: the owner's own products, in their own categories
 
     async def _refresh(self, force: bool = False) -> None:
-        if not force and self._products and time.monotonic() - self._loaded_at < self.ttl:
+        now = time.monotonic()
+        failed_lately = now - self._failed_at < RETRY_SECONDS
+        if not force and self._products and (now - self._loaded_at < self.ttl or failed_lately):
             return
-        products = await self.api.products()
+        if not force and failed_lately:  # no list yet, and the provider just failed: don't wait on it again
+            raise G4SUnavailable("provider catalog failed a moment ago")
+        try:
+            products = await self.api.products()
+        except (G4SError, G4SUnavailable) as exc:
+            self._failed_at = now
+            kept = bool(self._products) and not force
+            log.warning("Provider product list failed: %s: %s%s", type(exc).__name__, exc,
+                        "; keeping the last list" if kept else "")
+            if kept:
+                return
+            raise
         self._products = {p.id: p for p in products}
         self._loaded_at = time.monotonic()
 
@@ -62,7 +85,12 @@ class Catalog:
         return [p for p in self._products.values() if p.available and p.id in visible]
 
     async def categories(self, visible: frozenset[int] | None = None) -> list[Category]:
-        await self._refresh()
+        try:
+            await self._refresh()
+        except (G4SError, G4SUnavailable):
+            if visible is None or self.own is None:  # the owner's manager says the provider is down
+                raise
+            # customers: the owner's own products only, until the provider answers
         products = list(self._pick(visible))
         if self.own is not None and visible is not None:  # customers: the owner's products too
             products += [p for p in await self.own.products() if p.available]

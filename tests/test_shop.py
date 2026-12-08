@@ -220,3 +220,47 @@ async def test_closed_store_refuses_checkout(env):
     await env.repo.update_settings(category_images={category_key("PUBG Global ID UC"): "/img/abc"})
     env.runtime.invalidate()
     assert any(c["image"] == "/img/abc" for c in await env.shop.categories())
+
+
+async def test_the_store_stays_open_when_the_provider_is_down(monkeypatch, caplog):
+    """The provider fails: customers keep the last list (or, with none yet, the owner's
+    own products); the owner's manager still says the provider is down."""
+    from bot import catalog as C
+    from bot.g4s import G4SUnavailable
+
+    calls = {"n": 0}
+
+    class Api:
+        async def products(self, ids=None):
+            calls["n"] += 1
+            raise G4SUnavailable("down")
+
+    class Own:
+        async def products(self):
+            from bot.g4s import Product, QtyRule
+            return [Product(id=900_000_001, name="كود", price=1, params=[], category_name="أكوادي", available=True,
+                            qty=QtyRule("one"), product_type="package", parent_id=0)]
+
+    cat = C.Catalog(Api())
+    cat.own = Own()
+    shown = await cat.categories(frozenset())  # nothing kept yet: the owner's products only
+    assert [c.name for c in shown] == ["أكوادي"]
+    await cat.categories(frozenset())
+    assert calls["n"] == 1  # failed a moment ago: not asked again on every page
+    why = [r.getMessage() for r in caplog.records if "Provider product list failed" in r.getMessage()]
+    assert why == ["Provider product list failed: G4SUnavailable: down"]  # the log says why, once
+    with pytest.raises(G4SUnavailable):
+        await cat.categories(None)  # the owner's manager
+    with pytest.raises(G4SUnavailable):
+        await cat.all_products()  # jobs never take "no list" for "no products"
+
+    h = Env()
+    await h.catalog.all_products()  # a list from when the provider worked
+    kept = len(await h.catalog.all_products())
+
+    async def down(ids=None):
+        raise G4SUnavailable("down")
+
+    monkeypatch.setattr(h.catalog.api, "products", down)
+    monkeypatch.setattr(h.catalog, "_loaded_at", 0.0)  # the list is old: time to ask again
+    assert len(await h.catalog.all_products()) == kept  # the provider failed: the last list stays
