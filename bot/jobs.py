@@ -85,6 +85,17 @@ async def cleanup_job(context: ContextTypes.DEFAULT_TYPE) -> None:
         s.user_cache.pop(key, None)
 
 
+async def verify_log_job(context: ContextTypes.DEFAULT_TYPE) -> None:
+    """The receipt-check log keeps the owner's days only (receipts.py)."""
+    s: Services = context.application.bot_data["svc"]
+    try:
+        lines, counters = await s.orders.receipts.prune()
+        if lines or counters:
+            log.info("Receipt checks cleaned: %d log lines, %d counters", lines, counters)
+    except Exception:
+        log.exception("Receipt-check cleanup failed")
+
+
 async def price_guard_job(context: ContextTypes.DEFAULT_TYPE) -> None:
     """Fixed prices below the provider's cost: stop selling and tell the owner."""
     s: Services = context.application.bot_data["svc"]

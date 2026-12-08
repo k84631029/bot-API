@@ -144,11 +144,12 @@ async def test_the_owner_section(env):  # noqa: F811
     assert "مين تحقق منه (1)" in page and "666666666" in page
     csrf = re.search(r'name="csrf" value="([^"]+)"', page).group(1)
 
+    assert 'name="keep_days"' in page and 'value="30"' in page
     r = await post(site, "/admin/verify", {"csrf": csrf, "do": "limits", "hours": "24", "per_min": "3",
-                                           "per_hour": "999"}, panel)
+                                           "per_hour": "999", "keep_days": "90"}, panel)
     assert r.code == 302
     st = await receipts.settings(fresh=True)
-    assert (st["hours"], st["per_min"], st["per_hour"], st["on"]) == (24, 3, 200, True)  # kept in bounds
+    assert (st["hours"], st["per_min"], st["per_hour"], st["keep_days"], st["on"]) == (24, 3, 200, 90, True)
     await post(site, "/admin/verify", {"csrf": csrf, "on": "0"}, panel)
     assert (await receipts.settings(fresh=True))["on"] is False
 
@@ -162,3 +163,32 @@ async def test_the_owner_section(env):  # noqa: F811
     only = (await site.get("/admin/verify/log?tg=666666666", panel)).body.decode()
     assert "666666666" in only and "555555555" not in only
     assert (await site.get(f"/admin/order?q={number}", panel)).headers["Location"] == f"/admin/verify?n={number}"
+
+
+async def test_old_log_lines_go_receipts_stay(env):  # noqa: F811
+    """Only the check log (and idle wrong-number counters) is cleaned; receipts stay."""
+    from bot.jobs import verify_log_job
+    from bot.receipts import VLIMITS, VLOG
+
+    site, _ = env
+    h = site.h
+    receipts: Receipts = h.svc.orders.receipts
+    _, number, _ = await _paid_cart(site)
+    store = h.svc.repo.store
+    now = utcnow()
+    for i, days in enumerate((45, 31, 29, 1)):
+        await store.set(VLOG, f"line{i}", {"at": now - timedelta(days=days), "number": number, "tg_id": 1,
+                                           "signed_in": 0, "ip": "x", "result": "ok"})
+    await store.set(VLIMITS, "tg_1", {"fails": [now - timedelta(days=2)], "last": now - timedelta(days=2)})
+    await store.set(VLIMITS, "tg_2", {"fails": [now], "last": now})
+
+    class Ctx:
+        application = h.app
+
+    await verify_log_job(Ctx())
+    assert sorted(doc_id for doc_id, _ in await store.query(VLOG, [])) == ["line2", "line3"]  # 30 days kept
+    assert [doc_id for doc_id, _ in await store.query(VLIMITS, [])] == ["tg_2"]
+    assert await receipts.find(number) is not None  # the receipt and its number stay
+
+    await receipts.save_settings(True, 10, 5, 20, keep_days=7)
+    assert await receipts.prune() == (1, 0)  # 29 days old: past 7

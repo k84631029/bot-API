@@ -10,7 +10,9 @@ Anyone can check a number on the public page (/v) for a while after the payment
 what was bought, its state and the player ID. They must type their Telegram ID,
 and every check is written to a log the owner reads in the panel. Wrong numbers
 are limited per visitor (address and Telegram ID): 5 a minute and 20 an hour by
-default; past that, every try is refused until the window passes.
+default; past that, every try is refused until the window passes. Log lines older
+than the owner's days (30 by default) are deleted on their own, with the counters of
+visitors quiet for a day; receipts and their numbers are never deleted.
 
 Collections: receipt_numbers (number -> what it is), receipt_refs (what -> its
 number, so asking twice gives the same one), verify_log (one line per check),
@@ -26,8 +28,9 @@ from .store import Tx, new_id
 
 RNUMS, RREFS, VLOG, VLIMITS = "receipt_numbers", "receipt_refs", "verify_log", "verify_limits"
 KINDS = ("checkout", "topup", "order")
-DEFAULTS = {"on": True, "hours": 10, "per_min": 5, "per_hour": 20}
-BOUNDS = {"hours": (1, 72), "per_min": (1, 30), "per_hour": (1, 200)}
+DEFAULTS = {"on": True, "hours": 10, "per_min": 5, "per_hour": 20, "keep_days": 30}
+BOUNDS = {"hours": (1, 72), "per_min": (1, 30), "per_hour": (1, 200), "keep_days": (1, 365)}
+PRUNE_BATCH = 400
 _AR_DIGITS = str.maketrans("٠١٢٣٤٥٦٧٨٩۰۱۲۳۴۵۶۷۸۹", "01234567890123456789")
 RESULTS = {"ok": "✅ حقيقي", "expired": "⏳ منتهي", "missing": "❌ غير موجود", "blocked": "🚫 محظور مؤقتاً",
            "off": "⏸️ التحقق موقوف"}
@@ -113,9 +116,10 @@ class Receipts:
                 pass
         return out
 
-    async def save_settings(self, on: bool, hours: int, per_min: int, per_hour: int) -> None:
+    async def save_settings(self, on: bool, hours: int, per_min: int, per_hour: int,
+                            keep_days: int = DEFAULTS["keep_days"]) -> None:
         values = {"on": bool(on)}
-        for key, raw in (("hours", hours), ("per_min", per_min), ("per_hour", per_hour)):
+        for key, raw in (("hours", hours), ("per_min", per_min), ("per_hour", per_hour), ("keep_days", keep_days)):
             low, high = BOUNDS[key]
             values[key] = max(low, min(high, int(raw)))
         await self.store.merge(SETTINGS, "global", {"verify": values})
@@ -179,3 +183,24 @@ class Receipts:
     async def recent(self, limit: int = 200) -> list[dict]:
         rows = await self.store.query(VLOG, [], order_by="at", descending=True, limit=limit)
         return [d for _, d in rows]
+
+    # -- cleaning up ----------------------------------------------------------------------
+    async def prune(self) -> tuple[int, int]:
+        """Delete log lines older than the owner's days, and the wrong-number counters of
+        visitors quiet for a day. Receipts and their numbers stay. Returns (lines, counters)."""
+        st = await self.settings(fresh=True)
+        now = utcnow()
+        lines = counters = 0
+        for _ in range(10):  # a bounded run; the next one goes on
+            old = await self.store.query(VLOG, [("at", "<", now - timedelta(days=st["keep_days"]))],
+                                         limit=PRUNE_BATCH)
+            for doc_id, _doc in old:
+                await self.store.delete(VLOG, doc_id)
+            lines += len(old)
+            if len(old) < PRUNE_BATCH:
+                break
+        for doc_id, _doc in await self.store.query(VLIMITS, [("last", "<", now - timedelta(days=1))],
+                                                   limit=PRUNE_BATCH):
+            await self.store.delete(VLIMITS, doc_id)
+            counters += 1
+        return lines, counters

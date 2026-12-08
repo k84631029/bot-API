@@ -23,7 +23,7 @@ from .g4s import G4SClient
 from .handlers import owner, user
 from .handlers.common import BTN_ADMIN, Services
 from .jobs import (cleanup_job, daily_report_job, invoice_messages_job, make_notifiers,
-                   price_guard_job, provider_balance_job, reconcile_job)
+                   price_guard_job, provider_balance_job, reconcile_job, verify_log_job)
 from .stats import RIYADH
 from .orders import OrderService
 from . import activity
@@ -230,6 +230,7 @@ def build_app(settings: Settings, store: Store | None = None, api: G4SClient | N
     jq.run_repeating(cleanup_job, interval=600, first=600)
     jq.run_repeating(invoice_messages_job, interval=60, first=45)
     jq.run_repeating(price_guard_job, interval=300, first=90)
+    jq.run_repeating(verify_log_job, interval=6 * 3600, first=300)
     jq.run_daily(daily_report_job, time=dtime(0, 1, tzinfo=RIYADH), name="daily_report")
     return app
 

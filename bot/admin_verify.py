@@ -36,8 +36,10 @@ class VerifyPage(_Verify):
                       + _num("hours", "مدة التحقق بالساعات من وقت الدفع", st["hours"])
                       + _num("per_min", "أرقام غلط مسموحة في الدقيقة لكل زائر", st["per_min"])
                       + _num("per_hour", "أرقام غلط مسموحة في الساعة لكل زائر", st["per_hour"])
+                      + _num("keep_days", "مدة حفظ سجل التحقق بالأيام", st["keep_days"])
                       + '<p class="hint-box">الزائر يُعرف بجهازه وبآيدي تيليجرام اللي يكتبه. لو وصل الحد، '
-                        "يترفض كل تحقق منه لين تخلص الدقيقة أو الساعة. التحقق الصحيح ما ينحسب.</p>", "حفظ")
+                        "يترفض كل تحقق منه لين تخلص الدقيقة أو الساعة. التحقق الصحيح ما ينحسب. "
+                        "سطور السجل الأقدم من مدة الحفظ تنحذف لحالها؛ الإيصالات وأرقامها ما تنحذف أبداً.</p>", "حفظ")
         settings = (switch + '<div style="margin-top:14px">' + form + "</div>"
                     + '<p class="hint-box" style="margin-top:12px">كل دفعة جديدة لها رقم إيصال من 12 رقم عشوائي، '
                       'يطلع في الإيصال وفي رسالة البوت. صفحة التحقق للعملاء: <a href="/v">/v</a></p>')
@@ -93,14 +95,14 @@ class VerifyPage(_Verify):
             return self.back(HOME, "visitor_unblocked")
         if do == "limits":
             try:
-                values = {k: int(self.arg(k, 4)) for k in ("hours", "per_min", "per_hour")}
+                values = {k: int(self.arg(k, 4)) for k in ("hours", "per_min", "per_hour", "keep_days")}
             except ValueError:
                 return self.back(HOME, "bad")
             await self.receipts.save_settings(st["on"], **values)
             await self.log("verify_settings", " ".join(f"{k}={v}" for k, v in values.items()))
             return self.back(HOME)
         on = self.arg("on", 1) == "1"  # the switch
-        await self.receipts.save_settings(on, st["hours"], st["per_min"], st["per_hour"])
+        await self.receipts.save_settings(on, st["hours"], st["per_min"], st["per_hour"], st["keep_days"])
         await self.log("verify_switch", "on" if on else "off")
         self.back(HOME)
 
