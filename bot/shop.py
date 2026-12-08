@@ -19,7 +19,7 @@ import secrets
 import time
 import uuid
 from dataclasses import dataclass, field
-from datetime import timedelta
+from datetime import datetime, timedelta
 from decimal import ROUND_UP, Decimal
 
 from .catalog import Catalog, RuntimeSettings, category_key
@@ -28,6 +28,9 @@ from .money import CENT, ZERO, InvalidAmount, fmt, parse_user_amount, to_decimal
 from .orders import OrderRejectedBeforeDebit, OrderService, PlayerBlocked, PriceChanged
 from .payments import PaymentService
 from .ratelimit import RateLimiter
+from .receipts import clean_number as clean_receipt_number
+from .receipts import clean_tg
+from .receipts import fmt as fmt_receipt
 from .repo import LEDGER, ORDERS, TOPUP_ID_RE, InsufficientFunds, Order, Repo, User, UserBanned, UserNotFound, utcnow
 from .own import is_own_id
 from .showcase import Showcase, ordered
@@ -482,8 +485,9 @@ class ShopService:
         if method == "wallet":
             if fresh_user.balance < quote.total:
                 raise ShopError("رصيدك ما يكفي، اختر الدفع بالبطاقة.")
-            results = await self.place(fresh_user.telegram_id, checkout_id, quote)
-            await self._receipt(fresh_user, checkout_id, quote, "wallet")
+            number = await self.receipts.number_for("checkout", checkout_id, fresh_user.hash)
+            results = await self.place(fresh_user.telegram_id, checkout_id, quote, number)
+            await self._receipt(fresh_user, checkout_id, quote, "wallet", number=number)
             return {"state": "done", "results": results, "receipt": f"/receipt/{checkout_id}"}
         if method != "card":
             raise ShopError("اختر طريقة الدفع.")
@@ -495,6 +499,7 @@ class ShopService:
             raise ShopError(f"المبلغ المطلوب {self.money(amount)} أكبر من حد الدفع الواحد "
                             f"({self.money(high)}). قلّل السلة أو اشحن رصيدك على دفعات.")
         topup = await self.payments.create_invoice(fresh_user.telegram_id, amount)
+        number = await self.receipts.number_for("checkout", checkout_id, fresh_user.hash)
         cart = [{"pid": line.product.id, "qty": line.qty, "values": line.values,
                  "total": str(line.total), "player_name": line.player_name}
                 for line in quote.lines]
@@ -505,12 +510,12 @@ class ShopService:
             "cart_enc": self.repo._enc(CHECKOUTS, topup.id, "cart", json.dumps(cart, ensure_ascii=False)),
             "created_at": utcnow(),
         })
-        await self._receipt(fresh_user, checkout_id, quote, "card", card=amount, topup_id=topup.id)
+        await self._receipt(fresh_user, checkout_id, quote, "card", card=amount, topup_id=topup.id, number=number)
         await self.repo.log_user(fresh_user.telegram_id, "web_checkout_card",
                                  f"{topup.id} {amount} total={quote.total}")
         return {"state": "pay", "url": self.payments.link(topup), "amount_text": self.money(amount)}
 
-    async def place(self, telegram_id: int, checkout_id: str, quote: Quote) -> list[dict]:
+    async def place(self, telegram_id: int, checkout_id: str, quote: Quote, number: str = "") -> list[dict]:
         """Place every line from the wallet, in order. Stops at the first line
         the wallet cannot cover; earlier lines stay placed."""
         results = []
@@ -522,7 +527,8 @@ class ShopService:
             order_uuid = line_uuid(checkout_id, line.index)
             try:
                 res = await self.orders.place(telegram_id, order_uuid, line.product.id, line.qty,
-                                              line.values, line.total, player_name=line.player_name)
+                                              line.values, line.total, player_name=line.player_name,
+                                              receipt_no=number)
                 # The order knows its checkout: its own page shows how it was paid.
                 await self.repo.store.merge(ORDERS, order_uuid, {"checkout_id": checkout_id})
                 results.append(self._result(res.order))
@@ -582,7 +588,8 @@ class ShopService:
                                   values=list(item["values"]), labels=[],
                                   total=to_decimal(item["total"]),
                                   player_name=item.get("player_name", "")))
-        results = await self.place(user.telegram_id, doc["checkout_id"], Quote(lines=lines))
+        number = await self.receipts.number_for("checkout", doc["checkout_id"], user.hash)
+        results = await self.place(user.telegram_id, doc["checkout_id"], Quote(lines=lines), number)
         await self.repo.store.merge(CHECKOUTS, doc_id, {"status": "done", "done_at": utcnow()})
         await self._send(user.telegram_id, f"💳 تم الدفع بالبطاقة: <b>{self.money(topup.amount)}</b>\n\n"
                                            + self.results_text(results))
@@ -658,6 +665,7 @@ class ShopService:
             topup = await self.repo.get_topup(topup_id) or topup
         fresh = await self.repo.get_user_by_hash(user.hash) or user
         return {"id": topup.id, "number": topup.id.replace("-", "")[:8].upper(), "amount": topup.amount,
+                "rn": await self.rn_info(await self.receipts.number_of("topup", topup.id)),
                 "state": state, "at": topup.paid_at or topup.created_at, "balance": fresh.balance}
 
     # -- «طلباتي» and each order's page ---------------------------------------------------
@@ -691,11 +699,11 @@ class ShopService:
 
     # -- receipts: what the customer sees after paying ---------------------------------
     async def _receipt(self, user: User, checkout_id: str, quote: Quote, method: str,
-                       card: Decimal = ZERO, topup_id: str = "") -> None:
+                       card: Decimal = ZERO, topup_id: str = "", number: str = "") -> None:
         lines = [{"name": line.name, "total": str(line.total), "qty": line.qty} for line in quote.lines]
         await self.repo.store.set(RECEIPTS, checkout_id, {
             "user_hash": user.hash, "method": method, "card": str(card), "total": str(quote.total),
-            "topup_id": topup_id, "lines": lines, "created_at": utcnow()})
+            "topup_id": topup_id, "lines": lines, "created_at": utcnow(), "receipt_no": number})
 
     async def receipt(self, checkout_id: str, user: User) -> dict | None:
         """The receipt of one of the customer's own checkouts, with its orders now."""
@@ -716,10 +724,98 @@ class ShopService:
         total = to_decimal(doc.get("total", "0"))
         card = to_decimal(doc.get("card", "0"))
         return {"id": checkout_id, "number": checkout_id.replace("-", "")[:8].upper(),
+                "rn": await self.rn_info(doc.get("receipt_no", "")),
                 "method": doc.get("method", "wallet"), "card": card, "total": total,
                 "wallet": max(total - card, ZERO) if doc.get("method") == "card" else total,
                 "created_at": doc.get("created_at"), "paid": paid, "items": items,
                 "failed": failed, "topup_id": doc.get("topup_id", "")}
+
+    # -- receipt numbers, and checking a receipt is real (receipts.py) -------------------
+    @property
+    def receipts(self):
+        return self.orders.receipts
+
+    async def rn_info(self, number: str) -> dict | None:
+        """What a receipt shows of its number: the number, and until when anyone may check it."""
+        if not number:
+            return None
+        st = await self.receipts.settings()
+        found = await self.receipts.find(number)
+        at = (found or {}).get("created_at")
+        until = at + timedelta(hours=st["hours"]) if st["on"] and isinstance(at, datetime) else None
+        return {"number": number, "text": fmt_receipt(number), "until": until}
+
+    async def receipt_details(self, number: str, found: dict | None = None) -> dict | None:
+        """A receipt by its number, for whoever checks it (and the owner): when, how much,
+        how it was paid, and each order with its state and the details typed for it.
+        Never who paid."""
+        found = found if found is not None else await self.receipts.find(number)
+        if found is None:
+            return None
+        kind, ref = found.get("kind"), str(found.get("ref", ""))
+        out = {"number": number, "text": fmt_receipt(number), "kind": kind, "at": found.get("created_at"),
+               "method": "wallet", "total": ZERO, "pay": "paid", "lines": [], "user_hash": found.get("user_hash", "")}
+        if kind == "checkout":
+            doc = await self.repo.store.get(RECEIPTS, ref)
+            if doc is None:
+                return out | {"pay": "gone"}
+            out.update(method=doc.get("method", "wallet"), total=to_decimal(doc.get("total", "0")))
+            if out["method"] == "card":
+                chk = await self.repo.store.get(CHECKOUTS, doc.get("topup_id", "")) or {}
+                if chk.get("status") == "pending":
+                    topup = await self.repo.get_topup(doc.get("topup_id", ""))
+                    out["pay"] = "failed" if topup is None or topup.last_error or topup.expired(utcnow()) \
+                        else "waiting"
+            for index, line in enumerate(doc.get("lines") or []):
+                order = await self.repo.get_order(line_uuid(ref, index)) if out["pay"] == "paid" else None
+                out["lines"].append({"name": line["name"], "qty": int(line.get("qty") or 1),
+                                     "total": to_decimal(line["total"]), "order": order})
+        elif kind == "topup":
+            topup = await self.repo.get_topup(ref)
+            if topup is None:
+                return out | {"pay": "gone"}
+            out.update(method="card", total=topup.amount, kind="topup",
+                       pay="paid" if topup.status == "paid" else ("failed" if topup.last_error
+                                                                  or topup.expired(utcnow()) else "waiting"))
+        else:
+            order = await self.repo.get_order(ref)
+            if order is None:
+                return out | {"pay": "gone"}
+            out.update(total=order.amount, lines=[{"name": order.product_name, "qty": order.qty,
+                                                   "total": order.amount, "order": order}])
+        return out
+
+    async def verify(self, raw_number, raw_tg, ip: str, signed_in: int | None) -> dict:
+        """The public check of a receipt number (the /v page). Returns {"state", ...}:
+        ok (with "details"), expired, missing, blocked (with "wait" seconds), bad_tg,
+        bad_number or off. Every real try is written to the log for the owner."""
+        st = await self.receipts.settings()
+        if not st["on"]:
+            return {"state": "off"}
+        tg_id = clean_tg(raw_tg)
+        if tg_id is None:
+            return {"state": "bad_tg"}
+        number = clean_receipt_number(raw_number)
+        if number is None:
+            return {"state": "bad_number"}
+        ip_tag = self.repo.crypto.tag("verify-ip", ip or "-")[:10]
+        note = {"number": number, "tg_id": tg_id, "signed_in": signed_in, "ip_tag": ip_tag}
+        wait = await self.receipts.blocked_for(ip_tag, tg_id, st)
+        if wait:
+            await self.receipts.log(result="blocked", **note)
+            return {"state": "blocked", "wait": wait}
+        found = await self.receipts.find(number)
+        if found is None:
+            await self.receipts.note_fail(ip_tag, tg_id)
+            await self.receipts.log(result="missing", **note)
+            return {"state": "missing"}
+        at = found.get("created_at")
+        until = at + timedelta(hours=st["hours"]) if isinstance(at, datetime) else utcnow()
+        if utcnow() >= until:
+            await self.receipts.log(result="expired", **note)
+            return {"state": "expired", "until": until}
+        await self.receipts.log(result="ok", **note)
+        return {"state": "ok", "until": until, "details": await self.receipt_details(number, found)}
 
     # -- 🎟️ balance codes ---------------------------------------------------------------
     async def redeem(self, user: User, raw_code) -> dict:
@@ -756,6 +852,7 @@ class ShopService:
         if not owner and not self.checkout_limiter.allow(user.telegram_id):
             raise ShopError("فواتير كثيرة، انتظر دقيقة.")
         topup = await self.payments.create_invoice(fresh.telegram_id, amount)
+        await self.receipts.number_for("topup", topup.id, fresh.hash)
         await self.repo.log_user(fresh.telegram_id, "web_topup", f"{topup.id} {amount}")
         return {"url": self.payments.link(topup)}
 

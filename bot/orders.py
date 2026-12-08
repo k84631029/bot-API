@@ -31,7 +31,8 @@ from typing import Awaitable, Callable
 from .catalog import Catalog, RuntimeSettings, api_params
 from .g4s import OWNER_ALERT_CODES, G4SClient, G4SError, G4SUnavailable, OrderResult
 from .own import LOW_STOCK, is_own_id
-from .repo import Order, Repo, utcnow
+from .receipts import Receipts
+from .repo import ORDERS, Order, Repo, utcnow
 
 log = logging.getLogger(__name__)
 
@@ -106,10 +107,13 @@ class OrderService:
         self._following: set[asyncio.Task] = set()
         self.own = None  # own.OwnCatalog
         self.notify_manual: Notify = _noop_notify  # a manual order for the owner to deliver
+        self.receipts = Receipts(repo, runtime)  # receipt numbers and checking receipts (receipts.py)
 
     async def place(self, telegram_id: int, order_uuid: str, product_id: int, qty: int,
                     values: list[str], expected_total: Decimal,
-                    player_name: str = "") -> PlaceResult:
+                    player_name: str = "", receipt_no: str = "") -> PlaceResult:
+        """receipt_no: the number of the website cart this order is part of; an order
+        on its own (the bot) gets a number of its own."""
         existing = await self.repo.get_order(order_uuid)
         if existing:
             if existing.user_hash != self.repo.user_hash(telegram_id):
@@ -146,6 +150,12 @@ class OrderService:
             player_name=player_name)
         if not created:
             return PlaceResult(order, duplicate=True)
+        try:
+            number = receipt_no or await self.receipts.number_for("order", order_uuid, order.user_hash)
+            await self.repo.store.merge(ORDERS, order_uuid, {"receipt_no": number})
+            order.receipt_no = number
+        except Exception as exc:  # never in the way of an order already paid for
+            log.warning("No receipt number for an order (%s)", type(exc).__name__)
         await self.repo.log_user(telegram_id, "order_created", f"{order_uuid} {product.name} x{qty}")
         if is_own_id(product.id):
             return await self._own_fulfil(order)

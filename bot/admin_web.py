@@ -813,8 +813,12 @@ class OpenOrders(_Admin):
 class OrderPage(_Admin):
     async def get(self) -> None:
         q = self.get_query_argument("q", "").strip().lower()
+        from .receipts import clean_number
+
+        if clean_number(q):  # a receipt number: its page in 🧾 التحقق من الإيصالات
+            return self.redirect(f"/admin/verify?n={clean_number(q)}")
         search = ('<form method="get" action="/admin/order" class="form">'
-                  + A.field("q", "رقم الطلب", value=q, ltr=True, placeholder="xxxxxxxx-xxxx-...")
+                  + A.field("q", "رقم الطلب أو رقم الإيصال", value=q, ltr=True, placeholder="xxxxxxxx-xxxx-...")
                   + '<button class="btn btn--primary" type="submit">بحث</button></form>')
         body = A.panel("", search)
         if q:
@@ -1042,6 +1046,9 @@ def admin_routes(admin: AdminService, with_app_css: bool = False) -> list:
     from .admin_showcase import showcase_routes
 
     routes += showcase_routes(kw)
+    from .admin_verify import verify_routes
+
+    routes += verify_routes(kw)
     if admin.catalog.own is not None:
         from .admin_own import own_routes
 

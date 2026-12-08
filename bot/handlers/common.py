@@ -231,6 +231,8 @@ def order_text(order: Order, s: Services, detailed: bool = False) -> str:
         f"رقم الطلب: <code>{esc(order.uuid)}</code>",
         f"التاريخ: {when(order.created_at)}",
     ]
+    if order.receipt_no:  # 12 digits anyone can check on the website for a few hours
+        lines.insert(3, f"🧾 رقم الإيصال: <code>{order.receipt_no}</code>")
     if detailed:
         for i, (key, value) in enumerate(order.params.items()):
             lines.append(f"{esc(param_label(order, i, key))}: <code>{esc(value)}</code>")

@@ -404,9 +404,36 @@ async def unban(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
 
 @owner_only
 async def order_info(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    """/order UUID, or /order and a receipt number (12 digits, spaces allowed)."""
+    from ..receipts import clean_number
+
     s = svc(context)
+    number = clean_number("".join(context.args or []))
+    if number:
+        found = await s.orders.receipts.find(number)
+        if found is None:
+            await reply(update, f"🧾 ما فيه إيصال برقم <code>{number}</code>.")
+        elif found.get("kind") == "order":
+            await _order_card(update, context, found["ref"])
+        elif found.get("kind") == "checkout":
+            from ..shop import RECEIPTS, line_uuid
+
+            doc = await s.repo.store.get(RECEIPTS, found["ref"]) or {}
+            lines = doc.get("lines") or []
+            await reply(update, f"🧾 إيصال <code>{number}</code> من الموقع: {len(lines)} طلب، "
+                                f"{s.money(to_decimal(doc.get('total', '0')))}، "
+                                f"{'بطاقة' if doc.get('method') == 'card' else 'المحفظة'}.")
+            for i in range(len(lines)):
+                if await s.repo.get_order(line_uuid(found["ref"], i)) is not None:
+                    await _order_card(update, context, line_uuid(found["ref"], i))
+        else:
+            topup = await s.repo.get_topup(found["ref"])
+            state = "مدفوع" if topup is not None and topup.status == "paid" else "ما تم الدفع"
+            amount = s.money(topup.amount) if topup is not None else "—"
+            await reply(update, f"🧾 إيصال <code>{number}</code>: شحن محفظة بالبطاقة، {amount}، {state}.")
+        return
     if not context.args or not UUID_RE.match(context.args[0]):
-        await reply(update, "الاستخدام: <code>/order UUID</code>")
+        await reply(update, "الاستخدام: <code>/order UUID</code> أو <code>/order رقم الإيصال</code>")
         return
     await _order_card(update, context, context.args[0])
 

@@ -369,7 +369,11 @@ async def test_receipt_orders_page_and_stock_limit(env):
     me = cookie_of(r, "trs")
     page = (await get(f"/receipt/{cid}", me)).body.decode()
     assert "شكراً لتسوّقك من" in page and "تم تنفيذ طلبك بنجاح" in page
-    assert "Sara" in page and "#66666666" in page and "المحفظة" in page
+    number = await h.svc.orders.receipts.number_of("checkout", cid)
+    assert len(number) == 12 and number.isdigit()  # a receipt number of its own, not a piece of the ID
+    spaced = " ".join(number[i:i + 4] for i in range(0, 12, 4))
+    assert "Sara" in page and spaced in page and "#66666666" not in page and "المحفظة" in page
+    assert f'href="/v?n={number}"' in page and "يقدر أي أحد يتحقق منه لين" in page
     assert "بطاقة آيتونز 10$" in page and "ITUNES-AAA" in page and 'data-copy="ITUNES-AAA"' in page
     assert "40.00" in page
     orders = (await get("/orders", me)).body.decode()
@@ -477,7 +481,8 @@ async def test_back_from_paying_a_top_up_or_a_cart(env):
     raw, sig = signed(f"{tid}-1", amount="50.00")
     await h.pay.handle_notice(raw, sig)
     page = (await site.get(f"/topup/{tid}", me)).body.decode()
-    assert "تم شحن محفظتك" in page and "Sara" in page and f"#{tid[:8].upper()}" in page
+    number = await h.svc.orders.receipts.number_of("topup", tid)
+    assert "تم شحن محفظتك" in page and "Sara" in page and " ".join(number[i:i + 4] for i in range(0, 12, 4)) in page
     assert "50.00" in page and "رصيدك الحين" in page and "الرجوع للبوت" in page and "refresh" not in page
     assert (await web.done(h.pay, tid, "fail")).location == f"/topup/{tid}"  # paid after all: the receipt
     other = cookie_of(await site.get("/auth/tg/shop?" + tapped(OWNER)), "trs")
@@ -655,7 +660,8 @@ async def test_my_orders_ten_at_a_time_and_each_order_page(env):
     newest = everything[0]
     page = (await site.get(f"/order/{newest.uuid}", me)).body.decode()
     assert "شكراً لتسوّقك من" in page and newest.replay[0] in page and "المحفظة" in page
-    assert f"#{newest.uuid.replace('-', '')[:8].upper()}" in page
+    number = (await h.svc.repo.get_order(newest.uuid)).receipt_no  # an order of its own: its own number
+    assert len(number) == 12 and " ".join(number[i:i + 4] for i in range(0, 12, 4)) in page
     other = cookie_of(await site.get("/auth/tg/shop?" + tapped(CUSTOMER)), "trs")
     assert (await site.get(f"/order/{newest.uuid}", other)).headers["Location"] == "/orders"
 

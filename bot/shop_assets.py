@@ -487,6 +487,42 @@ p{margin:0}
 .ocard__id code{flex:1;min-width:0;font-size:12px;color:var(--muted);word-break:break-all}
 
 /* receipt: the top is torn off the roll */
+/* the receipt number: copy it, and until when anyone may check it (/v) */
+.rnum{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:12px;align-items:center;margin:0 18px 18px;padding:12px 14px;
+  border-radius:14px;background:var(--sunk);border:1.5px dashed var(--line-2)}
+.rnum__ic{display:grid;place-items:center;width:38px;height:38px;border-radius:50%;background:var(--primary-tint);color:var(--primary)}
+.rnum__ic .ic{width:19px;height:19px}
+.rnum__t{display:grid;min-width:0}
+.rnum__t small{color:var(--muted);font-size:12px;line-height:18px}
+.rnum__t b{justify-self:start;font:700 19px/26px var(--f-num);letter-spacing:.04em;font-variant-numeric:tabular-nums}
+.rnum__t em{font-style:normal;color:var(--ink-2);font-size:12px;line-height:19px}
+.rnum__t em a{color:var(--primary);font-weight:600;text-decoration:underline;text-underline-offset:3px;white-space:nowrap}
+.rnum__t em bdi{white-space:nowrap}
+/* /v: check a receipt */
+.lead{margin:-8px 0 18px;color:var(--ink-2);font-size:15px;line-height:25px}
+.vform{display:grid;gap:16px}
+.field small{color:var(--muted);font-size:12px;line-height:19px}
+.field .field__err{color:var(--bad);font-weight:600}
+.field input[aria-invalid=true]{border-color:var(--bad)}
+.vres{margin-top:18px;padding:18px;border-radius:var(--r-card);border:1px solid var(--line);background:var(--surface)}
+.vres h2{display:flex;align-items:center;gap:8px;font-size:19px;line-height:28px}
+.vres h2 .ic{width:22px;height:22px;flex:none}
+.vres p{margin-top:6px;color:var(--ink-2);font-size:14px;line-height:23px}
+.vres--ok{border-color:color-mix(in srgb,var(--ok) 40%,transparent);background:linear-gradient(180deg,var(--ok-bg),var(--surface) 140px)}
+.vres--ok h2{color:var(--ok)}
+.vres--bad{border-color:color-mix(in srgb,var(--bad) 35%,transparent);background:var(--bad-bg)}
+.vres--bad h2{color:var(--bad)}
+.vres--wait{border-color:color-mix(in srgb,var(--warn) 35%,transparent);background:var(--warn-bg)}
+.vres--wait h2{color:var(--warn)}
+.vfacts{margin-top:12px;border-top:1px dashed var(--line-2)}
+.vlines{list-style:none;margin:10px 0 0;padding:0;display:grid;gap:10px}
+.vline{padding:12px 14px;border-radius:14px;background:var(--bg);border:1px solid var(--line)}
+.vline__head{display:flex;justify-content:space-between;align-items:center;gap:10px}
+.vline__head b{font:700 15px/22px var(--f-text)}
+.vres__foot{font-size:13px}
+.rcpt__row .badge--ok{color:var(--ok)}
+.rcpt__row .badge--wait{color:var(--warn)}
+.rcpt__row .badge--bad{color:var(--bad)}
 .rcpt{position:relative;border-radius:var(--r-card);background:var(--surface);border:1px solid var(--line);box-shadow:var(--shadow);overflow:hidden}
 .rcpt__hero{padding:30px 20px 20px;text-align:center;background:linear-gradient(180deg,var(--primary-tint),var(--surface) 85%)}
 .rcpt__hero--ok{background:linear-gradient(180deg,var(--ok-bg),var(--surface) 85%)}

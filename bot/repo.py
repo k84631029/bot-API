@@ -106,6 +106,7 @@ class Order:
     last_error: str | None
     created_at: datetime | None
     updated_at: datetime | None
+    receipt_no: str = ""  # 12 digits (receipts.py); "" for orders from before receipt numbers
 
     @property
     def is_final(self) -> bool:
@@ -400,6 +401,7 @@ class Repo:
             last_error=d.get("last_error"),
             created_at=d.get("created_at"),
             updated_at=d.get("updated_at"),
+            receipt_no=str(d.get("receipt_no") or ""),
         )
 
     async def create_order_with_debit(self, telegram_id: int, order_uuid: str, product_id: int,

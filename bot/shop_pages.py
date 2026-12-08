@@ -80,6 +80,7 @@ _ICONS = {
     "x": '<path d="M6 6l12 12M18 6L6 18"/>',
     "copy": '<rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/>',
     "clock": '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
+    "alert": '<path d="M12 9v4M12 17h.01"/><path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/>',
     "receipt": '<path d="M5 21V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v16l-3-2-2 2-2-2-2 2-2-2-3 2"/><path d="M9 8h6M9 12h6"/>',
 }
 
@@ -347,7 +348,7 @@ def home(ctx: dict, cats: list[dict], money) -> str:
   {_NO_MATCH}
   {codes}
   <footer class="foot">{help_line}
-    <nav aria-label="السياسات"><a href="/terms">الشروط والأحكام</a><a href="/refund">سياسة الاسترداد</a></nav></footer>
+    <nav aria-label="روابط"><a href="/v">تحقق من إيصال</a><a href="/terms">الشروط والأحكام</a><a href="/refund">سياسة الاسترداد</a></nav></footer>
 </div>"""
     return shell(ctx, "", body, "home")
 
@@ -656,8 +657,26 @@ def orders(ctx: dict, items: list, money, params_of, flatten, arts: dict | None 
     return shell(ctx, "طلباتي", body, "orders")
 
 
+def _meta_no(rn: dict | None, old: str) -> str:
+    """The receipt's number in the line under the thanks: the 12 digits, or the old short code."""
+    if rn:
+        return ""  # it has its own box under this line
+    return f'<span>{icon("receipt")}<bdi dir="ltr">#{esc(old)}</bdi></span>'
+
+
+def _rn_box(rn: dict | None) -> str:
+    """The receipt number, to copy, and until when anyone may check it on /v."""
+    if not rn:
+        return ""
+    until = (f'<em>يقدر أي أحد يتحقق منه لين <bdi dir="ltr">{when(rn["until"])}</bdi> من صفحة '
+             f'<a href="/v?n={esc(rn["number"])}">تحقق من إيصال</a></em>' if rn.get("until") else "")
+    return (f'<div class="rnum"><span class="rnum__ic">{icon("shield")}</span>'
+            f'<span class="rnum__t"><small>رقم الإيصال</small><b dir="ltr">{esc(rn["text"])}</b>{until}</span>'
+            f'{_copy(rn["number"])}</div>')
+
+
 def order_page(ctx: dict, o, name: str, money, params_of, flatten, art: dict | None, own: bool,
-               method: str) -> str:
+               method: str, rn: dict | None = None) -> str:
     """One order on its own, in the receipt's design (opened from «طلباتي»)."""
     store = ctx.get("store") or ""
     if o.status == "accept":
@@ -668,7 +687,7 @@ def order_page(ctx: dict, o, name: str, money, params_of, flatten, art: dict | N
         mood, line = "wait", "طلبك جاري تنفيذه، والصفحة تتحدث لحالها."
     pay = (f'{icon("card")}مدى · Apple Pay · بطاقة' if method == "card" else f'{icon("wallet")}المحفظة')
     refresh = '<meta http-equiv="refresh" content="6">' if mood == "wait" else ""
-    number = o.uuid.replace("-", "")[:8].upper()
+    number = o.uuid.replace("-", "")[:8].upper()  # orders from before receipt numbers
     body = f"""{refresh}
 <div class="wrap page narrow rise">
   <section class="rcpt">
@@ -679,9 +698,10 @@ def order_page(ctx: dict, o, name: str, money, params_of, flatten, art: dict | N
     </div>
     <div class="rcpt__meta">
       <span>{icon("user")}<bdi>{esc(name)}</bdi></span>
-      <span>{icon("receipt")}<bdi dir="ltr">#{esc(number)}</bdi></span>
+      {_meta_no(rn, number)}
       <span>{icon("clock")}<bdi dir="ltr">{when(o.created_at)}</bdi></span>
     </div>
+    {_rn_box(rn)}
   </section>
   <section class="sec">{_head("المنتج")}<ul class="ocards" role="list">
     {order_card(o, money, params_of, flatten, art, own)}</ul></section>
@@ -716,9 +736,10 @@ def topup_receipt(ctx: dict, r: dict, name: str, money) -> str:
     </div>
     <div class="rcpt__meta">
       <span>{icon("user")}<bdi>{esc(name)}</bdi></span>
-      <span>{icon("receipt")}<bdi dir="ltr">#{esc(r["number"])}</bdi></span>
+      {_meta_no(r.get("rn"), r["number"])}
       <span>{icon("clock")}<bdi dir="ltr">{when(r["at"])}</bdi></span>
     </div>
+    {_rn_box(r.get("rn"))}
   </section>
   <section class="rcpt rcpt--sum">
     <div class="rcpt__row"><span>العملية</span><b>شحن المحفظة</b></div>
@@ -775,9 +796,10 @@ def receipt(ctx: dict, r: dict, name: str, money, params_of, flatten, arts: dict
     </div>
     <div class="rcpt__meta">
       <span>{icon("user")}<bdi>{esc(name)}</bdi></span>
-      <span>{icon("receipt")}<bdi dir="ltr">#{esc(r["number"])}</bdi></span>
+      {_meta_no(r.get("rn"), r["number"])}
       <span>{icon("clock")}<bdi dir="ltr">{when(r["created_at"])}</bdi></span>
     </div>
+    {_rn_box(r.get("rn"))}
   </section>
   <section class="sec">{_head(f"المنتجات ({len(r['items'])})")}<ul class="ocards" role="list">{cards}</ul></section>
   <section class="rcpt rcpt--sum">
@@ -792,6 +814,85 @@ def receipt(ctx: dict, r: dict, name: str, money, params_of, flatten, arts: dict
   </div>
 </div>"""
     return shell(ctx, "الإيصال", body, "orders")
+
+
+PAY_STATES = {"waiting": ("بانتظار الدفع", "wait"), "failed": ("ما تم الدفع", "bad"),
+              "gone": ("ما عاد موجود", "bad")}
+
+
+def receipt_facts(d: dict, money, params_of) -> str:
+    """A receipt as the check page (and the owner) sees it: when, how much, how it was
+    paid, and each order with its state and everything typed for it."""
+    method = ("بطاقة (مدى · Apple Pay)" if d["method"] == "card" else "المحفظة")
+    what = "شحن المحفظة" if d["kind"] == "topup" else ""
+    rows = (f'<div class="rcpt__row"><span>رقم الإيصال</span><b dir="ltr">{esc(d["text"])}</b></div>'
+            f'<div class="rcpt__row"><span>الوقت</span><b dir="ltr">{when(d["at"])}</b></div>'
+            + (f'<div class="rcpt__row"><span>العملية</span><b>{what}</b></div>' if what else "")
+            + f'<div class="rcpt__row"><span>طريقة الدفع</span><b>{method}</b></div>'
+            f'<div class="rcpt__row rcpt__total"><span>المبلغ</span><b class="num">{esc(money(d["total"]))}</b></div>')
+    if d["pay"] != "paid":
+        label, tone = PAY_STATES[d["pay"]]
+        rows += f'<div class="rcpt__row"><span>الدفع</span><span class="badge badge--{tone}">{label}</span></div>'
+    elif d["kind"] == "topup":
+        rows += '<div class="rcpt__row"><span>الدفع</span><span class="badge badge--ok">تم</span></div>'
+    lines = ""
+    for line in d["lines"]:
+        o = line["order"]
+        label, tone = STATUS.get(o.status, ("قيد التحقق", "wait")) if o is not None else ("ما انطلب", "bad")
+        fields = "".join(f'<div class="ocard__row"><span>{esc(k)}</span><b dir="auto">{esc(v)}</b></div>'
+                         for k, v in (params_of(o) if o is not None else []))
+        lines += (f'<li class="vline"><div class="vline__head"><b dir="auto">{esc(line["name"])}'
+                  f'{" × " + str(line["qty"]) if line["qty"] > 1 else ""}</b>'
+                  f'<span class="badge badge--{tone}">{label}</span></div>'
+                  f'<div class="ocard__rows">{fields}<div class="ocard__row"><span>المبلغ</span>'
+                  f'<b class="num">{esc(money(line["total"]))}</b></div></div></li>')
+    return (f'<div class="vfacts">{rows}</div>'
+            + (f'<ul class="vlines" role="list">{lines}</ul>' if lines else ""))
+
+
+def verify_page(ctx: dict, number: str, tg: str, result: dict | None, money, params_of, hours: int) -> str:
+    """/v: anyone checks a receipt number is ours. Their Telegram ID is asked for the owner's log."""
+    store = ctx.get("store") or ""
+    r = result or {}
+    state = r.get("state", "")
+    err_n = "رقم الإيصال 12 رقم، تلقاه تحت الشكر في الإيصال." if state == "bad_number" else ""
+    err_t = "اكتب آيدي تيليجرام حقك بالأرقام." if state == "bad_tg" else ""
+    out = ""
+    if state == "ok":
+        out = (f'<section class="vres vres--ok"><h2>{icon("shield")}إيصال حقيقي من {esc(store)}</h2>'
+               + receipt_facts(r["details"], money, params_of)
+               + f'<p class="vres__foot">التحقق منه متاح لين <bdi dir="ltr">{when(r["until"])}</bdi></p></section>')
+    elif state == "expired":
+        out = (f'<section class="vres vres--wait"><h2>{icon("clock")}انتهت مدة التحقق</h2>'
+               f'<p>الرقم لإيصال حقيقي، بس تفاصيله ما عادت تنعرض بعد {hours} ساعات من الدفع.</p></section>')
+    elif state == "missing":
+        out = (f'<section class="vres vres--bad"><h2>{icon("alert")}ما فيه إيصال بهذا الرقم</h2>'
+               "<p>الصورة ممكن تكون مزوّرة، أو الرقم انكتب غلط. تأكد من الأرقام الـ 12.</p></section>")
+    elif state == "blocked":
+        mins = max(1, -(-int(r.get("wait", 60)) // 60))
+        out = (f'<section class="vres vres--bad"><h2>{icon("alert")}محاولات كثيرة</h2>'
+               f"<p>جرّب بعد {mins} دقيقة.</p></section>")
+    elif state == "off":
+        out = f'<section class="vres vres--wait"><h2>{icon("clock")}التحقق من الإيصالات موقوف حالياً</h2></section>'
+    body = f"""
+<div class="wrap page narrow rise">
+  <h1 class="page__title">تحقق من إيصال</h1>
+  <p class="lead">اكتب رقم الإيصال اللي في الصورة، ولو كان حقيقي نعرض لك الإيصال الأصلي من عندنا.</p>
+  <form class="card vform" method="post" action="/v" novalidate>
+    <label class="field"><span>رقم الإيصال</span>
+      <input name="n" value="{esc(number)}" inputmode="numeric" autocomplete="off" dir="ltr" maxlength="24"
+             placeholder="4831 2207 9512" required{' aria-invalid="true"' if err_n else ""}>
+      {f'<small class="field__err">{err_n}</small>' if err_n else ""}</label>
+    <label class="field"><span>آيدي تيليجرام حقك</span>
+      <input name="tg" value="{esc(tg)}" inputmode="numeric" autocomplete="off" dir="ltr" maxlength="20"
+             placeholder="1652300694" required{' aria-invalid="true"' if err_t else ""}>
+      <small>نسجّله مع كل تحقق، عشان نعرف مين تحقق من الإيصال.</small>
+      {f'<small class="field__err">{err_t}</small>' if err_t else ""}</label>
+    <button class="btn btn--primary btn--block" type="submit">{icon("shield")}تحقق</button>
+  </form>
+  {out}
+</div>"""
+    return shell(ctx, "تحقق من إيصال", body, "")
 
 
 def redeem_form() -> str:

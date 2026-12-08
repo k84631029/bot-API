@@ -255,7 +255,30 @@ class OrderPage(_Shop):
         order, method = found
         arts, own = await _arts(self.shop, [order])
         self.html(P.order_page(self.ctx(), order, self.user.first_name or "", self.shop.money, _params_of,
-                               _flatten, arts.get(order.product_id), order.product_id in own, method))
+                               _flatten, arts.get(order.product_id), order.product_id in own, method,
+                               await self.shop.rn_info(order.receipt_no)))
+
+
+class VerifyPage(_Shop):
+    """/v: anyone checks that a receipt number is ours (receipts.py). No sign-in needed;
+    the visitor's Telegram ID is asked for the owner's log (filled in when signed in)."""
+    async def _show(self, number: str, tg: str, result: dict | None) -> None:
+        hours = (await self.shop.receipts.settings())["hours"]
+        self.html(P.verify_page(self.ctx(), number, tg, result, self.shop.money, _params_of, hours))
+
+    async def get(self) -> None:
+        if self.limited("pages"):
+            return
+        tg = str(self.user.telegram_id) if self.user is not None else ""
+        await self._show(self.get_query_argument("n", "")[:24], tg, None)
+
+    async def post(self) -> None:
+        if self.limited("check"):
+            return
+        number, tg = self.get_body_argument("n", "")[:24], self.get_body_argument("tg", "")[:20]
+        result = await self.shop.verify(number, tg, self.request.remote_ip or "",
+                                        self.user.telegram_id if self.user is not None else None)
+        await self._show(number, tg, result)
 
 
 class ReceiptPage(_Shop):
@@ -507,7 +530,7 @@ class CheckoutStateApi(_Api):
 def shop_routes(shop: ShopService) -> list:
     limits = {"pages": _Limiter(120), "quote": _Limiter(60), "login": _Limiter(6),
               "verify": _Limiter(12), "checkout": _Limiter(10),
-              "redeem": _Limiter(10)}
+              "redeem": _Limiter(10), "check": _Limiter(20)}
     kw = {"shop": shop, "limits": limits}
     tid = r"([0-9a-f]{32})"
     return [
@@ -522,6 +545,7 @@ def shop_routes(shop: ShopService) -> list:
         (r"/wallet/?", WalletPage, kw),
         (r"/receipt/([0-9a-f-]{36})", ReceiptPage, kw),
         (r"/order/([0-9a-f-]{36})", OrderPage, kw),
+        (r"/v/?", VerifyPage, kw),
         (r"/api/orders", OrdersApi, kw),
         (r"/topup/([0-9a-f]{32})", TopupReceiptPage, kw),
         (rf"/checkout/{tid}/?", WaitPage, kw),
