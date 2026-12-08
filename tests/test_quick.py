@@ -148,8 +148,9 @@ async def test_owner_account_start_never_stops_the_bot(monkeypatch):
         def __init__(self, *args):
             self.started = False
 
-        async def start(self, make_quick):
+        async def start(self, make_quick, make_lookup=None):
             make_quick(FakeChat(), OWNER)
+            assert make_lookup(None, FakeChat(), OWNER).owner_id == OWNER
             return FakeUserBot.why
 
         async def stop(self):
@@ -166,7 +167,7 @@ async def test_owner_account_start_never_stops_the_bot(monkeypatch):
         del h.app.bot_data["userbot"]
         await main.start_userbot(h.app, h.settings)
         assert "userbot" not in h.app.bot_data
-        assert "الشحن السريع (/pu) متوقف: الجلسة منتهية" in h.tg.last_text(OWNER)
+        assert "الشحن السريع (/pu) والبحث (/بحث) متوقفة: الجلسة منتهية" in h.tg.last_text(OWNER)
     finally:
         await h.app.shutdown()
 

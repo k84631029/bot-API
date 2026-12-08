@@ -48,7 +48,8 @@ async def on_error(update: object, context: ContextTypes.DEFAULT_TYPE) -> None:
 
 
 async def start_userbot(app: Application, settings: Settings) -> None:
-    """The owner's account on the server, for /pu quick charges. Never stops the bot."""
+    """The owner's account on the server, for /pu quick charges and /بحث. Never stops the bot."""
+    from .lookup import Lookup
     from .quick import QuickCharge
     from .userbot import UserBot
 
@@ -60,15 +61,18 @@ async def start_userbot(app: Application, settings: Settings) -> None:
         app.bot_data["quick"] = quick
         return quick
 
+    def make_lookup(finder, chat, owner_id: int) -> Lookup:
+        return Lookup(app.bot_data["svc"], finder, chat, owner_id)
+
     try:
-        why = await userbot.start(make_quick)
+        why = await userbot.start(make_quick, make_lookup)
     except Exception as exc:
         log.exception("Owner account could not start")
         why = f"ما قدرت أتصل بحسابك ({type(exc).__name__})."
     if why:
         for owner_id in settings.owner_ids:
             try:
-                await app.bot.send_message(owner_id, f"⚠️ الشحن السريع (/pu) متوقف: {why}")
+                await app.bot.send_message(owner_id, f"⚠️ الشحن السريع (/pu) والبحث (/بحث) متوقفة: {why}")
             except Exception:
                 pass
         return
