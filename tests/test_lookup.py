@@ -18,6 +18,7 @@ def test_parse():
     assert parse("/بحث t.me/Sbras_1/") == Query("username", "Sbras_1")
     assert parse("/بحث") == Query("here")
     assert parse("/بحث -1001234567890") == Query("id", "-1001234567890")
+    assert parse("\u200f/بحث 1652300694") == Query("id", "1652300694")  # a direction mark from the keyboard
     assert parse("/بحث @a") is None and parse("/بحث كلام") is None and parse("بحث 123456") is None
 
 
@@ -122,3 +123,50 @@ async def test_an_unseen_customer_is_found_by_the_username_he_left(h):
     await Lookup(h.svc, ByName(), chat, OWNER).handle(OWNER, 1, f"/بحث {CUSTOMER}")
     text = chat.edited[0][2]
     assert "ما أقدر" not in text and f"@{user.username}" in text and "📂 النوع: حساب" in text
+
+
+async def test_typed_to_the_store_bot(h, monkeypatch):
+    """/بحث to the store bot: without the account, the bot answers with what it sees itself
+    (the customer opened the bot), says why, and customers' /بحث is not taken as a command."""
+    import json
+
+    real = h.tg.do_request
+
+    async def with_chats(url, method, request_data=None, **kw):
+        if url.endswith("/getChat"):
+            chat_id = int(request_data.parameters["chat_id"])
+            if chat_id != CUSTOMER:
+                return 400, json.dumps({"ok": False, "error_code": 400,
+                                        "description": "Bad Request: chat not found"}).encode()
+            h.tg.calls.append(("getChat", request_data.parameters))
+            return 200, json.dumps({"ok": True, "result": {
+                "id": CUSTOMER, "type": "private", "first_name": "Buyer", "username": "buyer_1",
+                "bio": "أشحن ببجي", "accent_color_id": 0, "max_reaction_count": 11,
+                "accepted_gift_types": {"unlimited_gifts": True, "limited_gifts": True, "unique_gifts": True,
+                                        "premium_subscription": True, "gifts_from_channels": True}}}).encode()
+        return await real(url, method, request_data, **kw)
+
+    monkeypatch.setattr(h.tg, "do_request", with_chats)
+    await h.text(OWNER, "/start")
+    await h.text(OWNER, f"/بحث {CUSTOMER}")
+    text = h.tg.last_text(OWNER)
+    assert "Buyer" in text and "@buyer_1" in text and "أشحن ببجي" in text
+    assert "في متجرك" in text and f"tg://openmessage?user_id={CUSTOMER}" in text
+    assert "حسابك مو متصل" in text and "آخر ظهور" not in text  # the bot can't see that
+
+    await h.text(OWNER, "/بحث 4444444444")
+    assert "ما فتح البوت قبل" in h.tg.last_text(OWNER)
+
+    before = len(h.tg.sent(CUSTOMER))
+    await h.text(CUSTOMER, f"/بحث {OWNER}")
+    assert all("نتيجة البحث" not in p["text"] for p in h.tg.sent(CUSTOMER)[before:])
+
+    class Account:
+        owner_id = OWNER
+
+        async def answer(self, text, here=None):
+            return "🔎 من الحساب"
+
+    h.app.bot_data["lookup"] = Account()
+    await h.text(OWNER, f"/بحث {CUSTOMER}")
+    assert h.tg.last_text(OWNER) == "🔎 من الحساب"

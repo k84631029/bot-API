@@ -7,10 +7,12 @@ The answer is what Telegram shows this account about them (name, usernames, bio,
 last seen, premium, common groups, ...), what the store knows (customer since,
 balance, orders), and links that open the chat on Android and iPhone.
 
-It always lands in the owner's Saved Messages. Typed in someone else's chat, the
-command is deleted for both sides first, so they never keep seeing it. Nothing of
-the search is written to the logs (only that one happened). Telegram is reached
-through a Finder (see userbot.py), so this file has no Telethon in it.
+Typed from the owner's account it always lands in Saved Messages; typed in someone
+else's chat, the command is deleted for both sides first, so they never keep seeing
+it. Typed to the store bot, the bot answers there (with the account when it is
+connected, else with what the bot itself can see: BotFinder). Nothing of the search
+is written to the logs (only that one happened). Telegram is reached through a
+Finder (see userbot.py), so this file has no Telethon in it.
 """
 from __future__ import annotations
 
@@ -25,7 +27,9 @@ from .handlers.common import STATUS_LABELS, when
 
 log = logging.getLogger(__name__)
 
-COMMAND_RE = re.compile(r"^/بحث(?:@\w+)?(?:\s+(.*))?$", re.S)
+_MARKS = "\u200e\u200f\u202a-\u202e\u2066-\u2069\ufeff"  # invisible direction marks some keyboards add
+TRIGGER = rf"^[{_MARKS}]*/بحث(@\w+)?(\s|$)"  # what the account and the bot listen for
+COMMAND_RE = re.compile(rf"^[{_MARKS}]*/بحث(?:@\w+)?(?:\s+(.*))?$", re.S)
 _AR_DIGITS = str.maketrans("٠١٢٣٤٥٦٧٨٩۰۱۲۳۴۵۶۷۸۹", "01234567890123456789")
 _USERNAME = re.compile(r"^[A-Za-z][A-Za-z0-9_]{3,31}$")
 _LINK = re.compile(r"^(?:https?://)?(?:t\.me|telegram\.me)/(?:s/)?([A-Za-z0-9_]+)/?$", re.I)
@@ -78,6 +82,7 @@ class Profile:
     dc: int = 0
     common: int | None = None     # groups in common (users)
     members: int | None = None    # channels and groups
+    by_bot: bool = False          # seen through the store bot: no last seen, premium or groups in common
 
 
 class Finder(Protocol):
@@ -130,7 +135,7 @@ def render(query: Query, found: Profile | str, customer: list[str]) -> str:
         lines.append(f"📝 النبذة: {_e(p.bio)}")
     if p.phone:
         lines.append(f"📱 الرقم: <code>+{_e(p.phone)}</code>")
-    if p.kind in ("user", "bot"):
+    if p.kind in ("user", "bot") and not p.by_bot:
         lines.append(f"🕒 آخر ظهور: {_e(p.seen or 'مخفي')}")
         lines.append(f"⭐ بريميوم: {'نعم' if p.premium else 'لا'}")
         lines.append(f"🖼️ صورة شخصية: {'موجودة' if p.photo else 'ما فيه'}")
@@ -189,34 +194,79 @@ class Lookup:
         return out
 
     async def handle(self, chat_id: int, message_id: int, text: str, here=None) -> None:
+        """From the owner's account: the answer goes to Saved Messages."""
         saved = chat_id == self.owner_id
-        query = parse(text)
         if not saved:  # never leave the command (or anything after it) in someone else's chat
             try:
                 await self.chat.delete(chat_id, message_id)
             except Exception:
                 log.warning("Could not delete a /بحث message")
+        await self._answer(saved, message_id, await self.answer(text, here))
+
+    async def answer(self, text: str, here=None) -> str:
+        """The answer to one /بحث, in Telegram HTML."""
+        query = parse(text)
         if query is None or (query.kind == "here" and here is None):
-            return await self._answer(saved, message_id, USAGE)
+            return USAGE
         activity.owner(self.owner_id, "lookup", query.kind)  # what was searched stays out of the logs
-        try:
-            found = await self.finder.find(query, here)
-        except Exception as exc:
-            log.warning("Lookup failed (%s)", type(exc).__name__)
-            found = "ما قدرت أوصل لتيليجرام الحين. جرّب بعد شوي."
+        found = await self._find(query, here)
         if isinstance(found, str) and query.kind == "id":
             # the account never saw this ID, but a customer may have left his username with the store
             user = await self.svc.repo.get_user(int(query.value)) if int(query.value) > 0 else None
             if user is not None and user.username:
-                again = await self.finder.find(Query("username", user.username))
+                again = await self._find(Query("username", user.username))
                 if not isinstance(again, str) and again.id == user.telegram_id:
                     found = again
         uid = found.id if not isinstance(found, str) else (int(query.value) if query.kind == "id" else 0)
         customer = await self.customer(uid) if uid else []
-        await self._answer(saved, message_id, render(query, found, customer))
+        return render(query, found, customer)
+
+    async def _find(self, query: Query, here=None) -> Profile | str:
+        try:
+            return await self.finder.find(query, here)
+        except Exception as exc:
+            log.warning("Lookup failed (%s)", type(exc).__name__, exc_info=True)
+            return "ما قدرت أوصل لتيليجرام الحين. جرّب بعد شوي."
 
     async def _answer(self, saved: bool, message_id: int, text: str) -> None:
         if saved:
             await self.chat.edit_html(self.owner_id, message_id, text)
         else:
             await self.chat.send_html(self.owner_id, text)
+
+
+class BotFinder:
+    """Finder through the store bot, for when the owner's account is not connected.
+    The Bot API sees people who opened the bot, and public channels and groups;
+    a username of a person is turned into an ID by `resolve` (customers, then Telegram)."""
+
+    def __init__(self, bot, resolve=None):
+        self.bot = bot
+        self.resolve = resolve
+
+    async def find(self, query: Query, here=None) -> Profile | str:
+        from telegram.error import TelegramError
+
+        chat = None
+        target = int(query.value) if query.kind == "id" else None
+        if query.kind == "username":
+            try:
+                chat = await self.bot.get_chat("@" + query.value)  # public channels and groups
+            except TelegramError:
+                chat = None
+            if chat is None and self.resolve is not None:
+                target = await self.resolve(query.value)
+            if chat is None and target is None:
+                return "ما لقيت حساب ولا قناة بهذا المعرّف."
+        if chat is None:
+            try:
+                chat = await self.bot.get_chat(target)
+            except TelegramError:
+                return ("البوت ما يشوف هذا الحساب، لأنه ما فتح البوت قبل. "
+                        "حسابك لما يكون متصل يقدر يشوف أكثر.")
+        usernames = list(getattr(chat, "active_usernames", None) or ([chat.username] if chat.username else []))
+        kind = {"private": "user", "channel": "channel"}.get(chat.type, "group")
+        name = chat.title or " ".join(filter(None, (chat.first_name, chat.last_name)))
+        return Profile(id=chat.id, kind=kind, name=name or "", usernames=usernames,
+                       bio=getattr(chat, "bio", None) or getattr(chat, "description", None) or "",
+                       photo=bool(getattr(chat, "photo", None)), by_bot=True)

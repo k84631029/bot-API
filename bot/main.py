@@ -62,14 +62,18 @@ async def start_userbot(app: Application, settings: Settings) -> None:
         return quick
 
     def make_lookup(finder, chat, owner_id: int) -> Lookup:
-        return Lookup(app.bot_data["svc"], finder, chat, owner_id)
+        lookup = Lookup(app.bot_data["svc"], finder, chat, owner_id)
+        app.bot_data["lookup"] = lookup  # /بحث in the store bot uses the account too
+        return lookup
 
     try:
         why = await userbot.start(make_quick, make_lookup)
     except Exception as exc:
         log.exception("Owner account could not start")
         why = f"ما قدرت أتصل بحسابك ({type(exc).__name__})."
+    app.bot_data["userbot_why"] = why
     if why:
+        app.bot_data.pop("lookup", None)
         for owner_id in settings.owner_ids:
             try:
                 await app.bot.send_message(owner_id, f"⚠️ الشحن السريع (/pu) والبحث (/بحث) متوقفة: {why}")
@@ -116,6 +120,8 @@ def build_app(settings: Settings, store: Store | None = None, api: G4SClient | N
             log.warning("Could not set bot commands: %s", exc)
         if settings.tg_api_id and settings.tg_api_hash and settings.tg_user_session:
             await start_userbot(app, settings)
+        else:
+            app.bot_data["userbot_why"] = "ما فيه TG_API_ID و TG_API_HASH و TG_USER_SESSION كلها في Render"
 
     builder = Application.builder().token(settings.bot_token)
     if request is not None:
@@ -212,6 +218,9 @@ def build_app(settings: Settings, store: Store | None = None, api: G4SClient | N
     app.add_handler(CallbackQueryHandler(owner.panel_button, pattern=r"^a:"))
 
     app.add_handler(MessageHandler(filters.Text([BTN_ADMIN]), owner.panel))
+    from .lookup import TRIGGER
+
+    app.add_handler(MessageHandler(filters.Regex(TRIGGER) & filters.User(list(settings.owner_ids)), owner.lookup_cmd))
     app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, user.text_input))
     app.add_error_handler(on_error)
 

@@ -183,7 +183,9 @@ class UserBot:
         if make_lookup is not None:
             lookup = make_lookup(TelethonFinder(client), TelethonChat(client, me.id), me.id)
 
-            @client.on(events.NewMessage(outgoing=True, pattern=r"^/بحث(@\w+)?(\s|$)"))
+            from .lookup import TRIGGER
+
+            @client.on(events.NewMessage(outgoing=True, pattern=TRIGGER))
             async def on_lookup(event) -> None:
                 if event.sender_id != self.me_id:
                     return
@@ -193,7 +195,15 @@ class UserBot:
                         here = await event.get_chat()  # /بحث alone: the person in this chat
                     except Exception:
                         here = None
-                await lookup.handle(event.chat_id, event.message.id, event.raw_text, here)
+                try:
+                    await lookup.handle(event.chat_id, event.message.id, event.raw_text, here)
+                except Exception as exc:  # say so in Saved Messages instead of staying silent
+                    log.exception("/بحث failed")
+                    try:
+                        await client.send_message("me", f"⚠️ /بحث ما اشتغل ({type(exc).__name__}). "
+                                                        "جرّبه من البوت، وأرسل سجل Render.")
+                    except Exception:
+                        pass
 
         log.info("Owner account listening for /pu and /بحث")
         return ""

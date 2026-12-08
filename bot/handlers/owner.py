@@ -294,6 +294,27 @@ async def debit(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
 
 
 @owner_only
+@owner_only
+async def lookup_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    """/بحث typed to the store bot: the owner's account answers when it is connected,
+    else the bot answers with what it can see itself (see lookup.py)."""
+    from ..lookup import BotFinder, Lookup
+
+    data = context.application.bot_data
+    look, note = data.get("lookup"), ""
+    if look is None:
+        async def resolve(name: str) -> int | None:
+            tg_id, _ = await _target(context, name)
+            return tg_id
+
+        look = Lookup(svc(context), BotFinder(context.bot, resolve), None, update.effective_user.id)
+        why = data.get("userbot_why") or "ما اتصل للحين"
+        note = (f"\n\nℹ️ حسابك مو متصل ({esc(why)})، فالمعلومات من البوت: "
+                "يشوف بس اللي فتحوا البوت، والقنوات والقروبات العامة.")
+    await reply(update, await look.answer(update.effective_message.text or "") + note,
+                disable_web_page_preview=True)
+
+
 async def user_info(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     if not context.args:
         await reply(update, "الاستخدام: <code>/user ID</code> أو <code>/user @يوزر</code>")
