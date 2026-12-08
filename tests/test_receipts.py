@@ -79,50 +79,60 @@ async def test_every_new_payment_gets_a_number(env):  # noqa: F811
     assert any(f"إيصال <code>{number}</code> من الموقع" in m["text"] for m in h.tg.sent(OWNER))
 
 
+async def signed_in(site, uid: int) -> str:
+    """A visitor signed in on the website with Telegram (cookie)."""
+    await site.h.text(uid, "/start")
+    return cookie_of(await site.get("/auth/tg/shop?" + tapped(uid)), "trs")
+
+
 async def test_the_check_page(env):  # noqa: F811
     site, _ = env
     h = site.h
     receipts: Receipts = h.svc.orders.receipts
     _, number, _ = await _paid_cart(site)
 
+    # not signed in: the page asks for a sign-in, and the button goes there and back
     page = (await site.get(f"/v?n={number}")).body.decode()
-    assert "تحقق من إيصال" in page and f'value="{number}"' in page and "آيدي تيليجرام حقك" in page
-    me = cookie_of(await site.get("/auth/tg/shop?" + tapped(CUSTOMER)), "trs")
-    assert f'value="{CUSTOMER}"' in (await site.get("/v", me)).body.decode()  # signed in: filled in
+    assert "تحقق من إيصال" in page and f'value="{number}"' in page and "سجّل دخول وتحقق" in page
+    assert 'name="tg"' not in page and "آيدي تيليجرام حقك" not in page
+    r = await post(site, "/v", {"n": fmt(number)})
+    assert r.code == 302 and r.headers["Location"] == "/login?" + urlencode({"next": f"/v?n={number}&check=1"})
+    assert not await receipts.recent()  # nothing checked, nothing logged
 
-    # the Telegram ID is required, and the number must be 12 digits
-    assert "اكتب آيدي تيليجرام حقك" in (await post(site, "/v", {"n": number, "tg": ""})).body.decode()
-    assert "رقم الإيصال 12 رقم" in (await post(site, "/v", {"n": "123", "tg": "777777777"})).body.decode()
-
-    # a real one: what was bought, the full player ID, how much; never who paid
-    ok = (await post(site, "/v", {"n": fmt(number), "tg": "777777777"})).body.decode()
+    # signed in: back from the sign-in, the result is there; never who paid
+    me = await signed_in(site, 777777777)
+    form = (await site.get("/v", me)).body.decode()
+    assert "تتحقق بحسابك" in form and "#777777777" in form and "سجّل دخول" not in form
+    ok = (await site.get(f"/v?n={number}&check=1", me)).body.decode()
     assert "إيصال حقيقي من" in ok and PLAYER in ok and fmt(number) in ok and "المحفظة" in ok
-    assert "U" + str(CUSTOMER) not in ok and str(CUSTOMER) not in ok
+    assert str(CUSTOMER) not in ok
+    assert "رقم الإيصال 12 رقم" in (await post(site, "/v", {"n": "123"}, me)).body.decode()
 
     # wrong numbers: 5 in a minute, then even a real one is refused
+    other = await signed_in(site, 888888888)
     for i in range(5):
-        r = (await post(site, "/v", {"n": f"99999999999{i}", "tg": "888888888"})).body.decode()
+        r = (await post(site, "/v", {"n": f"99999999999{i}"}, other)).body.decode()
         assert "ما فيه إيصال بهذا الرقم" in r
-    blocked = (await post(site, "/v", {"n": number, "tg": "888888888"})).body.decode()
+    blocked = (await post(site, "/v", {"n": number}, other)).body.decode()
     assert "محاولات كثيرة" in blocked and "إيصال حقيقي" not in blocked
     st = await receipts.settings(fresh=True)
-    assert await receipts.blocked_for("x", 888888888, st) > 0  # the ID is held too, from any device
+    assert await receipts.blocked_for("x", 888888888, st) > 0  # the account is held too, from any device
 
-    # the log has every try, with the ID that was typed
+    # the log has every try, with the account that checked
     log = await receipts.recent()
     assert [d["result"] for d in log[:7]] == ["blocked", "missing", "missing", "missing", "missing", "missing", "ok"]
-    assert log[-1]["tg_id"] == 777777777 and log[-1]["number"] == number
+    assert log[-1]["tg_id"] == log[-1]["signed_in"] == 777777777 and log[-1]["number"] == number
 
     # after the hours set by the owner: the number is real, the details are gone
     for key, _doc in await h.svc.repo.store.query("verify_limits", []):
         await receipts.unblock(key)
     await h.svc.repo.store.merge(RNUMS, number, {"created_at": utcnow() - timedelta(hours=11)})
-    expired = (await post(site, "/v", {"n": number, "tg": "777777777"})).body.decode()
+    expired = (await post(site, "/v", {"n": number}, me)).body.decode()
     assert "انتهت مدة التحقق" in expired and PLAYER not in expired and "10 ساعات" in expired
 
     # switched off
     await receipts.save_settings(False, 10, 5, 20)
-    assert "موقوف" in (await post(site, "/v", {"n": number, "tg": "777777777"})).body.decode()
+    assert "موقوف" in (await post(site, "/v", {"n": number}, me)).body.decode()
 
 
 async def test_the_owner_section(env):  # noqa: F811
@@ -130,9 +140,10 @@ async def test_the_owner_section(env):  # noqa: F811
     h = site.h
     receipts: Receipts = h.svc.orders.receipts
     _, number, _ = await _paid_cart(site)
+    bad, good = await signed_in(site, 555555555), await signed_in(site, 666666666)
     for i in range(5):
-        await post(site, "/v", {"n": f"11111111111{i}", "tg": "555555555"})
-    await post(site, "/v", {"n": number, "tg": "666666666"})
+        await post(site, "/v", {"n": f"11111111111{i}"}, bad)
+    await post(site, "/v", {"n": number}, good)
 
     panel = cookie_of(await site.get("/auth/tg/admin?" + tapped(OWNER)), "tra")
     home = (await site.get("/admin", panel)).body.decode()

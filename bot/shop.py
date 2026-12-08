@@ -29,7 +29,6 @@ from .orders import OrderRejectedBeforeDebit, OrderService, PlayerBlocked, Price
 from .payments import PaymentService
 from .ratelimit import RateLimiter
 from .receipts import clean_number as clean_receipt_number
-from .receipts import clean_tg
 from .receipts import fmt as fmt_receipt
 from .repo import LEDGER, ORDERS, TOPUP_ID_RE, InsufficientFunds, Order, Repo, User, UserBanned, UserNotFound, utcnow
 from .own import is_own_id
@@ -785,19 +784,17 @@ class ShopService:
                                                    "total": order.amount, "order": order}])
         return out
 
-    async def verify(self, raw_number, raw_tg, ip: str, signed_in: int | None) -> dict:
-        """The public check of a receipt number (the /v page). Returns {"state", ...}:
-        ok (with "details"), expired, missing, blocked (with "wait" seconds), bad_tg,
-        bad_number or off. Every real try is written to the log for the owner."""
+    async def verify(self, raw_number, tg_id: int, ip: str) -> dict:
+        """The public check of a receipt number (the /v page), by a visitor signed in with
+        Telegram (tg_id). Returns {"state", ...}: ok (with "details"), expired, missing,
+        blocked (with "wait" seconds), bad_number or off. Every real try is logged for the owner."""
         st = await self.receipts.settings()
         if not st["on"]:
             return {"state": "off"}
-        tg_id = clean_tg(raw_tg)
-        if tg_id is None:
-            return {"state": "bad_tg"}
         number = clean_receipt_number(raw_number)
         if number is None:
             return {"state": "bad_number"}
+        signed_in = tg_id
         ip_tag = self.repo.crypto.tag("verify-ip", ip or "-")[:10]
         note = {"number": number, "tg_id": tg_id, "signed_in": signed_in, "ip_tag": ip_tag}
         wait = await self.receipts.blocked_for(ip_tag, tg_id, st)

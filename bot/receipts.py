@@ -7,8 +7,8 @@ wallet top-up, an order made in the bot. Older payments keep their old short cod
 
 Anyone can check a number on the public page (/v) for a while after the payment
 (10 hours unless the owner changes it): they see when, how much, how it was paid,
-what was bought, its state and the player ID. They must type their Telegram ID,
-and every check is written to a log the owner reads in the panel. Wrong numbers
+what was bought, its state and the player ID. They must sign in with Telegram, and
+every check is written, with their account, to a log the owner reads in the panel. Wrong numbers
 are limited per visitor (address and Telegram ID): 5 a minute and 20 an hour by
 default; past that, every try is refused until the window passes. Log lines older
 than the owner's days (30 by default) are deleted on their own, with the counters of

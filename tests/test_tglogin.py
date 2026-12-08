@@ -373,7 +373,7 @@ async def test_receipt_orders_page_and_stock_limit(env):
     assert len(number) == 12 and number.isdigit()  # a receipt number of its own, not a piece of the ID
     spaced = " ".join(number[i:i + 4] for i in range(0, 12, 4))
     assert "Sara" in page and spaced in page and "#66666666" not in page and "المحفظة" in page
-    assert f'href="/v?n={number}"' in page and "يقدر أي أحد يتحقق منه لين" in page
+    assert f'href="/v?n={number}"' in page and "يقدر أي أحد يتحقق منه بحسابه في تيليجرام لين" in page
     assert "بطاقة آيتونز 10$" in page and "ITUNES-AAA" in page and 'data-copy="ITUNES-AAA"' in page
     assert "40.00" in page
     orders = (await get("/orders", me)).body.decode()
@@ -667,6 +667,8 @@ async def test_my_orders_ten_at_a_time_and_each_order_page(env):
 
     account = (await site.get("/account", me)).body.decode()
     assert "آخر الحركات" not in account and 'href="/orders"' in account
+    listing = (await site.get("/orders", me)).body.decode()
+    assert 'class="btn btn--sm page__act" href="/v"' in listing  # check a receipt, beside the title
 
 
 async def test_an_order_paid_by_card_says_so_on_its_page(env):

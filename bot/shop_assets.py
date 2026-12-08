@@ -501,6 +501,12 @@ p{margin:0}
 /* /v: check a receipt */
 .lead{margin:-8px 0 18px;color:var(--ink-2);font-size:15px;line-height:25px}
 .vform{display:grid;gap:16px}
+.vform__who{display:flex;gap:6px;align-items:flex-start;margin:-4px 0 0;color:var(--ink-2);font-size:13px;line-height:21px}
+.vform__who .ic{width:16px;height:16px;flex:none;margin-top:2px;color:var(--primary)}
+/* a page's title with one action beside it («طلباتي»: check a receipt) */
+.page__head{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:18px}
+.page__head .page__title{margin-bottom:0}
+.page__act .ic{width:17px;height:17px}
 .field small{color:var(--muted);font-size:12px;line-height:19px}
 .field .field__err{color:var(--bad);font-weight:600}
 .field input[aria-invalid=true]{border-color:var(--bad)}

@@ -651,7 +651,8 @@ def orders(ctx: dict, items: list, money, params_of, flatten, arts: dict | None 
                  '<a class="btn btn--primary" href="/games">تصفح الألعاب</a></li>')
     button = (f'<button class="btn btn--block more-orders" type="button" data-more-orders="{len(items)}">'
               'تحميل المزيد</button>' if more else "")
-    body = (f'<div class="wrap page"><h1 class="page__title">طلباتي</h1>'
+    body = (f'<div class="wrap page"><div class="page__head"><h1 class="page__title">طلباتي</h1>'
+            f'<a class="btn btn--sm page__act" href="/v" aria-label="تحقق من إيصال">{icon("shield")}تحقق</a></div>'
             f'<ul class="ocards ocards--grid rise" role="list" data-orders>{cards}</ul>{button}'
             '<p class="form-error" data-more-error role="alert"></p></div>')
     return shell(ctx, "طلباتي", body, "orders")
@@ -668,7 +669,7 @@ def _rn_box(rn: dict | None) -> str:
     """The receipt number, to copy, and until when anyone may check it on /v."""
     if not rn:
         return ""
-    until = (f'<em>يقدر أي أحد يتحقق منه لين <bdi dir="ltr">{when(rn["until"])}</bdi> من صفحة '
+    until = (f'<em>يقدر أي أحد يتحقق منه بحسابه في تيليجرام لين <bdi dir="ltr">{when(rn["until"])}</bdi> من صفحة '
              f'<a href="/v?n={esc(rn["number"])}">تحقق من إيصال</a></em>' if rn.get("until") else "")
     return (f'<div class="rnum"><span class="rnum__ic">{icon("shield")}</span>'
             f'<span class="rnum__t"><small>رقم الإيصال</small><b dir="ltr">{esc(rn["text"])}</b>{until}</span>'
@@ -850,13 +851,14 @@ def receipt_facts(d: dict, money, params_of) -> str:
             + (f'<ul class="vlines" role="list">{lines}</ul>' if lines else ""))
 
 
-def verify_page(ctx: dict, number: str, tg: str, result: dict | None, money, params_of, hours: int) -> str:
-    """/v: anyone checks a receipt number is ours. Their Telegram ID is asked for the owner's log."""
+def verify_page(ctx: dict, number: str, who: tuple[str, int] | None, result: dict | None, money, params_of,
+                hours: int) -> str:
+    """/v: anyone checks a receipt number is ours. Checking needs signing in with Telegram,
+    so the owner's log knows who checked (who: the visitor's name and ID, None if not signed in)."""
     store = ctx.get("store") or ""
     r = result or {}
     state = r.get("state", "")
     err_n = "رقم الإيصال 12 رقم، تلقاه تحت الشكر في الإيصال." if state == "bad_number" else ""
-    err_t = "اكتب آيدي تيليجرام حقك بالأرقام." if state == "bad_tg" else ""
     out = ""
     if state == "ok":
         out = (f'<section class="vres vres--ok"><h2>{icon("shield")}إيصال حقيقي من {esc(store)}</h2>'
@@ -883,12 +885,10 @@ def verify_page(ctx: dict, number: str, tg: str, result: dict | None, money, par
       <input name="n" value="{esc(number)}" inputmode="numeric" autocomplete="off" dir="ltr" maxlength="24"
              placeholder="4831 2207 9512" required{' aria-invalid="true"' if err_n else ""}>
       {f'<small class="field__err">{err_n}</small>' if err_n else ""}</label>
-    <label class="field"><span>آيدي تيليجرام حقك</span>
-      <input name="tg" value="{esc(tg)}" inputmode="numeric" autocomplete="off" dir="ltr" maxlength="20"
-             placeholder="1652300694" required{' aria-invalid="true"' if err_t else ""}>
-      <small>نسجّله مع كل تحقق، عشان نعرف مين تحقق من الإيصال.</small>
-      {f'<small class="field__err">{err_t}</small>' if err_t else ""}</label>
-    <button class="btn btn--primary btn--block" type="submit">{icon("shield")}تحقق</button>
+    {(f'<p class="vform__who">{icon("user")}<span>تتحقق بحسابك: <bdi>{esc(who[0])}</bdi> '
+      f'<bdi dir="ltr">#{who[1]}</bdi>. نسجّل الحساب مع كل تحقق.</span></p>') if who else
+     f'<p class="vform__who">{icon("user")}<span>التحقق يحتاج تسجيل دخول بتيليجرام، عشان نعرف مين تحقق من الإيصال.</span></p>'}
+    <button class="btn btn--primary btn--block" type="submit">{icon("shield")}{"تحقق" if who else "سجّل دخول وتحقق"}</button>
   </form>
   {out}
 </div>"""

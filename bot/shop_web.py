@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import logging
+from urllib.parse import urlencode
 
 from tornado.web import RequestHandler
 
@@ -260,25 +261,35 @@ class OrderPage(_Shop):
 
 
 class VerifyPage(_Shop):
-    """/v: anyone checks that a receipt number is ours (receipts.py). No sign-in needed;
-    the visitor's Telegram ID is asked for the owner's log (filled in when signed in)."""
-    async def _show(self, number: str, tg: str, result: dict | None) -> None:
+    """/v: anyone checks that a receipt number is ours (receipts.py). Checking needs a
+    sign-in with Telegram, so the owner's log knows who checked; a visitor who is not
+    signed in is sent to sign in and comes back to the result."""
+    async def _show(self, number: str, result: dict | None) -> None:
         hours = (await self.shop.receipts.settings())["hours"]
-        self.html(P.verify_page(self.ctx(), number, tg, result, self.shop.money, _params_of, hours))
+        who = (self.user.first_name or "", self.user.telegram_id) if self.user is not None else None
+        self.html(P.verify_page(self.ctx(), number, who, result, self.shop.money, _params_of, hours))
+
+    async def _check(self, number: str) -> None:
+        if self.user is None:  # sign in first, then straight back to the result
+            back = "/v?" + urlencode({"n": "".join(ch for ch in number if ch.isdigit())[:12], "check": "1"})
+            return self.redirect("/login?" + urlencode({"next": back}))
+        result = await self.shop.verify(number, self.user.telegram_id, self.request.remote_ip or "")
+        await self._show(number, result)
 
     async def get(self) -> None:
         if self.limited("pages"):
             return
-        tg = str(self.user.telegram_id) if self.user is not None else ""
-        await self._show(self.get_query_argument("n", "")[:24], tg, None)
+        number = self.get_query_argument("n", "")[:24]
+        if self.get_query_argument("check", "") == "1" and number and self.user is not None:
+            if self.limited("check"):
+                return
+            return await self._check(number)
+        await self._show(number, None)
 
     async def post(self) -> None:
         if self.limited("check"):
             return
-        number, tg = self.get_body_argument("n", "")[:24], self.get_body_argument("tg", "")[:20]
-        result = await self.shop.verify(number, tg, self.request.remote_ip or "",
-                                        self.user.telegram_id if self.user is not None else None)
-        await self._show(number, tg, result)
+        await self._check(self.get_body_argument("n", "")[:24])
 
 
 class ReceiptPage(_Shop):
