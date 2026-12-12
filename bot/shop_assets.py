@@ -20,7 +20,7 @@ APP_CSS = r"""
   --f-num:"IBM Plex Sans Arabic",system-ui,sans-serif;
   --f-code:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
   --ease:cubic-bezier(.2,.8,.2,1);
-  --wrap:560px;--tabbar:68px;--notch:9px;
+  --wrap:560px;--tabbar:68px;--notch:9px;--bar-h:62px;
 }
 *,*::before,*::after{box-sizing:border-box}
 html{-webkit-text-size-adjust:100%;scroll-padding-top:76px;background:var(--bg)}
@@ -72,7 +72,7 @@ p{margin:0}
   height:calc(var(--tabbar) + env(safe-area-inset-bottom));padding:6px 8px env(safe-area-inset-bottom);
   background:var(--surface);box-shadow:var(--shadow-bar)}
 .tab{position:relative;flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;
-  color:var(--muted);font:500 12px/18px var(--f-text);border-radius:12px;transition:color .15s}
+  color:var(--muted);font:500 13px/18px var(--f-text);border-radius:12px;transition:color .15s}
 .tab .ic{width:24px;height:24px}
 .tab[aria-current=page]{color:var(--primary);font-weight:700}
 .tab[aria-current=page]::after{content:"";position:absolute;bottom:3px;width:5px;height:5px;border-radius:50%;background:var(--accent)}
@@ -200,7 +200,7 @@ p{margin:0}
 [dir=rtl] .tk::before{clip-path:inset(0 50% 0 0)}
 [dir=rtl] .tk::after{clip-path:inset(0 0 0 50%)}
 .tk__amt{justify-self:start;font:700 22px/28px var(--f-num);font-variant-numeric:tabular-nums lining-nums}
-.tk__unit,.tk--more small{color:var(--muted);font-size:12px;line-height:18px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tk__unit,.tk--more small{color:var(--muted);font-size:13px;line-height:18px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .tk__name{text-align:right;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;min-height:46px;font:700 14px/23px var(--f-text)}
 .tk__price{margin-top:9px;padding-top:7px;border-top:1.5px dashed var(--line-2);font:700 14px/20px var(--f-num);
   font-variant-numeric:tabular-nums;white-space:nowrap;transition:color .15s,border-color .15s}
@@ -226,6 +226,9 @@ p{margin:0}
 .foot a:hover{text-decoration:underline;text-underline-offset:4px}
 .foot nav{display:flex;flex-wrap:wrap;justify-content:center;gap:4px 20px;font-size:13px}
 .foot nav a{color:var(--muted);font-weight:500}
+.foot__mark{width:100%;margin-top:14px;overflow:hidden;text-align:center;line-height:0}
+.foot__mark span{display:inline-block;white-space:nowrap;font:700 64px/1.1 var(--f-head);color:var(--line-2);user-select:none}
+.foot__mark--latin span{letter-spacing:-.04em;line-height:.9}
 .badge{display:inline-flex;align-items:center;gap:4px;height:26px;padding:0 10px;border-radius:var(--r-pill);font:700 12px/1 var(--f-text);white-space:nowrap}
 .badge .ic{width:14px;height:14px}
 .badge--gold{background:var(--accent-tint);color:var(--warn)}
@@ -428,8 +431,8 @@ p{margin:0}
 .steps li{display:flex;gap:10px;align-items:flex-start;color:var(--ink-2);font-size:15px;line-height:24px}
 .steps li::before{counter-increment:s;content:counter(s);flex:none;display:grid;place-items:center;width:24px;height:24px;border-radius:50%;
   background:var(--sunk);border:1px solid var(--line-2);font:700 12px/1 var(--f-num);color:var(--ink)}
-.btn--tg{background:#229ED9;border-color:#229ED9;color:#fff}
-.btn--tg:hover{background:#1B86BA;border-color:#1B86BA}
+.btn--tg{background:#1877B0;border-color:#1877B0;color:#fff}
+.btn--tg:hover{background:#14659A;border-color:#14659A}
 .or{display:flex;align-items:center;gap:10px;margin:2px 0;color:var(--muted);font-size:13px;line-height:20px}
 .or::before,.or::after{content:"";flex:1;height:1px;background:var(--line)}
 .code{letter-spacing:.5em;text-align:center;font:700 24px/1 var(--f-num)!important}
@@ -441,7 +444,7 @@ p{margin:0}
 .ocard__head .app-ic{width:50px;height:50px;border-radius:15px;flex:none;font-size:15px}
 .ocard__title{flex:1;min-width:0;display:grid;gap:2px}
 .ocard__title b{font:700 16px/24px var(--f-text);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.ocard__title small{display:flex;align-items:center;gap:4px;color:var(--muted);font-size:12px;line-height:18px}
+.ocard__title small{display:flex;align-items:center;gap:4px;color:var(--muted);font-size:13px;line-height:18px}
 .ocard__title small .ic{width:14px;height:14px}
 .ocard__rows{margin-top:12px;padding-top:12px;border-top:1.5px dashed var(--line-2);display:grid;gap:6px}
 .ocard__row{display:flex;justify-content:space-between;gap:12px;font-size:14px;line-height:22px}
@@ -473,7 +476,7 @@ p{margin:0}
 .codebox::after{inset-inline-end:-7.75px;clip-path:inset(0 50% 0 0)}
 [dir=rtl] .codebox::before{clip-path:inset(0 50% 0 0)}
 [dir=rtl] .codebox::after{clip-path:inset(0 0 0 50%)}
-.codebox__label{flex:none;font-size:12px;color:var(--muted)}
+.codebox__label{flex:none;font-size:13px;color:var(--muted)}
 .codebox b{flex:1;min-width:0;font:700 15px/22px var(--f-code);letter-spacing:.03em;white-space:pre-wrap;word-break:break-all;color:var(--ink)}
 .copy{flex:none;display:inline-flex;align-items:center;gap:4px;height:38px;padding:0 13px;border:1px solid var(--line-2);
   border-radius:var(--r-pill);background:var(--surface);color:var(--ink);font:600 12px/1 var(--f-text);cursor:pointer;
@@ -481,7 +484,7 @@ p{margin:0}
 .copy:hover{border-color:var(--primary);color:var(--primary)}
 .copy .ic{width:15px;height:15px}
 .ocard__more{margin-top:10px}
-.ocard__more summary{cursor:pointer;color:var(--muted);font-size:12px;line-height:18px;width:max-content}
+.ocard__more summary{cursor:pointer;color:var(--muted);font-size:13px;line-height:18px;width:max-content}
 .ocard__more summary:hover{color:var(--primary)}
 .ocard__id{display:flex;align-items:center;gap:8px;margin-top:6px}
 .ocard__id code{flex:1;min-width:0;font-size:12px;color:var(--muted);word-break:break-all}
@@ -493,9 +496,9 @@ p{margin:0}
 .rnum__ic{display:grid;place-items:center;width:38px;height:38px;border-radius:50%;background:var(--primary-tint);color:var(--primary)}
 .rnum__ic .ic{width:19px;height:19px}
 .rnum__t{display:grid;min-width:0}
-.rnum__t small{color:var(--muted);font-size:12px;line-height:18px}
+.rnum__t small{color:var(--muted);font-size:13px;line-height:18px}
 .rnum__t b{justify-self:start;font:700 19px/26px var(--f-num);letter-spacing:.04em;font-variant-numeric:tabular-nums}
-.rnum__t em{font-style:normal;color:var(--ink-2);font-size:12px;line-height:19px}
+.rnum__t em{font-style:normal;color:var(--ink-2);font-size:13px;line-height:20px}
 .rnum__t em a{color:var(--primary);font-weight:600;text-decoration:underline;text-underline-offset:3px;white-space:nowrap}
 .rnum__t em bdi{white-space:nowrap}
 /* /v: check a receipt */
@@ -507,7 +510,7 @@ p{margin:0}
 .page__head{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:18px}
 .page__head .page__title{margin-bottom:0}
 .page__act .ic{width:17px;height:17px}
-.field small{color:var(--muted);font-size:12px;line-height:19px}
+.field small{color:var(--muted);font-size:13px;line-height:20px}
 .field .field__err{color:var(--bad);font-weight:600}
 .field input[aria-invalid=true]{border-color:var(--bad)}
 .vres{margin-top:18px;padding:18px;border-radius:var(--r-card);border:1px solid var(--line);background:var(--surface)}
@@ -599,7 +602,7 @@ p{margin:0}
 .ledger{list-style:none;margin:0;padding:0 16px;background:var(--surface);border-radius:var(--r-card);box-shadow:var(--shadow)}
 .ledger li{display:grid;grid-template-columns:1fr auto;gap:2px 12px;padding:12px 0}
 .ledger li+li{border-top:1px solid var(--line)}
-.ledger small{color:var(--muted);font-size:12px;line-height:18px;grid-column:1}
+.ledger small{color:var(--muted);font-size:13px;line-height:18px;grid-column:1}
 .ledger b{grid-row:span 2;align-self:center;font:700 15px/22px var(--f-num);font-variant-numeric:tabular-nums}
 .plus{color:var(--ok)}.minus{color:var(--ink-2)}
 
@@ -624,6 +627,67 @@ p{margin:0}
 @keyframes shimmer{to{background-position:-200% 0}}
 @keyframes blink{50%{opacity:.35}}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+
+/* home: how an order travels. With script, the card pins and the scroll draws the route,
+   moves the coin and fills the ticket; without it, the card shows the finished order. */
+.howto{--ink-bg:#2A1E16;--leg:#E89A5E;position:relative;margin-top:34px}
+.howto__pin{display:grid;grid-template-columns:minmax(0,1fr);gap:16px;align-content:center;padding:20px;border-radius:24px;overflow:hidden;color:#FBF3E8;
+  background:radial-gradient(110% 70% at 100% 0%,#4A3527,var(--ink-bg) 62%);
+  box-shadow:inset 0 0 0 1px rgba(214,150,103,.32),0 22px 40px -24px rgba(42,30,22,.85)}
+.howto__copy{display:contents}
+.howto__top{order:1;display:flex;align-items:center;justify-content:space-between;gap:12px}
+.howto__top h2{font-size:22px;line-height:30px;color:#FFF8F1}
+.howto__bars{display:flex;gap:5px;flex:none}
+.howto__bars i{width:18px;height:4px;border-radius:2px;background:rgba(251,243,232,.18);transition:background-color .3s var(--ease)}
+.howto__bars i.on{background:var(--leg)}
+.howto__say{order:2;min-height:48px;font-size:15px;line-height:24px;color:rgba(251,243,232,.8)}
+.howto__say b{color:#FFF8F1;font-weight:700}
+.howto__map{order:3;position:relative;justify-self:center;width:min(100%,max(180px,(100svh - var(--bar-h) - var(--tabbar) - 430px)*1.5));aspect-ratio:3/2}
+.howto__map svg{position:absolute;inset:0;width:100%;height:100%;overflow:visible}
+.howto__ghost path{fill:none;stroke:rgba(251,243,232,.16);stroke-width:2;stroke-dasharray:2 6;stroke-linecap:round}
+.howto__legs path{fill:none;stroke:var(--leg);stroke-width:3;stroke-linecap:round;stroke-dasharray:1 1;stroke-dashoffset:0}
+.howto__dots circle{fill:var(--ink-bg);stroke:rgba(251,243,232,.3);stroke-width:2;transition:fill .3s var(--ease),stroke .3s var(--ease)}
+.howto__dots circle.on{fill:var(--gold);stroke:#FFD58A}
+.howto__coin circle:first-child{fill:var(--gold);stroke:#FFD58A;stroke-width:1.5;filter:drop-shadow(0 4px 8px rgba(0,0,0,.5))}
+.howto__coin circle:last-child{fill:none;stroke:rgba(90,52,16,.5);stroke-width:1.5}
+.howto__stop{position:absolute;transform:translateX(-50%);white-space:nowrap;font:600 13px/18px var(--f-text);color:rgba(251,243,232,.5);transition:color .3s var(--ease)}
+.howto__stop.on{color:rgba(251,243,232,.85)}
+.howto__stop.now{color:#FFF8F1}
+.howto__prize{position:absolute;left:51.7%;top:46.5%;transform:translate(-50%,-50%);display:grid;justify-items:center;transition:opacity .4s var(--ease)}
+.howto__prize.idle{opacity:.4}
+.howto__count{display:flex;font:700 40px/1 var(--f-num);font-variant-numeric:tabular-nums lining-nums;letter-spacing:-.02em;color:#FFF8F1}
+.howto__count span:first-child{color:var(--leg)}
+.howto__prize small{margin-top:6px;font:600 14px/18px var(--f-text);color:rgba(251,243,232,.72)}
+.howto__prize>.ic{width:44px;height:44px;color:var(--gold)}
+.howto__ticket{order:4;display:grid;padding:12px 16px 8px;border-radius:18px;background:#FBF3E8;color:var(--ink)}
+.howto__game{position:relative;display:flex;align-items:center;gap:10px;padding-bottom:12px;margin-bottom:4px;border-bottom:1.5px dashed var(--line-2)}
+.howto__game::before,.howto__game::after{content:"";position:absolute;bottom:calc(var(--notch)*-1 - .75px);width:calc(var(--notch)*2);height:calc(var(--notch)*2);
+  border-radius:50%;background:var(--ink-bg)}
+.howto__game::before{left:calc(-16px - var(--notch))}
+.howto__game::after{right:calc(-16px - var(--notch))}
+.howto__game b{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font:700 15px/22px var(--f-text)}
+.howto__game small{flex:none;padding:3px 10px;border-radius:var(--r-pill);background:var(--sunk);color:var(--muted);font:600 13px/18px var(--f-text)}
+.howto__row{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:34px;font-size:14px;line-height:20px}
+.howto__row>span{color:var(--muted)}
+.howto__row>b{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:700;transition:opacity .35s var(--ease),transform .35s var(--ease)}
+.howto__state{display:inline-flex;align-items:center;gap:4px;padding:2px 10px;border-radius:var(--r-pill);background:var(--ok-bg);color:var(--ok);font-size:13px}
+.howto__state .ic{width:15px;height:15px}
+.howto__state.wait{background:var(--warn-bg);color:var(--warn)}
+.howto__state.wait .ic{display:none}
+.howto.is-live{height:300svh}
+.howto.is-live .howto__pin{position:sticky;top:calc(var(--bar-h) + 8px);height:calc(100svh - var(--bar-h) - var(--tabbar) - env(safe-area-inset-bottom) - 16px)}
+.howto.is-live .howto__row:not(.on)>b{opacity:0;transform:translateY(4px)}
+.howto.is-live .howto__row:not(.on)>span{opacity:.55}
+@media (max-height:720px){
+  .howto__pin{gap:12px;padding:16px}
+  .howto__map{width:min(100%,max(180px,(100svh - var(--bar-h) - var(--tabbar) - 380px)*1.5))}
+  .howto__ticket{padding:10px 14px 6px}
+  .howto__game{padding-bottom:10px}
+  .howto__game::before{left:calc(-14px - var(--notch))}
+  .howto__game::after{right:calc(-14px - var(--notch))}
+  .howto__row{min-height:29px}
+}
+@media (max-height:620px){.howto__say{display:none}}
 
 /* wider phones and tablets */
 .narrow .packs{grid-template-columns:repeat(2,1fr)!important}
@@ -679,6 +743,22 @@ p{margin:0}
   .shelf__row{flex-wrap:wrap;margin:16px 0 0;padding:0;overflow:visible}
   .tk{width:calc((100% - 30px)/4)}
   .codecard{max-width:560px;margin-inline:auto}
+  :root{--bar-h:70px}
+  .howto{margin-top:48px}
+  .howto.is-live{height:340svh}
+  .howto__pin{grid-template-columns:minmax(0,400px) minmax(0,1fr);gap:0 56px;align-items:center;padding:36px 44px;
+    background:radial-gradient(80% 120% at 0% 0%,#4A3527,var(--ink-bg) 60%)}
+  .howto__copy{display:grid;gap:18px;align-content:center}
+  .howto__top h2{font-size:30px;line-height:40px}
+  .howto__say{font-size:17px;line-height:28px;min-height:56px}
+  .howto__map{width:min(100%,max(300px,(100svh - var(--bar-h) - 150px)*1.5))}
+  .howto__count{font-size:64px}
+  .howto__prize small{font-size:16px}
+  .howto__stop{font-size:15px;line-height:20px}
+  .howto__ticket{padding:16px 20px 10px}
+  .howto__game::before{left:calc(-20px - var(--notch))}
+  .howto__game::after{right:calc(-20px - var(--notch))}
+  .howto__row{font-size:15px;min-height:38px}
   .sec{margin-top:48px}
   /* game page: packs on one side, the form and the total on the other */
   .game-hero{margin-bottom:34px}
@@ -835,8 +915,95 @@ APP_JS = r"""
       });
       var none = document.querySelector("[data-search-empty]");
       if (none) none.hidden = !q || !!document.querySelector("[data-searchable] li:not([hidden])");
+      document.querySelectorAll("[data-search-hide]").forEach(function (el) { el.hidden = !!q; });
     });
   });
+
+  // home: «كذا يوصلك الشحن». The card pins while the visitor scrolls past it, and the
+  // scroll draws the route leg by leg, rides the coin, lights the stations and fills the
+  // ticket. The page itself scrolls normally; this only reads where the card is.
+  var howto = document.querySelector("[data-howto]");
+  if (howto) {
+    var hPin = howto.querySelector(".howto__pin");
+    var hLegs = [].slice.call(howto.querySelectorAll(".howto__legs path"));
+    var hDots = [].slice.call(howto.querySelectorAll("[data-dot]"));
+    var hStops = [].slice.call(howto.querySelectorAll("[data-stop]"));
+    var hBars = [].slice.call(howto.querySelectorAll("[data-bar]"));
+    var hRows = [].slice.call(howto.querySelectorAll("[data-row]"));
+    var hCoin = howto.querySelector(".howto__coin");
+    var hCount = howto.querySelector("[data-count]"), hPrize = howto.querySelector(".howto__prize");
+    var hState = howto.querySelector("[data-state]");
+    var hStateText = howto.querySelector("[data-state-text]");
+    var hDone = hStateText ? hStateText.textContent : "";
+    var hSayT = howto.querySelector("[data-say-t]"), hSayB = howto.querySelector("[data-say-b]");
+    var hSteps = [];
+    try { hSteps = JSON.parse(howto.getAttribute("data-steps") || "[]"); } catch (e) {}
+    var hTotal = hCount ? +hCount.getAttribute("data-count") : 0;
+    var hLens = hLegs.map(function (l) { return l.getTotalLength(); });
+    var clamp = function (v) { return v < 0 ? 0 : v > 1 ? 1 : v; };
+    var ease = function (t) { return 1 - Math.pow(1 - t, 3); };
+    // 0.00–0.06  arrive: the first station is lit, the ticket shows the pack
+    // 0.06–0.88  three legs draw one after another (pick → details → pay → delivered);
+    //            the counter in the middle fills on the last leg
+    // 0.88–1.00  hold on the finished order before the card leaves
+    var WIN = [0.06, 0.88];
+    var hStep = -1, hLast = -1, hQueued = false;
+    var render = function () {
+      hQueued = false;
+      if (howto.hidden) return;
+      var r = howto.getBoundingClientRect(), vh = window.innerHeight;
+      if (r.bottom < -50 || r.top > vh + 50) return;
+      var top = parseFloat(getComputedStyle(hPin).top) || 0;
+      var p = clamp((top - r.top) / Math.max(1, r.height - hPin.offsetHeight));
+      if (Math.abs(p - hLast) < 0.0002) return;
+      hLast = p;
+      var u = clamp((p - WIN[0]) / (WIN[1] - WIN[0])) * hLegs.length;
+      var at = Math.min(hLegs.length - 1, Math.floor(u));
+      hLegs.forEach(function (path, i) {
+        var k = ease(clamp(u - i));
+        path.style.strokeDashoffset = String(1 - k);
+        if (i === at) {
+          var pt = path.getPointAtLength(hLens[i] * k);
+          hCoin.setAttribute("transform", "translate(" + pt.x.toFixed(1) + " " + pt.y.toFixed(1) + ")");
+        }
+      });
+      if (hCount) hCount.textContent = String(Math.round(ease(clamp(u - 2)) * hTotal));
+      if (hPrize) hPrize.classList.toggle("idle", u < 2);
+      var step = u >= hLegs.length - 0.02 ? hLegs.length : Math.floor(u + 0.02);
+      if (step === hStep) return;
+      hStep = step;
+      hDots.forEach(function (d, i) { d.classList.toggle("on", i <= step); });
+      hStops.forEach(function (s, i) { s.classList.toggle("on", i <= step); s.classList.toggle("now", i === step); });
+      hBars.forEach(function (b, i) { b.classList.toggle("on", i <= step); });
+      hRows.forEach(function (row, i) { row.classList.toggle("on", i <= Math.max(step, 0) || (i === 3 && step >= 2)); });
+      if (hState) {
+        var done = step >= hLegs.length;
+        hState.classList.toggle("wait", !done);
+        hStateText.textContent = done ? hDone : "قيد التنفيذ";
+      }
+      var say = hSteps[Math.min(step, hSteps.length - 1)];
+      if (say) { hSayT.textContent = say.t; hSayB.textContent = say.b; }
+    };
+    var queue = function () { if (!hQueued) { hQueued = true; requestAnimationFrame(render); } };
+    howto.classList.add("is-live");
+    window.addEventListener("scroll", queue, { passive: true });
+    window.addEventListener("resize", function () { hLast = -1; queue(); });
+    render();
+  }
+
+  // the store's name across the foot of the home page, sized to fit its width exactly
+  var mark = document.querySelector("[data-fit]");
+  if (mark && window.ResizeObserver) {
+    var fit = function () {
+      var box = mark.parentElement;
+      mark.style.fontSize = "100px";
+      var natural = mark.offsetWidth;
+      if (natural > 0) mark.style.fontSize = Math.min(220, (100 * box.clientWidth) / natural) + "px";
+    };
+    fit();
+    if (document.fonts && document.fonts.ready) document.fonts.ready.then(fit);
+    new ResizeObserver(fit).observe(mark.parentElement);
+  }
 
   // game page: pick a package, fill the ID, buy or add to the cart
   var buy = document.querySelector("[data-buy]");

@@ -7,6 +7,7 @@ import base64
 import dataclasses
 import hashlib
 import hmac
+import html
 import json
 import time
 from decimal import Decimal
@@ -373,7 +374,7 @@ async def test_receipt_orders_page_and_stock_limit(env):
     assert len(number) == 12 and number.isdigit()  # a receipt number of its own, not a piece of the ID
     spaced = " ".join(number[i:i + 4] for i in range(0, 12, 4))
     assert "Sara" in page and spaced in page and "#66666666" not in page and "المحفظة" in page
-    assert f'href="/v?n={number}"' in page and "يقدر أي أحد يتحقق منه بحسابه في تيليجرام لين" in page
+    assert f'href="/v?n={number}"' in page and "يتحقق منه</a> لين" in page
     assert "بطاقة آيتونز 10$" in page and "ITUNES-AAA" in page and 'data-copy="ITUNES-AAA"' in page
     assert "40.00" in page
     orders = (await get("/orders", me)).body.decode()
@@ -771,3 +772,46 @@ async def test_quantity_and_details_on_the_game_page(env):
     receipt = (await site.get(f"/receipt/{cid}", me)).body.decode()
     assert all(f'data-copy="{c}"' in receipt for c in ("G1", "G2", "G3")) and "75.00" in receipt
     assert await h.svc.catalog.own.stock(pid) == 0
+
+
+async def test_home_walks_through_an_order_with_a_real_pack(env):
+    """The home page's scroll card uses a pack the store really sells (the second of its
+    game), says it is an example, and is left out when no pack has a number to count."""
+    site, _ = env
+    h = site.h
+    own = h.svc.catalog.own
+    page = (await site.get("/")).body.decode()
+    assert "data-howto" not in page
+
+    await own.create("تنين ماكس", "خدمات", Decimal("99"), Decimal("0"), "manual", ["يوزرك في اللعبة"])
+    assert "data-howto" not in (await site.get("/")).body.decode()  # no number in any pack name
+
+    for amount, price in [(60, "4.50"), (325, "21.00"), (660, "42.00")]:
+        await own.create(f"{amount} شدة", "شدات ببجي", Decimal(price), Decimal("0"), "manual", ["ايدي اللاعب"])
+    page = (await site.get("/")).body.decode()
+    assert 'data-howto data-search-hide' in page and 'data-count="325"' in page and "<bdi>325 شدة</bdi>" in page
+    assert "كذا يوصلك الشحن" in page and "اكتب بياناتك" in page and "مثال" in page and "ايدي اللاعب" in page
+    steps = json.loads(html.unescape(page.split('data-steps="', 1)[1].split('"', 1)[0]))
+    assert [s["t"] for s in steps] == ["اختر الباقة", "اكتب بياناتك", "ادفع", "نفذنا طلبك"]
+    # what a shared link shows
+    assert '<meta name="description" content="اشحن ألعابك من' in page and '<meta property="og:title"' in page
+    from bot.catalog import category_key
+    game = (await site.get(f"/c/{category_key('شدات ببجي')}")).body.decode()
+    assert "3 باقات" in game and 'content="باقات شدات ببجي وأسعارها' in game
+
+
+def test_dates_and_counts_in_plain_arabic():
+    from datetime import datetime, timezone
+
+    from bot.shop_pages import more_word, nice_when, packs_word
+
+    now = datetime(2026, 12, 13, 10, 0, tzinfo=timezone.utc)  # 1:00 PM in Riyadh
+    assert nice_when(datetime(2026, 12, 12, 22, 13, tzinfo=timezone.utc), now) == "اليوم، 1:13 ص"
+    assert nice_when(datetime(2026, 12, 12, 20, 40, tzinfo=timezone.utc), now) == "أمس، 11:40 م"
+    assert nice_when(datetime(2026, 12, 13, 21, 5, tzinfo=timezone.utc), now) == "بكرة، 12:05 ص"
+    assert nice_when(datetime(2026, 11, 2, 9, 30, tzinfo=timezone.utc), now) == "2 نوفمبر، 12:30 م"
+    assert nice_when(datetime(2025, 3, 1, 6, 0, tzinfo=timezone.utc), now) == "1 مارس 2025، 9:00 ص"
+    assert nice_when(None) == ""
+    assert [packs_word(n) for n in (1, 2, 3, 10, 11, 25)] == [
+        "باقة وحدة", "باقتين", "3 باقات", "10 باقات", "11 باقة", "25 باقة"]
+    assert [more_word(n) for n in (1, 2, 5, 12)] == ["باقة ثانية", "باقتين ثانيتين", "باقات ثانية", "باقة ثانية"]

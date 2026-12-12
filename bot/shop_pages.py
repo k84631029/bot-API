@@ -8,7 +8,7 @@ import hashlib
 import html
 import json
 import re
-from datetime import timedelta, timezone
+from datetime import datetime, timedelta, timezone
 from urllib.parse import quote
 
 from .own import is_balance_id, is_own_id
@@ -99,6 +99,38 @@ def when(dt) -> str:
     return dt.astimezone(RIYADH).strftime("%Y-%m-%d %H:%M") if dt else ""
 
 
+_MONTHS = ("يناير", "فبراير", "مارس", "أبريل", "مايو", "يونيو", "يوليو", "أغسطس", "سبتمبر", "أكتوبر", "نوفمبر", "ديسمبر")
+
+
+def nice_when(dt, now: datetime | None = None) -> str:
+    """A time the way a customer says it: "اليوم، 1:13 ص", "أمس، 11:40 م", "13 ديسمبر، 1:13 ص"."""
+    if not dt:
+        return ""
+    t = dt.astimezone(RIYADH)
+    today = (now or datetime.now(timezone.utc)).astimezone(RIYADH).date()
+    clock = f"{t.hour % 12 or 12}:{t.minute:02d} {'ص' if t.hour < 12 else 'م'}"
+    gap = (t.date() - today).days
+    if gap in (-1, 0, 1):
+        day = ("أمس", "اليوم", "بكرة")[gap + 1]
+    else:
+        day = f"{t.day} {_MONTHS[t.month - 1]}" + ("" if t.year == today.year else f" {t.year}")
+    return f"{day}، {clock}"
+
+
+def packs_word(n: int) -> str:
+    """"باقة وحدة", "باقتين", "3 باقات", "11 باقة"."""
+    if n == 1:
+        return "باقة وحدة"
+    if n == 2:
+        return "باقتين"
+    return f"{n} باقات" if 3 <= n <= 10 else f"{n} باقة"
+
+
+def more_word(n: int) -> str:
+    """The words under "+n" on the last ticket of a row."""
+    return "باقات ثانية" if 3 <= n <= 10 else ("باقتين ثانيتين" if n == 2 else "باقة ثانية")
+
+
 def color_of(key: str) -> str:
     """A steady color per game, for games without an image."""
     return _COLORS[int(key[:6] or "0", 16) % len(_COLORS)]
@@ -133,8 +165,10 @@ def split_amount(name: str) -> tuple[str, str]:
 
 
 # -- layout -------------------------------------------------------------------------------
-def shell(ctx: dict, title: str, body: str, tab: str = "", extra_class: str = "") -> str:
+def shell(ctx: dict, title: str, body: str, tab: str = "", extra_class: str = "", desc: str = "") -> str:
     store = ctx["store"]
+    # what a shared link shows in Telegram or WhatsApp under the title
+    desc = desc or f"اشحن ألعابك من {store}: اختر الباقة، اكتب الآيدي، وادفع بمدى أو Apple Pay أو من رصيدك."
     user = ctx.get("user")
     if user:
         account = (f'<a class="pill" href="/account" aria-label="رصيد المحفظة">{icon("wallet")}'
@@ -173,6 +207,12 @@ def shell(ctx: dict, title: str, body: str, tab: str = "", extra_class: str = ""
 <meta name="theme-color" content="#FCF9F3">
 <meta name="robots" content="noindex">
 <title>{esc(full_title)}</title>
+<meta name="description" content="{esc(desc)}">
+<meta property="og:type" content="website">
+<meta property="og:locale" content="ar_SA">
+<meta property="og:site_name" content="{esc(store)}">
+<meta property="og:title" content="{esc(full_title)}">
+<meta property="og:description" content="{esc(desc)}">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&display=swap">
@@ -299,14 +339,105 @@ def _shelf(cat: dict, money) -> str:
     tickets = "".join(_ticket(p, money, cat.get("name_mode", "auto")) for p in shown)
     if len(products) > len(shown):
         tickets += (f'<a class="tk tk--more" href="/c/{cat["key"]}" role="listitem">'
-                    f'<b dir="ltr">+{len(products) - len(shown)}</b><small>باقات ثانية</small></a>')
+                    f'<b dir="ltr">+{len(products) - len(shown)}</b><small>{more_word(len(products) - len(shown))}</small></a>')
     words = " ".join([cat["name"]] + [p["name"] for p in products])
     return (f'<li><div class="shelf" data-search="{esc(words)}">'
             f'<a class="shelf__head" href="/c/{cat["key"]}">{app_icon(cat, "app-ic--sm")}'
             f'<span class="shelf__t"><b dir="auto">{esc(cat["name"])}</b>'
-            f'<small>تبدأ من <bdi class="num">{esc(money(cat["from_price"]))}</bdi></small></span>'
+            f'<small>تبدأ من <bdi class="num" dir="rtl">{esc(money(cat["from_price"]))}</bdi></small></span>'
             f'<span class="shelf__all">كل الباقات{icon("chevron", "flip")}</span></a>'
             f'<div class="shelf__row" role="list" aria-label="باقات {esc(cat["name"])}">{tickets}</div></div></li>')
+
+
+# The scroll moment on the home page: a route that draws itself while the visitor scrolls,
+# through the four things an order takes, with a coin riding it and a receipt filling in.
+# Without script it is a plain card in its finished state.
+HOWTO_STEPS = {
+    "id": (("اختر الباقة", "اختر اللعبة والباقة، وسعرها قدامك قبل لا تدفع."),
+           ("اكتب الآيدي", "آيدي اللاعب بس. ما نطلب كلمة سر ولا دخول لحسابك."),
+           ("ادفع", "بمدى أو Apple Pay أو من رصيد محفظتك."),
+           ("وصل الشحن", "ننفذ طلبك ونتابعه لين يكتمل، وحالته قدامك في طلباتي.")),
+    "service": (("اختر الباقة", "اختر اللعبة والباقة، وسعرها قدامك قبل لا تدفع."),
+                ("اكتب بياناتك", "اللي نحتاجه للطلب بس، وما نطلب كلمة سر."),
+                ("ادفع", "بمدى أو Apple Pay أو من رصيد محفظتك."),
+                ("نفذنا طلبك", "نشتغل على طلبك ونبلغك أول ما يخلص، وحالته في طلباتي.")),
+    "code": (("اختر الباقة", "اختر البطاقة أو الكود، وسعره قدامك قبل لا تدفع."),
+             ("أضفها للسلة", "تقدر تجمع أكثر من باقة وتدفعها مرة وحدة."),
+             ("ادفع", "بمدى أو Apple Pay أو من رصيد محفظتك."),
+             ("استلم الكود", "يطلع لك الكود في صفحة الطلب وفي طلباتي، تنسخه بضغطة.")),
+}
+# the route, in a 300×200 box: four stations around the prize in the middle
+HOWTO_STATIONS = ((262, 36), (48, 36), (48, 150), (262, 150))
+HOWTO_LEGS = ("M262 36C200 36 190 6 155 20S100 36 48 36", "M48 36C8 66 8 120 48 150", "M48 150C110 150 120 180 155 166S210 150 262 150")
+
+
+def _howto_example(cats: list[dict]) -> tuple[dict, dict] | None:
+    """A real pack to walk through: one that tops up a player ID if the store has one,
+    with a number in its name; the second pack of its game, not the smallest. Never one
+    of the store's own balance codes: the card is about games."""
+    def picks(kind: str | None):
+        for cat in cats:
+            packs = [p for p in cat["products"] if split_amount(p["name"])[0] and not is_balance_id(p["id"])
+                     and (kind is None or p.get("delivery") == kind) and p["qty_kind"] == "one"]
+            if packs:
+                yield cat, packs[1] if len(packs) > 1 else packs[0]
+    for kind in ("id", "service", None):
+        for found in picks(kind):
+            return found
+    return None
+
+
+def _howto(cats: list[dict], money) -> str:
+    found = _howto_example(cats)
+    if found is None:
+        return ""
+    cat, p = found
+    kind = p.get("delivery") if p.get("delivery") in HOWTO_STEPS else "code"
+    steps = HOWTO_STEPS[kind]
+    amount, unit = split_amount(p["name"])
+    count = amount.split(".")[0]
+    field = (p.get("fields") or ["ايدي اللاعب"])[0]
+    second = ((field, '<bdi dir="ltr">51••••••89</bdi>') if kind != "code"
+              else ("الكمية", '<bdi class="num">1</bdi>'))
+    rows = [("الباقة", f'<bdi>{esc(p["name"])}</bdi>'), (esc(second[0]), second[1]),
+            ("المبلغ", f'<bdi class="num" dir="rtl">{esc(money(p["price"]))}</bdi>')]
+    rows_html = "".join(f'<div class="howto__row on" data-row="{i}"><span>{k}</span><b>{v}</b></div>'
+                        for i, (k, v) in enumerate(rows))
+    done_word = "مكتمل" if kind != "service" else "تم التنفيذ"
+    rows_html += ('<div class="howto__row on" data-row="3"><span>الحالة</span>'
+                  f'<b class="howto__state" data-state>{icon("check")}<span data-state-text>{done_word}</span></b></div>')
+    ghost = "".join(f'<path d="{d}"/>' for d in HOWTO_LEGS)
+    legs = "".join(f'<path d="{d}" pathLength="1"/>' for d in HOWTO_LEGS)
+    dots = "".join(f'<circle class="on" cx="{x}" cy="{y}" r="8" data-dot="{i}"/>' for i, (x, y) in enumerate(HOWTO_STATIONS))
+    labels = "".join(
+        f'<span class="howto__stop on" data-stop="{i}" style="left:{x / 3:.2f}%;top:{(y - 34 if y < 100 else y + 22) / 2:.1f}%">{esc(t)}</span>'
+        for i, ((x, y), (t, _)) in enumerate(zip(HOWTO_STATIONS, steps)))
+    captions = esc(json.dumps([{"t": t, "b": b} for t, b in steps], ensure_ascii=False))
+    summary = "، ".join(t for t, _ in steps[:-1]) + "، و" + steps[-1][0] + "."
+    bars = "".join(f'<i class="on" data-bar="{i}"></i>' for i in range(len(steps)))
+    prize = (f'<b class="howto__count" dir="ltr"><span>+</span><span data-count="{esc(count)}">{esc(count)}</span></b>'
+             f'<small dir="auto">{esc(unit)}</small>') if count.isdigit() else icon("check")
+    return f"""
+  <section class="howto" data-howto data-search-hide aria-labelledby="howto-t" data-steps="{captions}">
+    <div class="howto__pin">
+      <div class="howto__copy">
+        <div class="howto__top"><h2 id="howto-t">كذا يوصلك الشحن</h2><span class="howto__bars" aria-hidden="true">{bars}</span></div>
+        <p class="howto__say" aria-live="polite"><b data-say-t>أربع خطوات</b> <span data-say-b>{esc(summary)}</span></p>
+        <div class="howto__ticket" aria-label="مثال من المتجر">
+          <div class="howto__game">{app_icon(cat, "app-ic--sm")}<b dir="auto">{esc(cat["name"])}</b><small>مثال</small></div>
+          {rows_html}
+        </div>
+      </div>
+      <div class="howto__map" aria-hidden="true">
+        <svg viewBox="0 0 300 200" preserveAspectRatio="xMidYMid meet" focusable="false">
+          <g class="howto__ghost">{ghost}</g><g class="howto__legs">{legs}</g><g class="howto__dots">{dots}</g>
+          <g class="howto__coin" transform="translate(262 150)"><circle r="13"/><circle r="8.5"/></g>
+        </svg>
+        {labels}
+        <div class="howto__prize">{prize}</div>
+      </div>
+    </div>
+  </section>"""
 
 
 def home(ctx: dict, cats: list[dict], money) -> str:
@@ -343,12 +474,14 @@ def home(ctx: dict, cats: list[dict], money) -> str:
   {hero}
   <section class="sec">{_head("الألعاب", "/games")}
     <ul class="gicons" role="list" data-searchable>{"".join(_gicon(c) for c in cats)}</ul></section>
+  {_howto(cats, money)}
   <section class="sec">{_head("الباقات والأسعار")}
     <ul class="shelves" role="list" data-searchable>{"".join(_shelf(c, money) for c in cats)}</ul></section>
   {_NO_MATCH}
   {codes}
   <footer class="foot">{help_line}
-    <nav aria-label="روابط"><a href="/v">تحقق من إيصال</a><a href="/terms">الشروط والأحكام</a><a href="/refund">سياسة الاسترداد</a></nav></footer>
+    <nav aria-label="روابط"><a href="/v">تحقق من إيصال</a><a href="/terms">الشروط والأحكام</a><a href="/refund">سياسة الاسترداد</a></nav>
+    <p class="foot__mark{" foot__mark--latin" if ctx["store"].isascii() else ""}" aria-hidden="true"><span data-fit dir="auto">{esc(ctx["store"])}</span></p></footer>
 </div>"""
     return shell(ctx, "", body, "home")
 
@@ -477,7 +610,7 @@ def _game(ctx: dict, cat: dict, money, selected: int | None) -> str:
   <a class="back" href="/games">{icon("chevron")}الألعاب</a>
   <div class="game-hero">{app_icon(cat, "app-ic--lg")}
     <div><h1 dir="auto">{esc(cat["name"])}</h1>
-      <div class="tags">{tags}<span class="tag">{icon("box")}{len(products)} باقة</span></div></div>
+      <div class="tags">{tags}<span class="tag">{icon("box")}{packs_word(len(products))}</span></div></div>
   </div>
   <form class="buy" data-buy novalidate>
     <section class="step"><h2 class="step__t"><span class="step__n"></span>اختر الباقة</h2>
@@ -498,7 +631,7 @@ def _game(ctx: dict, cat: dict, money, selected: int | None) -> str:
   {details}
 </div>
 {_SHEET}"""
-    return shell(ctx, cat["name"], body, "games")
+    return shell(ctx, cat["name"], body, "games", desc=f"باقات {cat['name']} وأسعارها في {ctx['store']}، والدفع بمدى أو Apple Pay أو من رصيدك.")
 
 
 def category(ctx: dict, cat: dict, money) -> str:
@@ -627,7 +760,7 @@ def order_card(o, money, params_of, flatten, art: dict | None = None, own: bool 
     return (f'<li class="ocard{" ocard--link" if link else ""}"{f" data-href={chr(34)}{href}{chr(34)}" if link else ""}>'
             f'<div class="ocard__head">{app_icon(art)}'
             f'<div class="ocard__title"><b dir="auto">{esc(o.product_name)}{" × " + str(o.qty) if o.qty > 1 else ""}</b>'
-            f'<small>{icon("clock")}<bdi dir="ltr">{when(o.created_at)}</bdi></small></div>'
+            f'<small>{icon("clock")}<bdi>{nice_when(o.created_at)}</bdi></small></div>'
             f'<span class="badge badge--{tone}">{label}</span></div>'
             f'<div class="ocard__rows">{rows}</div>{extra}'
             f'<details class="ocard__more"><summary>رقم الطلب</summary>'
@@ -669,8 +802,8 @@ def _rn_box(rn: dict | None) -> str:
     """The receipt number, to copy, and until when anyone may check it on /v."""
     if not rn:
         return ""
-    until = (f'<em>يقدر أي أحد يتحقق منه بحسابه في تيليجرام لين <bdi dir="ltr">{when(rn["until"])}</bdi> من صفحة '
-             f'<a href="/v?n={esc(rn["number"])}">تحقق من إيصال</a></em>' if rn.get("until") else "")
+    until = (f'<em>يقدر أي أحد <a href="/v?n={esc(rn["number"])}">يتحقق منه</a> لين '
+             f'<bdi>{nice_when(rn["until"])}</bdi></em>' if rn.get("until") else "")
     return (f'<div class="rnum"><span class="rnum__ic">{icon("shield")}</span>'
             f'<span class="rnum__t"><small>رقم الإيصال</small><b dir="ltr">{esc(rn["text"])}</b>{until}</span>'
             f'{_copy(rn["number"])}</div>')
@@ -700,7 +833,7 @@ def order_page(ctx: dict, o, name: str, money, params_of, flatten, art: dict | N
     <div class="rcpt__meta">
       <span>{icon("user")}<bdi>{esc(name)}</bdi></span>
       {_meta_no(rn, number)}
-      <span>{icon("clock")}<bdi dir="ltr">{when(o.created_at)}</bdi></span>
+      <span>{icon("clock")}<bdi>{nice_when(o.created_at)}</bdi></span>
     </div>
     {_rn_box(rn)}
   </section>
@@ -738,7 +871,7 @@ def topup_receipt(ctx: dict, r: dict, name: str, money) -> str:
     <div class="rcpt__meta">
       <span>{icon("user")}<bdi>{esc(name)}</bdi></span>
       {_meta_no(r.get("rn"), r["number"])}
-      <span>{icon("clock")}<bdi dir="ltr">{when(r["at"])}</bdi></span>
+      <span>{icon("clock")}<bdi>{nice_when(r["at"])}</bdi></span>
     </div>
     {_rn_box(r.get("rn"))}
   </section>
@@ -798,7 +931,7 @@ def receipt(ctx: dict, r: dict, name: str, money, params_of, flatten, arts: dict
     <div class="rcpt__meta">
       <span>{icon("user")}<bdi>{esc(name)}</bdi></span>
       {_meta_no(r.get("rn"), r["number"])}
-      <span>{icon("clock")}<bdi dir="ltr">{when(r["created_at"])}</bdi></span>
+      <span>{icon("clock")}<bdi>{nice_when(r["created_at"])}</bdi></span>
     </div>
     {_rn_box(r.get("rn"))}
   </section>
@@ -827,7 +960,7 @@ def receipt_facts(d: dict, money, params_of) -> str:
     method = ("بطاقة (مدى · Apple Pay)" if d["method"] == "card" else "المحفظة")
     what = "شحن المحفظة" if d["kind"] == "topup" else ""
     rows = (f'<div class="rcpt__row"><span>رقم الإيصال</span><b dir="ltr">{esc(d["text"])}</b></div>'
-            f'<div class="rcpt__row"><span>الوقت</span><b dir="ltr">{when(d["at"])}</b></div>'
+            f'<div class="rcpt__row"><span>الوقت</span><b><bdi>{nice_when(d["at"])}</bdi></b></div>'
             + (f'<div class="rcpt__row"><span>العملية</span><b>{what}</b></div>' if what else "")
             + f'<div class="rcpt__row"><span>طريقة الدفع</span><b>{method}</b></div>'
             f'<div class="rcpt__row rcpt__total"><span>المبلغ</span><b class="num">{esc(money(d["total"]))}</b></div>')
@@ -863,7 +996,7 @@ def verify_page(ctx: dict, number: str, who: tuple[str, int] | None, result: dic
     if state == "ok":
         out = (f'<section class="vres vres--ok"><h2>{icon("shield")}إيصال حقيقي من {esc(store)}</h2>'
                + receipt_facts(r["details"], money, params_of)
-               + f'<p class="vres__foot">التحقق منه متاح لين <bdi dir="ltr">{when(r["until"])}</bdi></p></section>')
+               + f'<p class="vres__foot">التحقق منه متاح لين <bdi>{nice_when(r["until"])}</bdi></p></section>')
     elif state == "expired":
         out = (f'<section class="vres vres--wait"><h2>{icon("clock")}انتهت مدة التحقق</h2>'
                f'<p>الرقم لإيصال حقيقي، بس تفاصيله ما عادت تنعرض بعد {hours} ساعات من الدفع.</p></section>')
@@ -941,14 +1074,14 @@ def wallet(ctx: dict, user, money, presets: list, low, high, enabled: bool, fail
         packs = "".join(
             f'<label class="pack"><input type="radio" name="amount" value="{esc(p)}"{" checked" if i == 0 else ""}>'
             f'<span class="pack__coin" aria-hidden="true">{icon("wallet")}</span>'
-            f'<span class="pack__amt" dir="ltr">{esc(money(p))}</span>'
+            f'<span class="pack__amt" dir="rtl">{esc(money(p))}</span>'
             f'<span class="pack__check" aria-hidden="true">{icon("check")}</span></label>'
             for i, p in enumerate(presets))
         form = f"""
   <form class="sec" data-topup novalidate>
     {_head("اختر المبلغ")}
     {f'<div class="packs" role="radiogroup" aria-label="المبالغ">{packs}</div>' if packs else ""}
-    <label class="field" style="margin-top:14px"><span>أو اكتب مبلغ (من {esc(money(low))} إلى {esc(money(high))})</span>
+    <label class="field" style="margin-top:14px"><span>أو اكتب مبلغ (من <bdi dir="rtl">{esc(money(low))}</bdi> إلى <bdi dir="rtl">{esc(money(high))}</bdi>)</span>
       <input name="custom" inputmode="decimal" autocomplete="off" placeholder="مثال: 75" dir="ltr"></label>
     <p class="form-error" data-error role="alert"></p>
     <button class="btn btn--primary btn--block" type="submit" style="margin-top:14px">{icon("card")}متابعة للدفع</button>
