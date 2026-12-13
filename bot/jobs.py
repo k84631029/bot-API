@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import logging
 import time
+from datetime import timedelta
 
 from telegram.ext import Application, ContextTypes
 
@@ -121,6 +122,25 @@ async def invoice_messages_job(context: ContextTypes.DEFAULT_TYPE) -> None:
         await s.payments.confirm_open()
     except Exception:
         log.exception("Payment status check failed")
+
+
+CATCH_UP = timedelta(hours=48)
+
+
+async def missed_payments_job(context: ContextTypes.DEFAULT_TYPE) -> None:
+    """Right after a start, then every few hours: invoices from the last two days that
+    a customer paid while their notice never reached us (the service was down, or
+    EdfaPay's notice got lost) and that ran out before the minute job could ask."""
+    s: Services = context.application.bot_data["svc"]
+    if not (s.payments and s.payments.ready):
+        return
+    try:
+        found = await s.payments.confirm_open(back=CATCH_UP)
+    except Exception:
+        log.exception("Missed payments check failed")
+        return
+    if found:
+        log.warning("Missed payments check: %s paid invoice(s) applied late", found)
 
 
 async def daily_report_job(context: ContextTypes.DEFAULT_TYPE) -> None:

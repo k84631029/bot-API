@@ -273,15 +273,17 @@ class PaymentService:
             return "failed"
         return "pending"
 
-    async def confirm_open(self, now: datetime | None = None) -> int:
+    async def confirm_open(self, now: datetime | None = None, back: timedelta = timedelta(minutes=15)) -> int:
         """Every open invoice whose payment page was opened (and those that ran out
         in the last 15 minutes: the customer may have paid at the last moment).
         A try already known to be declined is not asked about again; a new try
-        (a new payment page) clears that, and EdfaPay's notice still counts."""
+        (a new payment page) clears that, and EdfaPay's notice still counts.
+        `back` reaches further after a restart: a notice EdfaPay sent while the
+        service was down never arrived, and its invoice ran out long ago."""
         now = now or utcnow()
         ahead = timedelta(minutes=self.settings.topup_minutes + 1)
         paid = 0
-        for topup in await self.repo.topups_expiring(now - timedelta(minutes=15), now + ahead):
+        for topup in await self.repo.topups_expiring(now - back, now + ahead):
             if topup.status != "paid" and topup.attempts > 0 and not topup.last_error:
                 paid += await self.confirm(topup.id)
         return paid

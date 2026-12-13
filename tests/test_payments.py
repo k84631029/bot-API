@@ -580,6 +580,33 @@ async def test_the_minute_job_finds_a_paid_invoice(p):
     assert await p.pay.confirm_open() == 0  # paid: not asked again
 
 
+async def test_a_payment_made_while_the_service_was_down_is_found_after_a_start(p):
+    """The customer paid, the notice never came (the service was down), and the invoice
+    ran out hours ago: the minute job no longer looks that far back; the job that runs
+    right after a start (and every few hours) does, and applies it once."""
+    from bot.jobs import CATCH_UP, missed_payments_job
+
+    tid = await open_invoice(p)
+    await web.pay(p.pay, tid, VALID_FORM)
+    p.edfa.statuses[f"{tid}-1"] = {"status": "PAID", "amount": 50}
+    later = utcnow() + timedelta(hours=3)
+    assert await p.pay.confirm_open(now=later) == 0
+    assert await balance(p, CUSTOMER) == Decimal("0")
+    assert await p.pay.confirm_open(now=later, back=CATCH_UP) == 1
+    assert await balance(p, CUSTOMER) == Decimal("50.00")
+    assert await p.pay.confirm_open(now=later, back=CATCH_UP) == 0  # paid: once
+
+    other = await open_invoice(p, amount="20")
+    await web.pay(p.pay, other, VALID_FORM)
+    p.edfa.statuses[f"{other}-1"] = {"status": "PAID", "amount": 20}
+
+    class Ctx:
+        application = p.app
+
+    await missed_payments_job(Ctx())  # the job itself, as the scheduler runs it
+    assert await balance(p, CUSTOMER) == Decimal("70.00")
+
+
 async def test_status_answers_in_either_shape():
     """EdfaPay documents two ways to ask: the checkout status (PAID / FAILED /
     ACTIVE, the order's amount) and the transaction search (paymentStatus and
