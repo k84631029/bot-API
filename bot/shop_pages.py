@@ -520,6 +520,38 @@ def _pack(p: dict, money, checked: bool, mode: str = "auto", size: str = "m") ->
             f'{icon("eye")}</button></div>')
 
 
+def _gcard(p: dict, money, checked: bool, mode: str = "auto", size: str = "m") -> str:
+    """A provider's pack as a card: the number of the pack large in a tile, how it is
+    delivered on the tile, the name under it and the price, with the owner's crossed-out
+    price and its discount when he set one. Picking it lights the card."""
+    amount, unit = pack_face(p, mode if mode == "full" else "auto")
+    data = (f'data-name="{esc(p["name"])}" data-price-text="{esc(money(p["price"]))}" '
+            f'data-fields="{esc(json.dumps(p["fields"], ensure_ascii=False))}" data-kind="{p["qty_kind"]}" '
+            f'data-delivery="{p.get("delivery", "id")}" '
+            f'data-min="{p["qty_min"]}" data-max="{p["qty_max"]}" '
+            f'data-choices="{esc(json.dumps(p["qty_choices"]))}"'
+            + (f' data-stock="{p["stock"]}"' if p.get("stock") is not None else ""))
+    face_num, _ = split_amount(p["name"])
+    tile = (f'<span class="gcard__num" dir="ltr">{esc(face_num)}</span>' if face_num
+            else f'<span class="gcard__coin" aria-hidden="true">{icon("coin")}</span>')
+    name = unit if amount else p["name"]
+    kind_icon, kind_word = {"id": ("bolt", "فوري"), "code": ("ticket", "كود"), "service": ("clock", "بعد الطلب")}.get(
+        p.get("delivery", "id"), ("bolt", "فوري"))
+    prefix = "من " if p["qty_kind"] != "one" else ""
+    was = p.get("was")
+    off = (f'<span class="gcard__off" dir="ltr">−{round((was - p["price"]) / was * 100)}%</span>' if was else "")
+    old = (f'<s class="gcard__was"><span class="sr">بدل </span><bdi dir="rtl">{esc(money(was))}</bdi></s>' if was else "")
+    return (f'<div class="pack-slot pack-slot--card"><label class="gcard gcard--{size}">'
+            f'<input type="radio" name="pid" value="{p["id"]}" {data}{" checked" if checked else ""}>{off}'
+            f'<span class="gcard__tile">{tile}'
+            f'<span class="gcard__chip">{icon(kind_icon)}{kind_word}</span>'
+            f'<span class="gcard__tick" aria-hidden="true">{icon("check")}</span></span>'
+            f'<span class="gcard__name" dir="auto">{esc(name)}</span>'
+            f'<span class="gcard__price"><b><bdi dir="rtl">{prefix}{esc(money(p["price"]))}</bdi></b>{old}</span></label>'
+            f'<button class="pack__info" type="button" data-sheet-open="{p["id"]}" aria-label="تفاصيل {esc(p["name"])}">'
+            f'{icon("eye")}</button></div>')
+
+
 def _details(p: dict, money) -> str:
     """What the eye button shows: the pack, how it arrives, what we need, how many, and before paying."""
     kind = p.get("delivery", "id")
@@ -584,7 +616,9 @@ def _game(ctx: dict, cat: dict, money, selected: int | None) -> str:
     products = cat["products"]  # in the owner's order (or from the cheapest)
     pick = next((p for p in products if p["id"] == selected), products[0] if products else None)
     mode, size, place = cat.get("name_mode", "auto"), cat.get("name_size", "m"), cat.get("qty_place", "card")
-    packs = "".join(_pack(p, money, p is pick, mode, size) for p in products)
+    # the provider's packs are cards; the owner's own products keep their tickets
+    packs = "".join((_pack if is_own_id(p["id"]) else _gcard)(p, money, p is pick, mode, size) for p in products)
+    cards = any(not is_own_id(p["id"]) for p in products)
     details = "".join(_details(p, money) for p in products)
     now = pick.get("delivery", "id") if pick else "id"
     kinds = [k for k in DELIVERY if any(p.get("delivery", "id") == k for p in products)]
@@ -614,7 +648,7 @@ def _game(ctx: dict, cat: dict, money, selected: int | None) -> str:
   </div>
   <form class="buy" data-buy novalidate>
     <section class="step"><h2 class="step__t"><span class="step__n"></span>اختر الباقة</h2>
-      <div class="packs" role="radiogroup" aria-label="الباقات">{packs}</div>{f'<div class="qty-under">{qty}</div>' if place == "packs" else ""}</section>
+      <div class="packs{" packs--cards" if cards else ""}" role="radiogroup" aria-label="الباقات">{packs}</div>{f'<div class="qty-under">{qty}</div>' if place == "packs" else ""}</section>
     {qty_step}
     <section class="step step--data"><h2 class="step__t"><span class="step__n"></span>{titles}</h2>
       <div class="card{" is-bare" if bare else ""}" data-buy-card><div data-fields-box>{fields}</div>

@@ -308,6 +308,46 @@ p{margin:0}
   border:0;border-radius:50%;color:var(--ink-2);background:var(--sunk);cursor:pointer;transition:color .15s,background-color .15s}
 .pack__info .ic{width:18px;height:18px}
 .pack__info:hover{color:var(--primary);background:var(--primary-tint)}
+/* the provider's packs: a card with the pack's number in a tile, lit when picked */
+.packs--cards{row-gap:24px;padding-top:12px}
+.gcard{position:relative;display:grid;align-content:start;gap:8px;padding:8px 8px 14px;border-radius:22px;background:var(--surface);
+  border:1.5px solid var(--line);box-shadow:0 1px 0 rgba(42,30,22,.04),0 10px 22px -18px rgba(42,30,22,.45);cursor:pointer;
+  transition:border-color .18s,background-color .18s,box-shadow .18s,transform .18s var(--ease)}
+.gcard:hover{border-color:var(--line-2);transform:translateY(-2px);box-shadow:0 16px 28px -20px rgba(42,30,22,.55)}
+.gcard:active{transform:scale(.98)}
+.gcard input{position:absolute;opacity:0;pointer-events:none}
+.gcard__tile{position:relative;display:grid;place-items:center;aspect-ratio:6/5;border-radius:16px;overflow:hidden;
+  background:radial-gradient(90% 80% at 50% 38%,#FFFBF5 0%,#F7ECDD 62%,#EEDDC6 100%);
+  box-shadow:inset 0 0 0 1px rgba(165,82,42,.07),inset 0 -14px 24px -18px rgba(120,70,30,.35);transition:background .2s}
+.gcard__num{font:700 40px/1 var(--f-num);font-variant-numeric:tabular-nums lining-nums;letter-spacing:-.02em;color:var(--ink);
+  text-shadow:0 1px 0 #fff;transition:color .18s}
+.gcard--s .gcard__num{font-size:32px}
+.gcard--l .gcard__num{font-size:48px}
+.gcard__coin{width:52px;height:52px;border-radius:50%;display:grid;place-items:center;color:var(--ink);
+  background:radial-gradient(circle at 35% 30%,#FFD58A,var(--gold) 60%,#C77F1A);box-shadow:inset 0 -3px 0 rgba(0,0,0,.12)}
+.gcard__coin .ic{width:28px;height:28px}
+.gcard__chip{position:absolute;bottom:8px;inset-inline-start:8px;display:inline-flex;align-items:center;gap:3px;padding:3px 9px 3px 8px;
+  border-radius:var(--r-pill);background:#fff;color:var(--ink);font:600 13px/18px var(--f-text);box-shadow:0 2px 6px -3px rgba(42,30,22,.4)}
+.gcard__chip .ic{width:13px;height:13px;color:var(--primary)}
+.gcard__tick{position:absolute;top:8px;inset-inline-start:8px;display:grid;place-items:center;width:24px;height:24px;border-radius:50%;
+  background:var(--primary);color:#fff;opacity:0;transform:scale(.6);transition:opacity .18s,transform .18s var(--ease)}
+.gcard__tick .ic{width:14px;height:14px}
+.gcard__name{padding-inline:6px;font:700 15px/22px var(--f-text);color:var(--ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.gcard__price{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 8px;padding-inline:6px}
+.gcard__price b{font:700 18px/24px var(--f-num);font-variant-numeric:tabular-nums;color:var(--ink);transition:color .18s}
+.gcard__was{color:var(--muted);font:500 13px/18px var(--f-num);text-decoration:line-through;text-decoration-thickness:1.5px}
+.gcard__off{position:absolute;z-index:2;top:-13px;left:50%;transform:translateX(-50%);padding:3px 11px;border-radius:10px;
+  background:linear-gradient(135deg,#B85E31,var(--primary));color:#fff;font:700 14px/20px var(--f-num);white-space:nowrap;
+  box-shadow:0 6px 14px -6px rgba(165,82,42,.75)}
+.gcard:has(input:checked){border-color:var(--primary);background:#FFFBF6;
+  box-shadow:0 0 0 3px var(--primary-tint),0 20px 36px -22px rgba(165,82,42,.8)}
+.gcard:has(input:checked) .gcard__tile{background:radial-gradient(90% 80% at 50% 38%,#FFF6EC 0%,#F7DFC8 62%,#EFC9A6 100%)}
+.gcard:has(input:checked) .gcard__num,.gcard:has(input:checked) .gcard__price b{color:var(--primary)}
+.gcard:has(input:checked) .gcard__tick{opacity:1;transform:none}
+.gcard:has(input:focus-visible){outline:2.5px solid var(--primary);outline-offset:3px}
+.pack-slot--card .pack__info{top:16px;bottom:auto;inset-inline-end:16px;width:32px;height:32px;background:rgba(255,255,255,.88);
+  box-shadow:0 2px 6px -3px rgba(42,30,22,.4)}
+.pack-slot--card .pack__info .ic{width:17px;height:17px}
 /* how many: minus, the number, plus */
 .stepper{display:grid;grid-template-columns:52px minmax(0,1fr) 52px;height:52px;border:1.5px solid var(--line-2);border-radius:var(--r-field);
   overflow:hidden;background:var(--surface);transition:border-color .15s,box-shadow .15s}

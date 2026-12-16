@@ -815,3 +815,39 @@ def test_dates_and_counts_in_plain_arabic():
     assert [packs_word(n) for n in (1, 2, 3, 10, 11, 25)] == [
         "باقة وحدة", "باقتين", "3 باقات", "10 باقات", "11 باقة", "25 باقة"]
     assert [more_word(n) for n in (1, 2, 5, 12)] == ["باقة ثانية", "باقتين ثانيتين", "باقات ثانية", "باقة ثانية"]
+
+
+async def test_the_providers_packs_are_cards_with_the_owners_discount(env):
+    """On a game page the provider's packs are cards (the number in a tile, how it is
+    delivered, the price); the owner's crossed-out price shows with its discount only
+    while it is above the real price, and what the customer pays does not change."""
+    site, _ = env
+    h = site.h
+    repo = h.svc.repo
+    await repo.set_products_visible([18], True)
+    await repo.set_display_name("product", "18", "60 شدة")
+    h.svc.runtime.invalidate()
+    from bot.catalog import category_key
+    key = category_key("PUBG Global ID UC")
+    page = (await site.get(f"/c/{key}")).body.decode()
+    assert 'class="packs packs--cards"' in page and '<label class="gcard gcard--m">' in page
+    assert '<span class="gcard__num" dir="ltr">60</span>' in page and "فوري" in page
+    assert "gcard__off" not in page and "gcard__was" not in page
+
+    await repo.set_product_was(18, Decimal("2.42"))
+    h.svc.runtime.invalidate()
+    page = (await site.get(f"/c/{key}")).body.decode()
+    assert '<span class="gcard__off" dir="ltr">−50%</span>' in page and "2.42" in page
+    quote = await h.app.bot_data["shop"].quote([{"pid": 18, "qty": 1, "values": ["5123456789"]}])
+    assert str(quote.total) == "1.21"  # the customer pays the price, not the crossed-out one
+
+    await repo.set_product_was(18, Decimal("1.00"))  # below the price: nothing to show
+    h.svc.runtime.invalidate()
+    assert "gcard__off" not in (await site.get(f"/c/{key}")).body.decode()
+
+    # the owner's own products keep their tickets, and never take a crossed-out price
+    own = await h.svc.catalog.own.create("325 شدة", "شدات ببجي", Decimal("21"), Decimal("0"), "manual", ["ايدي اللاعب"])
+    await repo.set_product_was(own, Decimal("40"))
+    h.svc.runtime.invalidate()
+    mine = (await site.get(f"/c/{category_key('شدات ببجي')}")).body.decode()
+    assert '<label class="pack pack--m">' in mine and "gcard" not in mine and "packs--cards" not in mine

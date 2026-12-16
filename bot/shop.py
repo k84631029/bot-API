@@ -177,6 +177,9 @@ class ShopService:
         }
         if info["stock"] is not None and p.qty.kind == "range":
             info["qty_max"] = max(1, min(p.qty.max, info["stock"]))
+        # the owner's crossed-out price, for a provider pack sold one at a time, while it is above the price
+        was = None if is_own_id(p.id) or p.qty.kind != "one" else (await self.runtime.was_prices()).get(p.id)
+        info["was"] = was if was is not None and was > info["price"] else None
         return info
 
     async def delivery_of(self, p: Product) -> str:

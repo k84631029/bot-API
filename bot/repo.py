@@ -754,6 +754,20 @@ class Repo:
 
         await self.store.run_transaction(fn)
 
+    async def set_product_was(self, product_id: int, value: Decimal | None) -> None:
+        """The owner's "before the discount" price for one provider product, shown
+        crossed out beside the real price; None removes it. Display only."""
+        async def fn(tx: Tx):
+            doc = await tx.get(SETTINGS, "global") or {}
+            was = dict(doc.get("product_was") or {})
+            if value is None:
+                was.pop(str(product_id), None)
+            else:
+                was[str(product_id)] = str(value)
+            tx.set(SETTINGS, "global", {**doc, "product_was": was})  # set: a removed key leaves the map
+
+        await self.store.run_transaction(fn)
+
     # -- custom display names ---------------------------------------------------
     async def set_display_name(self, kind: str, key: str, name: str | None) -> None:
         """Owner's name for a category (key = category key) or a product

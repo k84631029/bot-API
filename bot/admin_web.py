@@ -718,6 +718,7 @@ class PricesCategory(_Admin):
             return self.redirect("/admin/prices?m=notfound")
         path = f"/admin/prices/{key}"
         margin = await s.runtime.margin()
+        was_prices = await s.runtime.was_prices()
         rows = []
         for p in cat.products:
             qty = p.qty.choices[0] if p.qty.kind == "choices" else p.qty.min
@@ -738,12 +739,26 @@ class PricesCategory(_Admin):
                         f'<button class="btn btn--xs btn--primary" type="submit">حفظ</button></form>')
                 if fixed is not None:
                     edit += " " + A.post(path, self.csrf, "رجوع للنسبة", fields={"product": str(p.id), "clear": "1"})
+            sale = "—"
+            if p.qty.kind == "one":  # crossed out beside the price on the game's page
+                was = was_prices.get(p.id)
+                sale = (f'<form method="post" action="{path}" class="inline"><input type="hidden" name="csrf" '
+                        f'value="{esc(self.csrf)}"><input type="hidden" name="product" value="{p.id}">'
+                        f'<input type="hidden" name="what" value="was">'
+                        f'<input name="was" inputmode="decimal" dir="ltr" placeholder="مثال {_n(sell * 2)}" '
+                        f'value="{_n(was) if was is not None else ""}">'
+                        f'<button class="btn btn--xs btn--primary" type="submit">حفظ</button></form>')
+                if was is not None:
+                    off = f" −{round((was - sell) / was * 100)}%" if was > sell else " (ما يطلع: أقل من السعر)"
+                    sale += (f' <span class="n">{off}</span> '
+                             + A.post(path, self.csrf, "شيله", fields={"product": str(p.id), "what": "was", "clear": "1"}))
             rows.append([esc(await s.runtime.product_name(p)), f'<span class="n">{cost.quantize(Decimal("0.001"))}</span>',
-                         f'<span class="n">{_n(sell)}</span>', f'<span class="n">{_n(sell - cost)}</span>', kind, edit])
+                         f'<span class="n">{_n(sell)}</span>', f'<span class="n">{_n(sell - cost)}</span>', kind, edit, sale])
         hint = ('<p class="hint-box" style="margin-bottom:12px">السعر الثابت للمنتجات اللي ما فيها كمية بس. لو صارت '
-                'تكلفة المزود أعلى من سعرك، المنتج يتوقف للعملاء ويوصلك تنبيه.</p>')
+                'تكلفة المزود أعلى من سعرك، المنتج يتوقف للعملاء ويوصلك تنبيه.<br>«قبل الخصم» سعر يطلع مشطوب جنب '
+                'السعر مع نسبة الخصم، للعرض بس: العميل يدفع سعر البيع. ما يطلع إذا كان أقل من سعر البيع أو يساويه.</p>')
         self.page(await s.runtime.category_name(cat), A.panel("", hint + A.table(
-            ["المنتج", "التكلفة", "سعر البيع", "ربحك", "النوع", "سعر ثابت"], rows)))
+            ["المنتج", "التكلفة", "سعر البيع", "ربحك", "النوع", "سعر ثابت", "قبل الخصم"], rows)))
 
     async def post(self, key: str) -> None:
         s = self.s
@@ -752,6 +767,20 @@ class PricesCategory(_Admin):
         product = next((p for p in (cat.products if cat else []) if str(p.id) == self.arg("product")), None)
         if product is None or product.qty.kind != "one":
             return self.back(path, "bad")
+        if self.arg("what") == "was":  # the crossed-out price: display only
+            if self.arg("clear") == "1":
+                was = None
+            else:
+                try:
+                    was = parse_user_amount(self.arg("was"))
+                except InvalidAmount:
+                    return self.back(path, "bad")
+                if was > MAX_FIXED_PRICE:
+                    return self.back(path, "bad")
+            await s.repo.set_product_was(product.id, was)
+            s.runtime.invalidate()
+            await self.log("was_price", f"{product.id} {product.name} -> {was if was is not None else '(بدون)'}")
+            return self.back(path)
         if self.arg("clear") == "1":
             value = None
         else:

@@ -177,6 +177,11 @@ class RuntimeSettings:
         raw = (await self._get()).get("product_prices") or {}
         return {int(k): to_decimal(v) for k, v in raw.items()}
 
+    async def was_prices(self) -> dict[int, Decimal]:
+        """The owner's crossed-out "before the discount" prices: product id -> price."""
+        raw = (await self._get()).get("product_was") or {}
+        return {int(k): to_decimal(v) for k, v in raw.items()}
+
     async def fixed_price(self, product: Product) -> Decimal | None:
         """Only products sold one at a time have a fixed price; the others
         always follow the general margin."""

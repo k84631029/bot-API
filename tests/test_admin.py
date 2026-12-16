@@ -215,6 +215,16 @@ async def test_settings_change_from_the_panel(site):
     await site.post(f"/admin/prices/{key}", {"csrf": token, "product": "18", "clear": "1"})
     assert await h.svc.runtime.fixed_prices() == {}
 
+    # the crossed-out "before the discount" price: display only, set and removed
+    await site.post(f"/admin/prices/{key}", {"csrf": token, "product": "18", "what": "was", "was": "٥"})
+    assert await h.svc.runtime.was_prices() == {18: Decimal("5.00")}
+    assert await h.svc.runtime.fixed_prices() == {}  # the real price is untouched
+    assert "−75%" in (await site.get(f"/admin/prices/{key}")).body.decode()  # sold at 1.26 (15%) instead of 5.00
+    r = await site.post(f"/admin/prices/{key}", {"csrf": token, "product": "18", "what": "was", "was": "abc"})
+    assert r.headers["Location"].endswith("m=bad") and await h.svc.runtime.was_prices() == {18: Decimal("5.00")}
+    await site.post(f"/admin/prices/{key}", {"csrf": token, "product": "18", "what": "was", "clear": "1"})
+    assert await h.svc.runtime.was_prices() == {}
+
     await site.post(f"/admin/products/{key}", {"csrf": token, "toggle": "18"})
     assert not await h.svc.runtime.is_visible(18)
     await site.post(f"/admin/products/{key}", {"csrf": token, "all": "1"})
