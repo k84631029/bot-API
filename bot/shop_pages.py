@@ -204,7 +204,7 @@ def shell(ctx: dict, title: str, body: str, tab: str = "", extra_class: str = ""
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<meta name="theme-color" content="#FCF9F3">
+<meta name="theme-color" content="#15110E">
 <meta name="robots" content="noindex">
 <title>{esc(full_title)}</title>
 <meta name="description" content="{esc(desc)}">
@@ -549,9 +549,9 @@ def _gcard(p: dict, money, checked: bool, mode: str = "auto", size: str = "m") -
     return (f'<div class="pack-slot pack-slot--card"><label class="gcard gcard--{size}">'
             f'<input type="radio" name="pid" value="{p["id"]}" {data}{" checked" if checked else ""}>{off}'
             f'<span class="gcard__tile">{tile}'
-            f'<span class="gcard__chip">{icon(kind_icon)}{kind_word}</span>'
             f'<span class="gcard__tick" aria-hidden="true">{icon("check")}</span></span>'
-            f'<span class="gcard__name" dir="auto">{esc(name)}</span>'
+            f'<span class="gcard__row"><span class="gcard__name" dir="auto">{esc(name)}</span>'
+            f'<span class="gcard__chip">{icon(kind_icon)}{kind_word}</span></span>'
             f'<span class="gcard__price"><b><bdi dir="rtl">{prefix}{esc(money(p["price"]))}</bdi></b>{old}</span></label>'
             f'<button class="pack__info" type="button" data-sheet-open="{p["id"]}" aria-label="تفاصيل {esc(p["name"])}">'
             f'{icon("eye")}</button></div>')
