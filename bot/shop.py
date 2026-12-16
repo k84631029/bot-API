@@ -180,6 +180,7 @@ class ShopService:
         # the owner's crossed-out price, for a provider pack sold one at a time, while it is above the price
         was = None if is_own_id(p.id) or p.qty.kind != "one" else (await self.runtime.was_prices()).get(p.id)
         info["was"] = was if was is not None and was > info["price"] else None
+        info["image"] = "" if is_own_id(p.id) else (await self.runtime.product_images()).get(p.id, "")
         return info
 
     async def delivery_of(self, p: Product) -> str:

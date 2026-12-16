@@ -177,6 +177,11 @@ class RuntimeSettings:
         raw = (await self._get()).get("product_prices") or {}
         return {int(k): to_decimal(v) for k, v in raw.items()}
 
+    async def product_images(self) -> dict[int, str]:
+        """The owner's picture for a provider pack: product id -> its address on the site."""
+        raw = (await self._get()).get("product_images") or {}
+        return {int(k): v for k, v in raw.items() if str(v).startswith("/img/p")}
+
     async def was_prices(self) -> dict[int, Decimal]:
         """The owner's crossed-out "before the discount" prices: product id -> price."""
         raw = (await self._get()).get("product_was") or {}

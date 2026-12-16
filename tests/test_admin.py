@@ -132,7 +132,7 @@ async def test_every_page_renders(site):
              "/admin/transfers", "/admin/blocked", "/admin/payments", "/admin/products",
              f"/admin/products/{key}", "/admin/margin", "/admin/prices", f"/admin/prices/{key}",
              "/admin/name-check", "/admin/open-orders", "/admin/order", f"/admin/order?q={order.uuid}",
-             "/admin/provider", "/admin/maintenance", "/admin/logs", "/admin/store", "/s/admin.css",
+             "/admin/provider", "/admin/maintenance", "/admin/logs", "/admin/store", "/admin/pack-images", "/s/admin.css",
              "/s/app.css"]
     for path in paths:
         r = await site.get(path)
@@ -256,3 +256,52 @@ async def test_settings_change_from_the_panel(site):
     bad = body.replace(PNG, b"<svg onload=alert(1)>")
     r = await site.post("/admin/store/image", {}, body=bad, content_type=f"multipart/form-data; boundary={boundary}")
     assert r.headers["Location"] == "/admin/store?m=image_bad"
+
+
+async def test_a_picture_for_each_provider_pack(site):
+    """«صور الباقات» lists the provider's packs the customers see, game by game: a picture
+    uploaded for one fills its card's tile on the game page (with the whole name under
+    it); deleting it brings the number back. The owner's own products are not listed."""
+    h = site.h
+    await site.login()
+    token = await site.csrf()
+    await h.svc.repo.set_display_name("product", "18", "60 شدة")
+    h.svc.runtime.invalidate()
+    page = (await site.get("/admin/pack-images")).body.decode()
+    assert "صور الباقات" in page and "60 شدة" in page and 'name="product" value="18"' in page
+
+    def form(product: str, data: bytes) -> bytes:
+        return (f"--XyZ\r\nContent-Disposition: form-data; name=\"csrf\"\r\n\r\n{token}\r\n"
+                f"--XyZ\r\nContent-Disposition: form-data; name=\"product\"\r\n\r\n{product}\r\n"
+                "--XyZ\r\nContent-Disposition: form-data; name=\"image\"; filename=\"a.png\"\r\n"
+                "Content-Type: image/png\r\n\r\n").encode() + data + b"\r\n--XyZ--\r\n"
+
+    multipart = "multipart/form-data; boundary=XyZ"
+    r = await site.post("/admin/pack-images", {}, body=form("18", PNG), content_type=multipart)
+    assert r.headers["Location"] == "/admin/pack-images?m=image"
+    url = (await h.svc.runtime.product_images())[18]
+    assert url.startswith("/img/p18?v=")
+    r = await site.get("/img/p18")
+    assert r.code == 200 and r.body[8:12] == b"WEBP" and r.headers["Content-Type"] == "image/webp"
+    game = await _card(h, 18)
+    assert f'<img class="gcard__img" src="{url}"' in game and '<span class="gcard__name" dir="auto">60 شدة</span>' in game
+    assert "gcard__num" not in game
+
+    r = await site.post("/admin/pack-images", {}, body=form("18", b"<svg onload=alert(1)>"), content_type=multipart)
+    assert r.headers["Location"] == "/admin/pack-images?m=image_bad"
+    r = await site.post("/admin/pack-images", {}, body=form("999", PNG), content_type=multipart)
+    assert r.headers["Location"] == "/admin/pack-images?m=bad"  # not a pack the customers see
+
+    r = await site.post("/admin/pack-images", {"csrf": token, "product": "18", "delete": "1"})
+    assert r.headers["Location"] == "/admin/pack-images?m=image_del"
+    assert await h.svc.runtime.product_images() == {} and (await site.get("/img/p18")).code == 404
+    game = await _card(h, 18)
+    assert '<span class="gcard__num" dir="ltr">60</span>' in game and "gcard__img" not in game
+
+
+async def _card(h, product_id: int) -> str:
+    """The pack's card as the game page draws it (this site serves the panel only)."""
+    from bot.shop_pages import _gcard
+    shop = h.app.bot_data["shop"]
+    info = await shop.product_info(await h.svc.catalog.product(product_id))
+    return _gcard(info, shop.money, False)

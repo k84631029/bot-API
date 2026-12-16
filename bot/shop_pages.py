@@ -532,9 +532,14 @@ def _gcard(p: dict, money, checked: bool, mode: str = "auto", size: str = "m") -
             f'data-choices="{esc(json.dumps(p["qty_choices"]))}"'
             + (f' data-stock="{p["stock"]}"' if p.get("stock") is not None else ""))
     face_num, _ = split_amount(p["name"])
-    tile = (f'<span class="gcard__num" dir="ltr">{esc(face_num)}</span>' if face_num
-            else f'<span class="gcard__coin" aria-hidden="true">{icon("coin")}</span>')
-    name = unit if amount else p["name"]
+    image = p.get("image", "")
+    if image.startswith("/img/p"):  # the owner's picture for this pack: the whole name goes under it
+        tile = f'<img class="gcard__img" src="{esc(image)}" alt="" loading="lazy" decoding="async">'
+    elif face_num:
+        tile = f'<span class="gcard__num" dir="ltr">{esc(face_num)}</span>'
+    else:
+        tile = f'<span class="gcard__coin" aria-hidden="true">{icon("coin")}</span>'
+    name = p["name"] if image or not amount else unit
     kind_icon, kind_word = {"id": ("bolt", "فوري"), "code": ("ticket", "كود"), "service": ("clock", "بعد الطلب")}.get(
         p.get("delivery", "id"), ("bolt", "فوري"))
     prefix = "من " if p["qty_kind"] != "one" else ""

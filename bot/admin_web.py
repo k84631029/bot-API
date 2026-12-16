@@ -1001,6 +1001,72 @@ class StoreImage(_Admin):
         self.back("/admin/store", "image")
 
 
+class PackImages(_Admin):
+    """A picture for each pack of the provider's games the customers see: it fills the
+    pack's card on the game's page instead of its number."""
+    PATH = "/admin/pack-images"
+
+    async def _packs(self) -> list:
+        s = self.s
+        cats = await s.catalog.categories(await s.runtime.visible_products())
+        return [c for c in cats if any(not is_own_id(p.id) for p in c.products)]
+
+    async def get(self) -> None:
+        s = self.s
+        try:
+            cats = await self._packs()
+        except (G4SError, G4SUnavailable):
+            return self.page("صور الباقات", A.panel("", '<p class="muted">تعذّر تحميل المنتجات من المزود.</p>'))
+        images = await s.runtime.product_images()
+        hint = ('<p class="hint-box">صورة لكل باقة تطلع في بطاقتها في صفحة اللعبة بدل الرقم، واسم الباقة كامل تحتها. '
+                'مربعة أو عرضية شوي أفضل، وPNG بخلفية شفافة أحلى شي. PNG أو JPG أو WebP لين 8 ميجا، '
+                'وتنضغط لحالها. الباقة اللي ما لها صورة يطلع فيها الرقم.</p>')
+        panels = [A.panel("", hint)]
+        for c in cats:
+            rows = []
+            for p in c.products:
+                if is_own_id(p.id):
+                    continue
+                url = images.get(p.id, "")
+                thumb = f'<img class="thumb" src="{esc(url)}" alt="">' if url else "—"
+                upload = (f'<form method="post" action="{self.PATH}" class="inline" enctype="multipart/form-data">'
+                          f'<input type="hidden" name="csrf" value="{esc(self.csrf)}">'
+                          f'<input type="hidden" name="product" value="{p.id}">'
+                          f'<input type="file" name="image" accept="image/png,image/jpeg,image/webp" required style="width:180px">'
+                          f'<button class="btn btn--xs btn--primary" type="submit">رفع</button></form>')
+                remove = (A.post(self.PATH, self.csrf, "حذف", fields={"product": str(p.id), "delete": "1"},
+                                 style="btn--danger") if url else "")
+                rows.append([thumb, esc(await s.runtime.product_name(p)), upload + " " + remove])
+            panels.append(A.panel(esc(await s.runtime.category_name(c)), A.table(["الصورة", "الباقة", ""], rows)))
+        if len(panels) == 1:
+            panels.append(A.panel("", '<p class="muted">ما فيه باقات من المزود معروضة للعملاء.</p>'))
+        self.page("صور الباقات", "".join(panels))
+
+    async def post(self) -> None:
+        s = self.s
+        raw = self.arg("product", 12)
+        if not raw.isdigit() or is_own_id(int(raw)):
+            return self.back(self.PATH, "bad")
+        pid = int(raw)
+        if self.arg("delete") == "1":
+            await s.delete_pack_image(pid)
+            await self.log("pack_image_delete", raw)
+            return self.back(self.PATH, "image_del")
+        try:
+            known = {p.id for c in await self._packs() for p in c.products}
+        except (G4SError, G4SUnavailable):
+            return self.back(self.PATH, "bad")
+        files = self.request.files.get("image") or []
+        if pid not in known or not files:
+            return self.back(self.PATH, "image_bad" if pid in known else "bad")
+        try:
+            await s.save_pack_image(pid, files[0]["body"])
+        except ValueError:
+            return self.back(self.PATH, "image_bad")
+        await self.log("pack_image", raw)
+        self.back(self.PATH, "image")
+
+
 class Image(RequestHandler):
     """Public: the game images the store pages show."""
 
@@ -1069,7 +1135,9 @@ def admin_routes(admin: AdminService, with_app_css: bool = False) -> list:
         (r"/admin/logs", Logs, kw),
         (r"/admin/store", Store, kw),
         (r"/admin/store/image", StoreImage, kw),
+        (r"/admin/pack-images", PackImages, kw),
         (rf"/img/{CAT}", Image, {"admin": admin}),
+        (r"/img/(p\d{1,12})", Image, {"admin": admin}),
         (r"/s/admin\.css", Css, {"body": A.ADMIN_CSS}),
     ]
     from .admin_showcase import showcase_routes

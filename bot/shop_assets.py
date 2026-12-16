@@ -323,6 +323,8 @@ p{margin:0}
   text-shadow:0 1px 0 #fff;transition:color .18s}
 .gcard--s .gcard__num{font-size:32px}
 .gcard--l .gcard__num{font-size:48px}
+.gcard__img{position:absolute;inset:0;width:100%;height:100%;padding:10px;object-fit:contain;
+  filter:drop-shadow(0 8px 10px rgba(80,45,15,.28))}
 .gcard__coin{width:52px;height:52px;border-radius:50%;display:grid;place-items:center;color:var(--ink);
   background:radial-gradient(circle at 35% 30%,#FFD58A,var(--gold) 60%,#C77F1A);box-shadow:inset 0 -3px 0 rgba(0,0,0,.12)}
 .gcard__coin .ic{width:28px;height:28px}

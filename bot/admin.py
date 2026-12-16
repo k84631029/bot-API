@@ -371,15 +371,33 @@ class AdminService:
         await self._set_image_url(cat_key, None)
         self._images.pop(cat_key, None)
 
-    async def _set_image_url(self, cat_key: str, url: str | None) -> None:
+    # a picture for one provider pack, in its card's tile (kept as "p<id>" beside the games')
+    async def save_pack_image(self, product_id: int, data: bytes) -> str:
+        if image_type(data) is None:
+            raise ValueError("الصورة لازم تكون PNG أو JPG أو WebP.")
+        data = await asyncio.to_thread(compress, data)
+        key, version = f"p{product_id}", secrets.token_hex(4)
+        await self.repo.store.set(IMAGES, key, {"type": "image/webp", "v": version,
+                                                "data": base64.b64encode(data).decode()})
+        await self._set_image_url(str(product_id), f"/img/{key}?v={version}", "product_images")
+        self._images.pop(key, None)
+        return version
+
+    async def delete_pack_image(self, product_id: int) -> None:
+        key = f"p{product_id}"
+        await self.repo.store.delete(IMAGES, key)
+        await self._set_image_url(str(product_id), None, "product_images")
+        self._images.pop(key, None)
+
+    async def _set_image_url(self, cat_key: str, url: str | None, field: str = "category_images") -> None:
         async def fn(tx: Tx):
             doc = await tx.get("settings", "global") or {}
-            images = dict(doc.get("category_images") or {})
+            images = dict(doc.get(field) or {})
             if url:
                 images[cat_key] = url
             else:
                 images.pop(cat_key, None)
-            tx.set("settings", "global", {**doc, "category_images": images})
+            tx.set("settings", "global", {**doc, field: images})
 
         await self.repo.store.run_transaction(fn)
         self.runtime.invalidate()
