@@ -71,6 +71,7 @@ _ICONS = {
     "ticket": '<path d="M15 5v2M15 11v2M15 17v2"/><path d="M5 5h14a2 2 0 0 1 2 2v3a2 2 0 0 0 0 4v3a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-3a2 2 0 0 0 0-4V7a2 2 0 0 1 2-2"/>',
     "chevron": '<path d="M9 6l6 6-6 6"/>',
     "trash": '<path d="M4 7h16M10 11v6M14 11v6M5 7l1 12a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2l1-12M9 7V4h6v3"/>',
+    "edit": '<path d="M4 20h4L19 9l-4-4L4 16v4z"/><path d="M13.5 6.5l4 4"/>',
     "plus": '<path d="M12 5v14M5 12h14"/>',
     "lock": '<rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 1 1 8 0v4"/>',
     "send": '<path d="M10 14L21 3M21 3l-6.5 18a.55.55 0 0 1-1 0L10 14l-7-3.5a.55.55 0 0 1 0-1L21 3"/>',
@@ -612,6 +613,15 @@ _SHEET = ('<div class="sheet" data-sheet hidden><div class="sheet__scrim" data-s
           f'{icon("check")}اختر هذي الباقة</button></div></section></div>')
 
 
+# shown above the ID on the provider's pages and when the cart's ID is changed
+ID_WARNING = (
+    f'<div class="warnbox">{icon("alert")}<div><b>تأكد من الآيدي قبل لا تكمل</b><ul>'
+    '<li>الشحن يروح للآيدي اللي تكتبه مباشرة، ولو كان غلط ما نقدر نرجعه ولا نحوّله.</li>'
+    '<li>انسخ الآيدي من ملفك داخل اللعبة، لا تكتبه من ذاكرتك.</li>'
+    '<li>أرقام بس، بدون مسافات ولا اسم اللاعب.</li>'
+    '<li>ما نطلب كلمة سر ولا رقم جوال، لا تعطيها لأحد.</li></ul></div></div>')
+
+
 def _shown(kind: str, now: str) -> str:
     """Marks a part that belongs to one kind of product; only the picked pack's kind shows."""
     return f' data-show-for="{kind}"' + ("" if kind == now else " hidden")
@@ -638,14 +648,44 @@ def _game(ctx: dict, cat: dict, money, selected: int | None) -> str:
     single = pick is None or pick["qty_kind"] == "one"
     bare = not fields and (single or place != "card")  # nothing to fill in the card: it is just the note
     qty = f'<div data-qty{" hidden" if single else ""}><input type="hidden" name="qty" value="1"></div>'
+    # the provider's games: no step for the ID on the page; after the pack is picked,
+    # «اشحن الحين» (or the cart) opens a sheet with the ID, its warning and the button
+    in_sheet = cards
     qty_step = (f'<section class="step step--qty" data-qty-step{" hidden" if single else ""}>'
                 f'<h2 class="step__t"><span class="step__n"></span>الكمية</h2><div class="card">{qty}</div></section>'
-                if place == "step" else "")
+                if place == "step" and not in_sheet else "")
     tags = "".join(f'<span class="tag"{_shown(k, now)}>{icon(DELIVERY[k][0])}{DELIVERY[k][1]}</span>' for k in kinds)
     titles = "".join(f'<span{_shown(k, now)}>{DELIVERY[k][2]}</span>' for k in kinds)
     notes = "".join(f'<p class="hint"{_shown(k, now)}>{icon(DELIVERY[k][3])}{DELIVERY[k][4]}</p>' for k in kinds)
+    if in_sheet:
+        notes = "".join((f'<div{_shown(k, now)}>{ID_WARNING}</div>' if k == "id" else
+                         f'<p class="hint"{_shown(k, now)}>{icon(DELIVERY[k][3])}{DELIVERY[k][4]}</p>') for k in kinds)
+        data_step = f"""
+    <div class="sheet sheet--id" data-isheet hidden><div class="sheet__scrim" data-isheet-close></div>
+      <section class="sheet__panel" role="dialog" aria-modal="true" aria-labelledby="isheet-t" tabindex="-1">
+        <span class="sheet__grab" aria-hidden="true"></span>
+        <button class="sheet__x" type="button" data-isheet-close aria-label="إغلاق">{icon("x")}</button>
+        <div class="sheet__body">
+          <h2 class="sheet__t" id="isheet-t">{titles}</h2>
+          <div class="isheet__pick"><span class="isheet__pic" data-isheet-pic></span>
+            <span class="isheet__what"><b dir="auto" data-isheet-name></b><small data-isheet-price></small></span></div>
+          <div class="isheet__card{" is-bare" if bare else ""}" data-buy-card><div data-fields-box>{fields}</div>
+            {qty if place != "packs" else ""}</div>
+          {notes}
+          <p class="form-error" data-error role="alert"></p>
+        </div>
+        <div class="sheet__foot"><button class="btn btn--primary btn--block" type="submit" name="go" value="buy" data-isheet-go>
+          {icon("bolt")}متابعة للدفع</button></div>
+      </section></div>"""
+    else:
+        data_step = f"""<section class="step step--data"><h2 class="step__t"><span class="step__n"></span>{titles}</h2>
+      <div class="card{" is-bare" if bare else ""}" data-buy-card><div data-fields-box>{fields}</div>
+        {qty if place == "card" else ""}
+        {notes}
+        <p class="form-error" data-error role="alert"></p></div></section>"""
+    # no rising entrance here: a moving page would carry the sheet with it instead of the screen
     body = f"""
-<div class="wrap page rise">
+<div class="wrap page{"" if in_sheet else " rise"}">
   <a class="back" href="/games">{icon("chevron")}الألعاب</a>
   <div class="game-hero">{app_icon(cat, "app-ic--lg")}
     <div><h1 dir="auto">{esc(cat["name"])}</h1>
@@ -655,11 +695,7 @@ def _game(ctx: dict, cat: dict, money, selected: int | None) -> str:
     <section class="step"><h2 class="step__t"><span class="step__n"></span>اختر الباقة</h2>
       <div class="packs{" packs--cards" if cards else ""}" role="radiogroup" aria-label="الباقات">{packs}</div>{f'<div class="qty-under">{qty}</div>' if place == "packs" else ""}</section>
     {qty_step}
-    <section class="step step--data"><h2 class="step__t"><span class="step__n"></span>{titles}</h2>
-      <div class="card{" is-bare" if bare else ""}" data-buy-card><div data-fields-box>{fields}</div>
-        {qty if place == "card" else ""}
-        {notes}
-        <p class="form-error" data-error role="alert"></p></div></section>
+    {data_step}
     <div class="buybar"><div class="buybar__in">
       <div class="buybar__sum"><small data-sel-name dir="auto">{esc(pick["name"] if pick else "")}</small>
         <b data-price>{esc(money(pick["price"])) if pick else ""}</b></div>
@@ -703,6 +739,20 @@ def cart(ctx: dict, payments_on: bool, card_min: str = "0", failed: dict | None 
   <template data-empty><div class="empty">{icon("bag")}<p>سلتك فاضية.</p><a class="btn btn--primary" href="/games">تصفح الألعاب</a></div></template>
   <div class="cart-grid">
   <div data-cart-body><div class="skeleton"></div><div class="skeleton"></div></div>
+  <div class="sheet sheet--id" data-esheet hidden><div class="sheet__scrim" data-esheet-close></div>
+    <form class="sheet__panel" role="dialog" aria-modal="true" aria-labelledby="esheet-t" tabindex="-1" novalidate data-esheet-form>
+      <span class="sheet__grab" aria-hidden="true"></span>
+      <button class="sheet__x" type="button" data-esheet-close aria-label="إغلاق">{icon("x")}</button>
+      <div class="sheet__body">
+        <h2 class="sheet__t" id="esheet-t">تعديل البيانات</h2>
+        <div class="isheet__pick"><span class="isheet__pic" data-esheet-pic></span>
+          <span class="isheet__what"><b dir="auto" data-esheet-name></b><small data-esheet-game></small></span></div>
+        <div class="isheet__card" data-esheet-fields></div>
+        <div data-esheet-warn hidden>{ID_WARNING}</div>
+        <p class="form-error" data-esheet-error role="alert"></p>
+      </div>
+      <div class="sheet__foot"><button class="btn btn--primary btn--block" type="submit">{icon("check")}حفظ</button></div>
+    </form></div>
   <div class="checkout card" data-checkout hidden>
     <div class="sum"><span>الإجمالي</span><b data-total></b></div>
     <div class="sum sum--muted" data-balance-row hidden><span>رصيد محفظتك</span><b data-balance></b></div>

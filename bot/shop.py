@@ -90,6 +90,11 @@ class CartLine:
     labels: list[str]
     total: Decimal
     player_name: str = ""
+    # for the cart's page only: the game's name, a picture (the pack's own, else the
+    # game's) and how it is delivered
+    game: str = ""
+    image: str = ""
+    delivery: str = "id"
 
 
 @dataclass
@@ -442,14 +447,28 @@ class ShopService:
                 category=p.category_name, qty=item["qty"], values=values,
                 labels=[field_label(label, i, is_own_id(p.id)) for i, label in enumerate(p.params)],
                 total=await self.runtime.price(p, item["qty"]),
-                player_name=await self.player_name(p, values) if with_names else ""))
+                player_name=await self.player_name(p, values) if with_names else "",
+                **await self._looks(p)))
         return out
+
+    async def _looks(self, p: Product) -> dict:
+        """What the cart shows beside a line: the game's name as the owner calls it, the
+        pack's own picture or else the game's, and how it is delivered."""
+        st = await self.runtime.raw()  # the short cache: no extra read per line
+        key = category_key(p.category_name)
+        image = "" if is_own_id(p.id) else (await self.runtime.product_images()).get(p.id, "")
+        image = image or str((st.get("category_images") or {}).get(key) or "")
+        return {"game": (st.get("category_names") or {}).get(key) or p.category_name,
+                "image": image if image.startswith(("https://", "/img/")) else "",
+                "delivery": await self.delivery_of(p)}
 
     def quote_json(self, quote: Quote, user: User | None) -> dict:
         lines = [{
             "index": line.index, "pid": line.product.id, "name": line.name, "qty": line.qty,
             "values": line.values, "labels": line.labels, "player_name": line.player_name,
             "total": str(line.total), "total_text": self.money(line.total),
+            "game": line.game or line.category, "image": line.image, "delivery": line.delivery,
+            "qty_kind": line.product.qty.kind, "qty_min": line.product.qty.min, "qty_max": line.product.qty.max,
         } for line in quote.lines]
         data = {"lines": lines, "errors": quote.errors, "total": str(quote.total),
                 "total_text": self.money(quote.total), "signed_in": user is not None}

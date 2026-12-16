@@ -355,6 +355,65 @@ p{margin:0}
   background:rgba(21,17,14,.72);border:1px solid rgba(255,255,255,.1);box-shadow:0 2px 8px -3px rgba(0,0,0,.7);
   -webkit-backdrop-filter:blur(6px);backdrop-filter:blur(6px)}
 .pack-slot--card .pack__info .ic{width:17px;height:17px}
+/* the ID sheet: on the provider's games after «اشحن الحين», and in the cart to change an ID.
+   Three quarters of a phone's height, the pack on top, the warning under the field */
+.sheet--id .sheet__panel{height:75dvh;max-height:75dvh}
+.sheet--id .sheet__body{display:grid;align-content:start;gap:16px;padding-top:4px}
+.isheet__pick{display:flex;align-items:center;gap:12px;padding:10px;border-radius:16px;background:var(--sunk)}
+.isheet__pic{flex:none;width:56px;height:56px;border-radius:12px;overflow:hidden;display:grid;place-items:center;
+  background:radial-gradient(90% 80% at 50% 36%,#3A2C21 0%,#271E17 58%,#1A1410 100%)}
+.isheet__pic img{width:100%;height:100%;object-fit:cover}
+.isheet__pic b{font:700 17px/1 var(--f-num);color:var(--ink)}
+.isheet__what{display:grid;min-width:0}
+.isheet__what b{font:700 16px/24px var(--f-text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.isheet__what small{font:700 15px/22px var(--f-num);color:var(--primary)}
+.isheet__card{display:grid;gap:14px}
+.isheet__card.is-bare{display:none}
+.isheet__card .field input{font-size:18px;height:54px;letter-spacing:.02em}
+.warnbox{display:flex;gap:10px;padding:12px 14px;border-radius:14px;background:var(--warn-bg);color:var(--ink-2);
+  border:1px solid color-mix(in srgb,var(--warn) 35%,transparent)}
+.warnbox>.ic{flex:none;width:20px;height:20px;margin-top:2px;color:var(--warn)}
+.warnbox b{display:block;color:var(--warn);font:700 15px/22px var(--f-text)}
+.warnbox ul{margin:4px 0 0;padding-inline-start:18px;display:grid;gap:2px;font-size:14px;line-height:22px}
+/* the cart: lines grouped by game, each with its picture */
+.cgroups{display:grid;gap:14px}
+.cgroup{border-radius:var(--r-card);background:var(--surface);border:1px solid var(--line);box-shadow:var(--shadow);overflow:hidden}
+.cgroup__t{padding:12px 16px;border-bottom:1px solid var(--line);color:var(--ink-2);font:600 14px/20px var(--f-text)}
+.citem{display:grid;gap:12px;padding:14px 16px}
+.citem+.citem{border-top:1px solid var(--line)}
+.citem--bad{background:var(--bad-bg)}
+.citem__top{display:flex;align-items:center;gap:12px;min-width:0}
+.citem__pic{flex:none;width:64px;height:64px;border-radius:14px;overflow:hidden;display:grid;place-items:center;
+  background:radial-gradient(90% 80% at 50% 36%,#3A2C21 0%,#271E17 58%,#1A1410 100%);box-shadow:inset 0 0 0 1px rgba(226,150,95,.1)}
+.citem__pic img{width:100%;height:100%;object-fit:cover}
+.citem__pic b{font:700 18px/1 var(--f-num);color:var(--ink)}
+.citem__pic .ic{width:24px;height:24px;color:var(--muted)}
+.citem__name{flex:1;min-width:0;font:700 16px/24px var(--f-text)}
+.citem__fold{flex:none;display:grid;place-items:center;width:40px;height:40px;border:0;border-radius:12px;background:transparent;color:var(--ink-2);cursor:pointer}
+.citem__fold:hover{background:var(--sunk)}
+.citem__fold .ic{width:20px;height:20px;transform:rotate(-90deg);transition:transform .2s var(--ease)}
+.citem__fold[aria-expanded="false"] .ic{transform:rotate(90deg)}
+.citem__row{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.citem__price{font:700 18px/24px var(--f-num);font-variant-numeric:tabular-nums;white-space:nowrap}
+.cstep{display:inline-flex;align-items:center;gap:6px}
+.cstep button{display:grid;place-items:center;width:38px;height:38px;border-radius:11px;border:1px solid var(--line-2);background:transparent;color:var(--ink);cursor:pointer}
+.cstep button:hover:not(:disabled){border-color:var(--primary);color:var(--primary)}
+.cstep button:disabled{opacity:.35;cursor:not-allowed}
+.cstep button .ic{width:16px;height:16px}
+.cstep output,.citem__one{display:grid;place-items:center;min-width:48px;height:38px;padding:0 12px;border-radius:11px;background:var(--sunk);
+  font:700 16px/1 var(--f-num);font-variant-numeric:tabular-nums}
+.citem__one small{font:500 12px/1 var(--f-text);color:var(--muted);margin-inline-end:4px}
+.citem__more{display:grid;gap:4px;padding-top:10px;border-top:1px dashed var(--line-2)}
+.citem__more>small{color:var(--muted);font-size:14px;line-height:22px}
+.citem__more>small b{color:var(--ink);font-weight:600}
+.citem__more>small.ok{color:var(--ok)}
+.citem__more>small.bad{color:var(--bad);font-weight:600}
+.citem__acts{display:flex;flex-wrap:wrap;gap:4px 18px;margin-top:4px}
+.citem__acts button{display:inline-flex;align-items:center;gap:6px;min-height:40px;padding:0;border:0;background:none;color:var(--primary);
+  font:600 14px/20px var(--f-text);cursor:pointer}
+.citem__acts button .ic{width:17px;height:17px}
+.citem__acts button.del{color:var(--muted)}
+.citem__acts button.del:hover{color:var(--bad)}
 /* how many: minus, the number, plus */
 .stepper{display:grid;grid-template-columns:52px minmax(0,1fr) 52px;height:52px;border:1.5px solid var(--line-2);border-radius:var(--r-field);
   overflow:hidden;background:var(--surface);transition:border-color .15s,box-shadow .15s}
@@ -764,6 +823,7 @@ p{margin:0}
     transition:transform .22s var(--ease),opacity .22s}
   .sheet.is-open .sheet__panel{opacity:1}
   .sheet__grab{visibility:hidden;height:2px}
+  .sheet--id .sheet__panel{height:auto;max-height:min(84vh,720px)}
   /* home: the ticket gets room for its coins; the packs wrap instead of scrolling */
   .home{padding-top:28px;padding-bottom:64px}
   .hero{--pad:44px;grid-template-columns:minmax(0,1fr) auto;column-gap:40px}
@@ -1137,32 +1197,84 @@ APP_JS = r"""
     };
     buy.addEventListener("change", function (e) { if (e.target.name === "pid") { err.textContent = ""; select(e.target); } });
     buy.addEventListener("click", function (e) { var b = e.target.closest("button[name=go]"); if (b) go = b.value; });
+    // the provider's games ask for the ID in a sheet (three quarters of a phone) after the
+    // pack is picked: «اشحن الحين» or the cart opens it, its own button finishes
+    var isheet = buy.querySelector("[data-isheet]"), isGo, isOpener = null, isTimer;
+    var fail = function (msg) {  // the message by the field, or a toast when the sheet is shut
+      err.textContent = msg;
+      if (isheet && isheet.hidden) toast(msg);
+    };
+    var BOLT = '<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M13 3v7h6l-8 11v-7H5l8-11"/></svg>';
+    var BAG = '<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6.33 8h11.34a2 2 0 0 1 1.98 2.3l-1.26 8.16A3 3 0 0 1 15.43 21H8.57a3 3 0 0 1-2.96-2.54L4.35 10.3A2 2 0 0 1 6.33 8z"/><path d="M9 11V6a3 3 0 0 1 6 0v5"/></svg>';
+    var closeI = function () {
+      if (!isheet || isheet.hidden) return;
+      isheet.classList.remove("is-open");
+      document.documentElement.classList.remove("no-scroll");
+      clearTimeout(isTimer);
+      isTimer = setTimeout(function () { isheet.hidden = true; }, 260);
+      if (isOpener) isOpener.focus();
+    };
+    var openI = function (btn) {
+      var p = picked();
+      if (!p) { toast("اختر الباقة أول."); return; }
+      go = btn.value; isGo.value = go;
+      isGo.innerHTML = go === "buy" ? BOLT + "متابعة للدفع" : BAG + "أضف للسلة";
+      var holder = p.closest(".gcard, .pack"), pic = isheet.querySelector("[data-isheet-pic]");
+      var img = holder && holder.querySelector(".gcard__img"), num = holder && holder.querySelector(".gcard__num");
+      pic.innerHTML = img ? '<img src="' + esc(img.getAttribute("src")) + '" alt="">' : "<b>" + esc(num ? num.textContent : "") + "</b>";
+      isheet.querySelector("[data-isheet-name]").textContent = p.dataset.name;
+      isheet.querySelector("[data-isheet-price]").textContent = priceEl.textContent;
+      err.textContent = ""; clearTimeout(isTimer); isOpener = btn;
+      isheet.hidden = false;
+      document.documentElement.classList.add("no-scroll");
+      requestAnimationFrame(function () { requestAnimationFrame(function () { isheet.classList.add("is-open"); }); });
+      var f = fieldsBox.querySelector("input");
+      (f || isheet.querySelector(".sheet__panel")).focus({ preventScroll: true });  // the keyboard comes up for the ID
+    };
+    if (isheet) {
+      isGo = isheet.querySelector("[data-isheet-go]");
+      buy.querySelector(".buybar").addEventListener("click", function (e) {
+        var b = e.target.closest("button[name=go]");
+        if (!b || (!fieldsBox.querySelector("input") && (qtyBox.hidden || !card.contains(qtyBox)))) return;  // nothing to type: straight on
+        e.preventDefault(); openI(b);
+      });
+      isheet.addEventListener("click", function (e) { if (e.target.closest("[data-isheet-close]")) closeI(); });
+      document.addEventListener("keydown", function (e) {
+        if (isheet.hidden) return;
+        if (e.key === "Escape") { closeI(); return; }
+        if (e.key !== "Tab") return;  // keep the keyboard inside the sheet while it is open
+        var f = [].slice.call(isheet.querySelectorAll("button, input, select")).filter(function (x) { return !x.disabled && x.offsetParent; });
+        var first = f[0], last = f[f.length - 1], at = document.activeElement;
+        if (e.shiftKey && (at === first || at === isheet.querySelector(".sheet__panel"))) { e.preventDefault(); last.focus(); }
+        else if (!e.shiftKey && at === last) { e.preventDefault(); first.focus(); }
+      });
+    }
     buy.addEventListener("submit", function (e) {
       e.preventDefault(); err.textContent = "";
       var it = item();
-      if (!it.pid) { err.textContent = "اختر الباقة أول."; return; }
+      if (!it.pid) { fail("اختر الباقة أول."); return; }
       for (var i = 0; i < it.values.length; i++) {
         if (!it.values[i]) {
           var p0 = picked(), label = JSON.parse(p0.dataset.fields || "[]")[i] || "";
-          err.textContent = i === 0 && p0.dataset.delivery === "id" ? "اكتب ايدي اللاعب." : "عبّ خانة «" + label + "».";
+          fail(i === 0 && p0.dataset.delivery === "id" ? "اكتب ايدي اللاعب." : "عبّ خانة «" + label + "».");
           buy.elements["f" + i].focus(); return;
         }
       }
       var q = buy.elements.qty;
-      if (q.type === "number" && (it.qty < +q.min || it.qty > +q.max)) { err.textContent = "الكمية من " + q.min + " إلى " + q.max + "."; return; }
+      if (q.type === "number" && (it.qty < +q.min || it.qty > +q.max)) { fail("الكمية من " + q.min + " إلى " + q.max + "."); return; }
       var c = load();
-      if (c.length >= 10) { err.textContent = "السلة ممتلئة (10 منتجات)."; return; }
+      if (c.length >= 10) { fail("السلة ممتلئة (10 منتجات)."); return; }
       var chosen = picked();
       if (chosen && chosen.dataset.stock !== undefined) {  // codes left of this product
         var have = c.reduce(function (n, x) { return n + (x.pid === it.pid ? x.qty : 0); }, 0);
         if (have + it.qty > +chosen.dataset.stock) {
-          err.textContent = +chosen.dataset.stock > have ? "الكمية المتوفرة " + chosen.dataset.stock + " فقط."
-                                                         : "أضفت كل الكمية المتوفرة (" + chosen.dataset.stock + ")."; return;
+          fail(+chosen.dataset.stock > have ? "الكمية المتوفرة " + chosen.dataset.stock + " فقط."
+                                            : "أضفت كل الكمية المتوفرة (" + chosen.dataset.stock + ")."); return;
         }
       }
       c.push(it); save(c);
       try { sessionStorage.removeItem(CHECKOUT); } catch (e2) {}
-      if (go === "buy") location.href = "/cart"; else toast("انضاف للسلة ✓");
+      if (go === "buy") location.href = "/cart"; else { closeI(); toast("انضاف للسلة ✓"); }
     });
     var first = picked();
     if (first) { fieldsBox.dataset.current = shape(first); qtyBox.dataset.kind = first.dataset.kind; if (first.dataset.kind !== "one") drawFields(first); fit(first); }
@@ -1222,26 +1334,56 @@ APP_JS = r"""
     if (cartEl.dataset.restore && !load().length) {  // back from a card payment that failed: the cart again
       try { save(JSON.parse(cartEl.dataset.restore)); badge(); } catch (e0) {}
     }
-    var X = '<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>';
 
+    var SVG = function (d) { return '<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + d + "</svg>"; };
+    var I = {
+      chev: SVG('<path d="M9 6l6 6-6 6"/>'), edit: SVG('<path d="M4 20h4L19 9l-4-4L4 16v4z"/><path d="M13.5 6.5l4 4"/>'),
+      trash: SVG('<path d="M4 7h16M10 11v6M14 11v6M5 7l1 12a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2l1-12M9 7V4h6v3"/>'),
+      box: SVG('<path d="M21 8l-9-5-9 5 9 5 9-5z"/><path d="M3 8v8l9 5 9-5V8"/>')
+    };
+    var lines = {}, folded = {};
+    var pic = function (l) {  // the pack's picture, else the game's, else the number in its name
+      if (l && l.image) return '<img src="' + esc(l.image) + '" alt="" loading="lazy">';
+      var m = l && /\d[\d,.]*/.exec(l.name);
+      return m ? "<b>" + esc(m[0]) + "</b>" : I.box;
+    };
     var draw = function (c, d) {
-      var errs = {}, byIndex = {};
+      var errs = {}, groups = [], byGame = {};
+      lines = {};
       (d.errors || []).forEach(function (e) { errs[e.index] = e.message; });
-      (d.lines || []).forEach(function (l) { byIndex[l.index] = l; });
-      var html = '<ul class="lines" role="list">';
-      c.forEach(function (it, i) {
-        var l = byIndex[i];
-        html += '<li class="line' + (errs[i] ? " line--bad" : "") + '"><div class="line__main"><b dir="auto">' +
-          esc(l ? l.name : "منتج") + (l && l.qty > 1 ? " × " + l.qty : "") + "</b>";
-        if (l) {
-          l.values.forEach(function (v, j) { html += "<small>" + esc(l.labels[j] || "") + ': <span dir="ltr">' + esc(v) + "</span></small>"; });
-          if (l.player_name) html += '<small class="ok">اسم اللاعب: <span dir="auto">' + esc(l.player_name) + "</span></small>";
-        }
-        if (errs[i]) html += '<small class="bad">' + esc(errs[i]) + "</small>";
-        html += '</div><div class="line__end"><button type="button" class="x" data-remove="' + i + '" aria-label="حذف">' + X +
-          "</button><b>" + (l ? esc(l.total_text) : "") + "</b></div></li>";
+      (d.lines || []).forEach(function (l) { lines[l.index] = l; });
+      c.forEach(function (it, i) {  // one card per game, in the order they were added
+        var g = lines[i] ? lines[i].game : "";
+        if (!(g in byGame)) { byGame[g] = groups.length; groups.push({ game: g, items: [] }); }
+        groups[byGame[g]].items.push(i);
       });
-      body.innerHTML = html + "</ul>";
+      var html = '<div class="cgroups">';
+      groups.forEach(function (g) {
+        html += '<section class="cgroup">' + (g.game ? '<h2 class="cgroup__t" dir="auto">' + esc(g.game) + "</h2>" : "");
+        g.items.forEach(function (i) {
+          var l = lines[i], it = c[i], open = !folded[i];
+          html += '<article class="citem' + (errs[i] ? " citem--bad" : "") + '">' +
+            '<div class="citem__top"><span class="citem__pic">' + pic(l) + '</span><b class="citem__name" dir="auto">' + esc(l ? l.name : "منتج") + "</b>" +
+            '<button type="button" class="citem__fold" data-fold="' + i + '" aria-expanded="' + open + '" aria-controls="cd' + i + '" aria-label="التفاصيل">' + I.chev + "</button></div>" +
+            '<div class="citem__row"><b class="citem__price">' + (l ? esc(l.total_text) : "") + "</b>";
+          if (l && l.qty_kind === "range") {
+            html += '<span class="cstep" role="group" aria-label="الكمية"><button type="button" data-cqty="' + i + '" data-d="1" aria-label="زيادة"' + (it.qty >= l.qty_max ? " disabled" : "") + ">" + PLUS + "</button>" +
+              '<output aria-live="polite">' + it.qty + '</output><button type="button" data-cqty="' + i + '" data-d="-1" aria-label="نقص"' + (it.qty <= l.qty_min ? " disabled" : "") + ">" + MINUS + "</button></span>";
+          } else {
+            html += '<span class="citem__one"><span><small>الكمية</small>' + (it.qty || 1) + "</span></span>";
+          }
+          html += '</div><div class="citem__more" id="cd' + i + '"' + (open ? "" : " hidden") + ">";
+          if (l) {
+            l.values.forEach(function (v, j) { html += "<small>" + esc(l.labels[j] || "") + ': <b dir="ltr">' + esc(v) + "</b></small>"; });
+            if (l.player_name) html += '<small class="ok">اسم اللاعب: <span dir="auto">' + esc(l.player_name) + "</span></small>";
+          }
+          if (errs[i]) html += '<small class="bad">' + esc(errs[i]) + "</small>";
+          html += '<div class="citem__acts">' + ((l ? l.labels.length : it.values.length) ? '<button type="button" data-edit="' + i + '">' + I.edit + "تعديل</button>" : "") +
+            '<button type="button" class="del" data-remove="' + i + '">' + I.trash + "حذف</button></div></div></article>";
+        });
+        html += "</section>";
+      });
+      body.innerHTML = html + "</div>";
       box.hidden = false;
       box.querySelector("[data-total]").textContent = d.total_text;
       var hasErr = (d.errors || []).length > 0;
@@ -1264,24 +1406,104 @@ APP_JS = r"""
       payBtn.disabled = hasErr;
       errC.textContent = hasErr ? "عدّل أو احذف المنتجات المعلّمة بالأحمر." : "";
     };
-    var render = function () {
-      var c = load();
+    var asked = 0, qtyTimer;
+    var render = function (quiet) {
+      var c = load(), n = ++asked;
       if (!c.length) {
         body.innerHTML = cartEl.querySelector("[data-empty]").innerHTML;
         box.hidden = true; return;
       }
-      body.innerHTML = '<div class="skeleton"></div>';
+      if (!quiet) body.innerHTML = '<div class="skeleton"></div>';
       api("/api/quote", { items: c, names: true }).then(function (d) {
+        if (n !== asked) return;  // a newer change is on its way
         if (d.error) { body.innerHTML = '<p class="form-error">' + esc(d.error) + "</p>"; box.hidden = true; return; }
         quote = d; draw(c, d);
       });
     };
+    var changed = function () { try { sessionStorage.removeItem(CHECKOUT); } catch (e2) {} };
     body.addEventListener("click", function (e) {
       var b = e.target.closest("[data-remove]");
-      if (!b) return;
-      var c = load(); c.splice(+b.dataset.remove, 1); save(c);
-      try { sessionStorage.removeItem(CHECKOUT); } catch (e2) {}
-      render();
+      if (b) {
+        var c = load(); c.splice(+b.dataset.remove, 1); save(c); folded = {};
+        changed(); render(); return;
+      }
+      var f = e.target.closest("[data-fold]");
+      if (f) {
+        var i = +f.dataset.fold, more = document.getElementById("cd" + i);
+        folded[i] = !folded[i]; more.hidden = folded[i]; f.setAttribute("aria-expanded", String(!folded[i])); return;
+      }
+      var q = e.target.closest("[data-cqty]");
+      if (q) {  // the number changes at once, the price follows when the taps stop
+        var k = +q.dataset.cqty, c2 = load(), l = lines[k];
+        if (!c2[k] || !l) return;
+        var n = Math.max(l.qty_min, Math.min(l.qty_max, (c2[k].qty || 1) + +q.dataset.d));
+        c2[k].qty = n; save(c2); changed();
+        var step = q.parentNode;
+        step.querySelector("output").textContent = n;
+        step.querySelector('[data-d="1"]').disabled = n >= l.qty_max;
+        step.querySelector('[data-d="-1"]').disabled = n <= l.qty_min;
+        payBtn.disabled = true;
+        clearTimeout(qtyTimer); qtyTimer = setTimeout(function () { render(true); }, 450);
+        return;
+      }
+      var ed = e.target.closest("[data-edit]");
+      if (ed) openE(+ed.dataset.edit, ed);
+    });
+
+    // change a line's ID (or the owner's fields) in a sheet like the game page's
+    var es = cartEl.querySelector("[data-esheet]"), esForm = es.querySelector("[data-esheet-form]");
+    var esFields = es.querySelector("[data-esheet-fields]"), esErr = es.querySelector("[data-esheet-error]");
+    var esAt = -1, esOpener = null, esTimer;
+    var closeE = function () {
+      if (es.hidden) return;
+      es.classList.remove("is-open");
+      document.documentElement.classList.remove("no-scroll");
+      clearTimeout(esTimer); esTimer = setTimeout(function () { es.hidden = true; }, 260);
+      if (esOpener && document.body.contains(esOpener)) esOpener.focus();
+    };
+    var openE = function (i, btn) {
+      var l = lines[i], it = load()[i];
+      if (!it) return;
+      var labels = l ? l.labels : it.values.map(function (v, j) { return "خانة " + (j + 1); });
+      var isId = l && l.delivery === "id", html = "";
+      labels.forEach(function (lab, j) {
+        var num = j === 0 && isId;
+        html += '<label class="field"><span>' + esc(lab) + '</span><input name="v' + j + '" required maxlength="120" autocomplete="off" dir="auto"' +
+          (num ? ' inputmode="numeric"' : "") + ' placeholder="' + esc(num ? "مثال: 5123456789" : lab) + '" value="' + esc(it.values[j] || "") + '"></label>';
+      });
+      esFields.innerHTML = html;
+      es.querySelector("[data-esheet-warn]").hidden = !isId;
+      es.querySelector("[data-esheet-pic]").innerHTML = pic(l);
+      es.querySelector("[data-esheet-name]").textContent = l ? l.name : "منتج";
+      es.querySelector("[data-esheet-game]").textContent = l ? l.game : "";
+      esErr.textContent = ""; esAt = i; esOpener = btn; clearTimeout(esTimer);
+      es.hidden = false;
+      document.documentElement.classList.add("no-scroll");
+      requestAnimationFrame(function () { requestAnimationFrame(function () { es.classList.add("is-open"); }); });
+      var f = esFields.querySelector("input");
+      if (f) f.focus({ preventScroll: true });
+    };
+    es.addEventListener("click", function (e) { if (e.target.closest("[data-esheet-close]")) closeE(); });
+    esForm.addEventListener("submit", function (e) {
+      e.preventDefault();
+      var c = load(), it = c[esAt], vals = [];
+      if (!it) { closeE(); return; }
+      var inputs = esFields.querySelectorAll("input");
+      for (var j = 0; j < inputs.length; j++) {
+        var v = inputs[j].value.trim();
+        if (!v) { esErr.textContent = "عبّ خانة «" + inputs[j].previousElementSibling.textContent + "»."; inputs[j].focus(); return; }
+        vals.push(v);
+      }
+      it.values = vals; save(c); changed();
+      closeE(); render(true); toast("انحفظ ✓");
+    });
+    document.addEventListener("keydown", function (e) {
+      if (es.hidden) return;
+      if (e.key === "Escape") { closeE(); return; }
+      if (e.key !== "Tab") return;
+      var f = [].slice.call(es.querySelectorAll("button, input")), first = f[0], last = f[f.length - 1], at = document.activeElement;
+      if (e.shiftKey && (at === first || at === esForm)) { e.preventDefault(); last.focus(); }
+      else if (!e.shiftKey && at === last) { e.preventDefault(); first.focus(); }
     });
     payBtn.addEventListener("click", function () {
       errC.textContent = "";

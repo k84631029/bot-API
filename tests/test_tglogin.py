@@ -851,3 +851,46 @@ async def test_the_providers_packs_are_cards_with_the_owners_discount(env):
     h.svc.runtime.invalidate()
     mine = (await site.get(f"/c/{category_key('شدات ببجي')}")).body.decode()
     assert '<label class="pack pack--m">' in mine and "gcard" not in mine and "packs--cards" not in mine
+
+
+async def test_the_providers_games_ask_for_the_id_in_a_sheet(env):
+    """On the provider's games the ID is no step on the page: «اشحن الحين» opens a sheet
+    with the field and the warning. The owner's own games keep the step."""
+    site, _ = env
+    h = site.h
+    await h.svc.repo.set_products_visible([18], True)
+    h.svc.runtime.invalidate()
+    from bot.catalog import category_key
+    game = (await site.get(f"/c/{category_key('PUBG Global ID UC')}")).body.decode()
+    assert "data-isheet hidden" in game and "step--data" not in game and 'class="wrap page rise"' not in game
+    assert "تأكد من الآيدي قبل لا تكمل" in game and 'name="f0"' in game and "data-isheet-go" in game
+    assert game.index("data-isheet-go") < game.index('class="buybar"')  # Enter in the field presses the sheet's button
+
+    await h.svc.catalog.own.create("325 شدة", "شدات ببجي", Decimal("21"), Decimal("0"), "manual", ["ايدي اللاعب"])
+    h.svc.runtime.invalidate()
+    mine = (await site.get(f"/c/{category_key('شدات ببجي')}")).body.decode()
+    assert "step--data" in mine and "data-isheet" not in mine and 'class="wrap page rise"' in mine
+
+    cart = (await site.get("/cart")).body.decode()
+    assert "data-esheet hidden" in cart and "تعديل البيانات" in cart
+
+
+async def test_the_cart_lines_carry_their_game_picture_and_quantity(env):
+    """What the cart draws beside each line: the game's name as the owner calls it, the
+    pack's picture (else the game's), how it is delivered and the quantity's limits."""
+    site, _ = env
+    h = site.h
+    shop = h.app.bot_data["shop"]
+    from bot.catalog import category_key
+    await h.svc.repo.set_products_visible([18], True)
+    await h.svc.repo.set_display_name("category", category_key("PUBG Global ID UC"), "شدات ببجي")
+    gift = await h.svc.catalog.own.create("كود هدية", "هدايا", Decimal("25"), Decimal("0"), "instant", [], max_qty=5)
+    await h.svc.catalog.own.add_codes(gift, "G-1\nG-2\nG-3")
+    await h.svc.repo.set_products_visible([gift], True)
+    h.svc.runtime.invalidate()
+    items = [{"pid": 18, "qty": 1, "values": ["5123456789"]}, {"pid": gift, "qty": 2, "values": []}]
+    data = shop.quote_json(await shop.quote(items, with_names=False), None)
+    pack, code = data["lines"]
+    assert pack["game"] == "شدات ببجي" and pack["delivery"] == "id" and pack["qty_kind"] == "one" and pack["image"] == ""
+    assert code["game"] == "هدايا" and code["delivery"] == "code"
+    assert (code["qty_kind"], code["qty_min"], code["qty_max"]) == ("range", 1, 5)
