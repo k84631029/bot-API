@@ -746,7 +746,7 @@ p{margin:0}
 .h3d__steps b{grid-row:span 2;width:40px;height:40px;border-radius:50%;display:grid;place-items:center;background:var(--sunk);color:var(--primary);font:700 17px/1 var(--f-num)}
 .h3d__steps strong{font-size:17px;line-height:24px}
 .h3d__steps span{color:var(--muted);font-size:14px;line-height:22px}
-.h3d.is-3d .h3d__story{position:relative;height:480svh}
+.h3d.is-3d .h3d__story{position:relative;height:640svh}
 .h3d.is-3d .h3d__stage{position:sticky;top:calc(var(--bar-h) + 8px);height:calc(100svh - var(--bar-h) - var(--tabbar) - env(safe-area-inset-bottom) - 16px);
   display:grid;grid-template-rows:auto minmax(0,1fr) auto;gap:8px;padding-top:6px}
 .h3d.is-3d .h3d__steps{display:none}
@@ -1528,7 +1528,7 @@ const steps = cfg.steps, short = cfg.short, ID = "5123456789";
 /* ============ a small WebGL2 engine: meshes, metal light, glow, fog ============ */
 const clamp=(v,a=0,b=1)=>Math.min(b,Math.max(a,v)),seg=(p,a,b)=>clamp((p-a)/(b-a)),lerp=(a,b,t)=>a+(b-a)*t;
 const eo=t=>1-(1-t)**3,eio=t=>t<.5?4*t**3:1-(-2*t+2)**3/2,back=t=>1+2.2*(t-1)**3+1.2*(t-1)**2;
-const S=[0,.25,.5,.74,1];
+const S=[0,.16,.34,.8,1];
 const stepOf=p=>{const i=S.findIndex((s,j)=>p<S[j+1]);return i<0?3:Math.min(3,i)};
 const turns=p=>[.25,.5,.74].reduce((a,b)=>a+eio(seg(p,b-.07,b+.03)),0);
 const lin=h=>{const n=parseInt(h.slice(1),16);return [((n>>16)&255)/255,((n>>8)&255)/255,(n&255)/255].map(c=>c**2.2)};
@@ -1704,17 +1704,41 @@ function packTile(c, x, y, pk, sel, w = G2.tw, h = G2.th) {
 function btn(c, y, label, k = 0, h = 96) {c.fillStyle = "#F0A060"; rnd(c, 28, y, SW - 56, h, 28); c.fill(); if (label) words(c, label, SW / 2, y + h / 2 + 2, 36, "#1C130D"); if (k > 0 && k < 1) ripple(c, SW / 2, y + h / 2, k)}
 function gameIcon(c, x, y, s) {const img = pic(cfg.icon); if (img) {cover(c, img, x, y, s, s, 16); return}
   const g = c.createLinearGradient(x, y, x + s, y + s); g.addColorStop(0, "#F2B07C"); g.addColorStop(1, "#B85E31"); c.fillStyle = g; rnd(c, x, y, s, s, 16); c.fill()}
+/* when each thing happens, as a share of the section's scroll (S holds the four steps) */
+const TL = {
+  tapPack: [.06, .10], picked: .09, popUp: [.09, .12], popDown: [.135, .165], buyTap: [.135, .165],
+  sheetUp: [.165, .205], typeId: [.205, .28], idUp: [.28, .30], idDown: [.315, .345], goTap: [.30, .33],
+  payIn: [.345, .375], wallet: .38, card: .395, cardOut: [.385, .415], cardBack: [.435, .46], payTap: [.445, .47],
+  infoIn: [.47, .50], name: [.50, .53], phone: [.53, .565], email: [.565, .60], agree: [.60, .62], infoTap: [.62, .64], away: [.635, .655],
+  gateIn: [.655, .68], cardNo: [.68, .72], exp: [.72, .73], cvv: [.73, .74], gateTap: [.74, .755], gateSpin: [.75, .775],
+  paidIn: [.775, .79], doneIn: [.80, .84], pop: [.81, .86], count: [.83, .93], chip: [.91, .94], orders: [.93, .96], coins: [.84, 1]
+};
+const at = (p, w) => seg(p, w[0], w[1]);
+const NAME = "محمد", MOBILE = "0551234567", EMAIL = "name@gmail.com", CARDNO = "4242 4242 4242 4242", EXP = "12/28";
+/* a field: its text, and a caret while it is being typed */
+function field(c, x, y, w, h, txt, on, ltr, t, caret) {
+  c.fillStyle = "#120E0B"; rnd(c, x, y, w, h, 20); c.fill(); c.strokeStyle = on ? "#F0A060" : "#4E3F33"; c.lineWidth = on ? 4 : 3; c.stroke();
+  const size = Math.min(34, h * .42), tx = ltr ? x + 22 : x + w - 22;
+  if (txt) fit(c, txt, tx, y + h / 2 + 2, size, "#FFFFFF", 700, ltr ? "left" : "right", w - 44);
+  if (caret && Math.floor(t * 2) % 2 === 0) {c.font = `700 ${size}px ${F}`; const cw = txt ? c.measureText(txt).width : 0; c.fillStyle = "#F0A060";
+    c.fillRect(ltr ? tx + cw + 3 : tx - cw - 7, y + h / 2 - size * .55, 4, size * 1.1)}}
+const typed = (p, str, w) => str.slice(0, Math.round(at(p, w) * str.length));
+const typing = (p, w) => p > w[0] - .01 && p < w[1] + .006;
+function box(c, x, y, on) {c.fillStyle = on ? "#F0A060" : "#120E0B"; rnd(c, x, y, 40, 40, 10); c.fill(); c.strokeStyle = on ? "#F0A060" : "#6E5A4A"; c.lineWidth = 3; c.stroke(); if (on) tick(c, x + 20, y + 21, 11, "#1C130D", 6)}
+function spinner(c, x, y, r, t, col) {c.strokeStyle = col; c.lineWidth = 7; c.lineCap = "round"; c.beginPath(); c.arc(x, y, r, t * 6, t * 6 + 4.4); c.stroke()}
+const blank = (c, w, h) => {c.fillStyle = "#17120F"; c.fillRect(0, 0, w, h)};
+const shade = (c, k, w, h) => {if (k > 0) {c.fillStyle = `rgba(0,0,0,${.5 * k})`; c.fillRect(0, 0, w, h)}};
 function screen(c, p, t, hide) {
-  const w = SW, h = SH; c.save(); rnd(c, 0, 0, w, h, 84); c.clip(); c.fillStyle = "#17120F"; c.fillRect(0, 0, w, h);
-  /* the game's page */
+  const w = SW, h = SH; c.save(); rnd(c, 0, 0, w, h, 84); c.clip(); blank(c, w, h);
+  /* 1. the game's page */
   fit(c, GAME, w - 36, 122, 42, "#FFF6EC", 700, "right", w - 150); gameIcon(c, 36, 98, 54);
   words(c, "اختر الباقة", w - 36, 170, 28, "#C9B6A3", 600, "right");
   PACKS.forEach((pk, i) => {const {x, y} = tileAt(i); if (i === PICK && hide > .3) {c.setLineDash([12, 10]); c.strokeStyle = "rgba(240,160,96,.7)"; c.lineWidth = 4; rnd(c, x, y, G2.tw, G2.th, 30); c.stroke(); c.setLineDash([]); return}
-    packTile(c, x, y, pk, i === PICK && p > .15)});
-  btn(c, BUY_Y, "اشحن الحين", seg(p, .22, .27));
-  const a = tileAt(PICK); ripple(c, a.x + G2.tw / 2, a.y + G2.tw / 2, seg(p, .11, .17));
-  /* the ID sheet: 75% of the screen, like the store's */
-  const sh = eo(seg(p, .26, .33)) * (1 - seg(p, .53, .57));
+    packTile(c, x, y, pk, i === PICK && p > TL.picked)});
+  btn(c, BUY_Y, "اشحن الحين", at(p, TL.buyTap));
+  const a = tileAt(PICK); ripple(c, a.x + G2.tw / 2, a.y + G2.tw / 2, at(p, TL.tapPack));
+  /* 2. the ID sheet: 75% of the screen, like the store's */
+  const sh = eo(at(p, TL.sheetUp)) * (1 - at(p, TL.payIn));
   if (sh > 0) {c.fillStyle = `rgba(0,0,0,${.65 * sh})`; c.fillRect(0, 0, w, h); const H = h * .75, y0 = h - H * sh;
     c.fillStyle = "#221A15"; rnd(c, 0, y0, w, H + 60, 46); c.fill(); c.fillStyle = "#5A4838"; rnd(c, w / 2 - 36, y0 + 18, 72, 9, 5); c.fill();
     words(c, "بيانات الشحن", w - 36, y0 + 82, 40, "#FFF6EC", 700, "right");
@@ -1723,38 +1747,76 @@ function screen(c, p, t, hide) {
     fit(c, PK.name, w - 148, y0 + 156, 32, "#FFF6EC", 700, "right", w - 330); fit(c, GAME, w - 148, y0 + 198, 24, "#C9B6A3", 500, "right", w - 330);
     fit(c, PK.price, 50, y0 + 176, 32, "#F0A060", 700, "left", 150);
     fit(c, FIELD, w - 36, y0 + 272, 30, "#E5D6C5", 700, "right", w - 72);
-    c.fillStyle = "#120E0B"; rnd(c, 28, y0 + 298, w - 56, 100, 24); c.fill(); c.strokeStyle = "#F0A060"; c.lineWidth = 5; c.stroke();
-    const n = Math.round(seg(p, .33, .45) * 10), txt = ID.slice(0, n); words(c, txt, 58, y0 + 350, 50, "#FFFFFF", 700, "left");
-    if (n < 10 || Math.floor(t * 2) % 2 === 0) {c.font = `700 50px ${F}`; const cw = c.measureText(txt).width; c.fillStyle = "#F0A060"; c.fillRect(62 + cw, y0 + 322, 5, 56)}
+    field(c, 28, y0 + 298, w - 56, 100, typed(p, ID, TL.typeId), true, true, t, typing(p, TL.typeId));
     c.fillStyle = "#33281A"; rnd(c, 28, y0 + 428, w - 56, 214, 24); c.fill(); c.strokeStyle = "rgba(244,190,110,.55)"; c.lineWidth = 3; c.stroke();
     words(c, "لا تخطئ في الآيدي", w - 54, y0 + 476, 32, "#FFC56E", 700, "right");
     words(c, "• الشحن يتم على نفس الآيدي", w - 54, y0 + 532, 28, "#EADBCB", 600, "right"); words(c, "• راجع الأرقام وحدة وحدة", w - 54, y0 + 584, 28, "#EADBCB", 600, "right");
-    btn(c, y0 + H - 130, "متابعة للدفع", seg(p, .47, .52))}
-  /* paying */
-  const pay = eo(seg(p, .52, .58));
-  if (pay > 0 && p < .8) {c.save(); c.translate(-(1 - pay) * w, 0); c.fillStyle = "#17120F"; c.fillRect(0, 0, w, h);
+    btn(c, y0 + H - 130, "متابعة للدفع", at(p, TL.goTap))}
+  /* 3a. paying: the wallet or a card */
+  const pay = eo(at(p, TL.payIn)), on2 = eo(at(p, TL.infoIn));
+  if (pay > 0 && on2 < 1) {c.save(); c.translate(-(1 - pay) * w - on2 * w * .3, 0); blank(c, w, h);
     words(c, "الدفع", w - 36, 122, 42, "#FFF6EC", 700, "right"); words(c, "‹", 48, 118, 52, "#C9B6A3", 500);
     c.fillStyle = "#221A15"; rnd(c, 28, 166, w - 56, 150, 26); c.fill(); fit(c, PK.name + " · " + GAME, w - 56, 214, 32, "#FFF6EC", 700, "right", w - 112);
     words(c, "الآيدي", w - 56, 272, 26, "#C9B6A3", 600, "right"); words(c, ID, 54, 272, 28, "#EADBCB", 700, "left");
     words(c, "الإجمالي", w - 36, 370, 32, "#E5D6C5", 700, "right"); fit(c, PK.price, 36, 370, 42, "#F0A060", 700, "left", 260);
-    const sel = p >= .6;
-    ["من المحفظة", "مدى أو Apple Pay"].forEach((l, i) => {const y = 424 + i * 138, on = (i === 1) === sel && p >= .58; c.fillStyle = on ? "#2C2119" : "#211A15"; rnd(c, 28, y, w - 56, 118, 26); c.fill();
+    const sel = p >= TL.card;
+    ["من المحفظة", "مدى أو Apple Pay"].forEach((l, i) => {const y = 424 + i * 138, on = (i === 1) === sel && p >= TL.wallet; c.fillStyle = on ? "#2C2119" : "#211A15"; rnd(c, 28, y, w - 56, 118, 26); c.fill();
       c.lineWidth = on ? 5 : 3; c.strokeStyle = on ? "#F0A060" : "#4E3F33"; c.stroke(); c.beginPath(); c.arc(w - 72, y + 59, 16, 0, 7); c.strokeStyle = on ? "#F0A060" : "#7A6656"; c.lineWidth = 5; c.stroke();
       if (on) {c.fillStyle = "#F0A060"; c.beginPath(); c.arc(w - 72, y + 59, 8, 0, 7); c.fill()}
       words(c, l, w - 104, y + 60, 32, "#FFF6EC", 700, "right"); if (i === 1) {c.fillStyle = "#D07A44"; rnd(c, 50, y + 38, 70, 44, 8); c.fill(); c.fillStyle = "#FFE1A0"; rnd(c, 61, y + 49, 18, 14, 3); c.fill()}});
-    const by = h - 214; btn(c, by, "", seg(p, .64, .68)); const sp = seg(p, .67, .74);
-    if (sp > 0) {c.strokeStyle = "#1C130D"; c.lineWidth = 7; c.lineCap = "round"; c.beginPath(); c.arc(SW / 2, by + 48, 22, t * 6, t * 6 + 4.4); c.stroke()} else words(c, "إتمام الدفع", SW / 2, by + 50, 36, "#1C130D");
+    btn(c, h - 214, "إتمام الدفع", at(p, TL.payTap)); c.restore(); shade(c, on2, w, h)}
+  /* 3b. the payment details, before the gateway: name, mobile, email, the two agreements */
+  const info = eo(at(p, TL.infoIn)), on3 = eo(at(p, TL.gateIn));
+  if (info > 0 && on3 < 1) {c.save(); c.translate((1 - info) * w - on3 * w * .3, 0); blank(c, w, h);
+    words(c, "طلب من المتجر", w - 36, 120, 40, "#FFF6EC", 700, "right"); words(c, "الدفع للطلب", w - 36, 162, 24, "#C9B6A3", 600, "right");
+    c.fillStyle = "#221A15"; rnd(c, 28, 188, w - 56, 84, 20); c.fill(); fit(c, PK.name + " · " + GAME, w - 52, 230, 26, "#FFF6EC", 700, "right", w - 250); fit(c, PK.price, 52, 230, 26, "#F0A060", 700, "left", 150);
+    fit(c, PK.price, w / 2, 320, 56, "#FFFFFF", 700, "center", w - 80);
+    const left = Math.max(0, 899 - Math.floor(at(p, [TL.infoIn[0], TL.gateIn[0]]) * 40)), mm = String(Math.floor(left / 60)).padStart(2, "0"), ss = String(left % 60).padStart(2, "0");
+    words(c, `متبقي ${mm}:${ss}`, w / 2, 372, 24, "#C9B6A3", 600);
+    [["الاسم", NAME, TL.name, false], ["الجوال", MOBILE, TL.phone, true], ["الإيميل", EMAIL, TL.email, true]].forEach(([label, val, win, ltr], i) => {
+      const y = 404 + i * 136, now = typing(p, win); words(c, label, w - 36, y + 18, 26, "#E5D6C5", 700, "right");
+      if (i === 1) {c.fillStyle = "#120E0B"; rnd(c, 28, y + 42, 120, 78, 20); c.fill(); c.strokeStyle = "#4E3F33"; c.lineWidth = 3; c.stroke(); words(c, "+966", 88, y + 83, 28, "#EADBCB", 700, "center");
+        field(c, 160, y + 42, w - 188, 78, typed(p, val, win), now, true, t, now)}
+      else field(c, 28, y + 42, w - 56, 78, typed(p, val, win), now, ltr, t, now)});
+    const ag = at(p, TL.agree);
+    [["أوافق على الشروط والأحكام", .3], ["أوافق على سياسة الاسترداد", .8]].forEach(([l, k], i) => {const y = 818 + i * 58; box(c, w - 72, y, ag >= k); words(c, l, w - 88, y + 22, 26, "#EADBCB", 600, "right")});
+    const by = 950, away = p >= TL.away[0];
+    btn(c, by, away ? "" : "إتمام الدفع", at(p, TL.infoTap)); if (away) words(c, "جاري التحويل لصفحة الدفع...", SW / 2, by + 50, 30, "#1C130D", 700);
+    words(c, "مدى · Apple Pay · فيزا · ماستركارد", w / 2, 1096, 24, "#AE9C8B", 600);
+    c.restore(); shade(c, on3, w, h)}
+  /* 3c. the payment gateway: the card */
+  const gate = eo(at(p, TL.gateIn)), on4 = eo(at(p, TL.paidIn));
+  if (gate > 0 && on4 < 1) {c.save(); c.translate((1 - gate) * w, 0); blank(c, w, h);
+    c.fillStyle = "#221A15"; c.fillRect(0, 84, w, 120); c.strokeStyle = "#6CCB8F"; c.lineWidth = 5; rnd(c, w - 78, 120, 34, 28, 6); c.stroke(); c.beginPath(); c.arc(w - 61, 120, 11, Math.PI, 0); c.stroke();
+    words(c, "بوابة الدفع الآمنة", w - 96, 132, 32, "#FFF6EC", 700, "right"); words(c, "اتصال مشفّر", w - 96, 172, 22, "#7EE0A2", 600, "right");
+    words(c, "المبلغ", w - 36, 262, 28, "#C9B6A3", 600, "right"); fit(c, PK.price, 36, 262, 40, "#FFFFFF", 700, "left", 240);
+    let cx = w - 36; ["مدى", "Apple Pay", "فيزا", "ماستركارد"].forEach(l => {c.font = `700 22px ${F}`; const tw = c.measureText(l).width + 30; cx -= tw;
+      c.fillStyle = "#211A15"; rnd(c, cx, 306, tw, 50, 25); c.fill(); c.strokeStyle = "#4E3F33"; c.lineWidth = 2; c.stroke(); words(c, l, cx + tw / 2, 332, 22, "#EADBCB", 700); cx -= 10});
+    words(c, "رقم البطاقة", w - 36, 410, 26, "#E5D6C5", 700, "right");
+    field(c, 28, 434, w - 56, 92, typed(p, CARDNO, TL.cardNo), typing(p, TL.cardNo), true, t, typing(p, TL.cardNo));
+    words(c, "تاريخ الانتهاء", w - 36, 576, 26, "#E5D6C5", 700, "right"); words(c, "CVV", 250, 576, 26, "#E5D6C5", 700, "right");
+    field(c, 290, 600, w - 318, 92, typed(p, EXP, TL.exp), typing(p, TL.exp), true, t, typing(p, TL.exp));
+    field(c, 28, 600, 246, 92, "•••".slice(0, Math.round(at(p, TL.cvv) * 3)), typing(p, TL.cvv), true, t, typing(p, TL.cvv));
+    const by = 760, sp = at(p, TL.gateSpin);
+    btn(c, by, sp > 0 ? "" : "ادفع " + PK.price, at(p, TL.gateTap)); if (sp > 0) spinner(c, SW / 2, by + 48, 22, t, "#1C130D");
+    words(c, "رقم بطاقتك يروح للبوابة مباشرة، والمتجر ما يشوفه", w / 2, 900, 22, "#AE9C8B", 600);
+    c.restore(); shade(c, on4, w, h)}
+  /* 3d. back in the store: paid, the order is being carried out */
+  const paid = eo(at(p, TL.paidIn)), dn = eo(at(p, TL.doneIn));
+  if (paid > 0 && dn < 1) {c.save(); c.globalAlpha = paid; blank(c, w, h);
+    c.fillStyle = "rgba(108,203,143,.16)"; c.beginPath(); c.arc(w / 2, h * .3, 110, 0, 7); c.fill(); c.fillStyle = "#6CCB8F"; c.beginPath(); c.arc(w / 2, h * .3, 80, 0, 7); c.fill(); tick(c, w / 2, h * .3, 36, "#1C130D", 15);
+    words(c, "تم الدفع", w / 2, h * .45, 52, "#FFFFFF", 700); words(c, "جاري تنفيذ طلبك، لحظات", w / 2, h * .51, 30, "#E5D6C5", 600);
+    c.fillStyle = "#2C221B"; rnd(c, 80, h * .57, w - 160, 14, 7); c.fill(); const run = (t * .8) % 1; c.fillStyle = "#F0A060"; rnd(c, 80 + (w - 160) * run * .7, h * .57, (w - 160) * .3, 14, 7); c.fill();
     c.restore()}
-  /* done */
-  const dn = eo(seg(p, .74, .8));
-  if (dn > 0) {c.globalAlpha = dn; c.fillStyle = "#17120F"; c.fillRect(0, 0, w, h); const pop = Math.max(0, back(clamp(seg(p, .75, .82))));
+  /* 4. done */
+  if (dn > 0) {c.globalAlpha = dn; blank(c, w, h); const pop = Math.max(0, back(clamp(at(p, TL.pop))));
     c.fillStyle = "rgba(108,203,143,.18)"; c.beginPath(); c.arc(w / 2, h * .25, 128 * pop, 0, 7); c.fill(); c.fillStyle = "#6CCB8F"; c.beginPath(); c.arc(w / 2, h * .25, 96 * pop, 0, 7); c.fill(); tick(c, w / 2, h * .25, 44 * pop, "#1C130D", 17);
-    const n = Math.round(eo(seg(p, .78, .9)) * COUNT); if (COUNT) fit(c, `+${n}`, w / 2, h * .42, 130, "#FFFFFF", 700, "center", w - 80); else tick(c, w / 2, h * .42, 50, "#FFFFFF", 16);
+    const n = Math.round(eo(at(p, TL.count)) * COUNT); if (COUNT) fit(c, `+${n}`, w / 2, h * .42, 130, "#FFFFFF", 700, "center", w - 80); else tick(c, w / 2, h * .42, 50, "#FFFFFF", 16);
     fit(c, (UNIT ? UNIT + " " : "") + "وصلت لحسابك", w / 2, h * .5, 36, "#F0A060", 700, "center", w - 80);
     c.strokeStyle = "rgba(240,160,96,.7)"; c.setLineDash([14, 12]); c.lineWidth = 4; rnd(c, 48, h * .56, w - 96, 160, 28); c.stroke(); c.setLineDash([]);
     words(c, "رقم الإيصال", w / 2, h * .56 + 48, 30, "#C9B6A3", 600); words(c, "8653 5629 4643", w / 2, h * .56 + 108, 48, "#FFFFFF");
-    const ch = seg(p, .88, .92); c.globalAlpha = dn * ch; c.fillStyle = "#1A3324"; rnd(c, w / 2 - 90, h * .735, 180, 62, 31); c.fill(); words(c, "مكتمل", w / 2, h * .735 + 33, 32, "#7EE0A2");
-    c.globalAlpha = dn; const lit = seg(p, .9, .95); c.fillStyle = `rgba(240,160,96,${.16 * lit})`; rnd(c, 28, h - 200, w - 56, 92, 28); c.fill();
+    const ch = at(p, TL.chip); c.globalAlpha = dn * ch; c.fillStyle = "#1A3324"; rnd(c, w / 2 - 90, h * .735, 180, 62, 31); c.fill(); words(c, "مكتمل", w / 2, h * .735 + 33, 32, "#7EE0A2");
+    c.globalAlpha = dn; const lit = at(p, TL.orders); c.fillStyle = `rgba(240,160,96,${.16 * lit})`; rnd(c, 28, h - 200, w - 56, 92, 28); c.fill();
     c.strokeStyle = lit > .5 ? "#F0A060" : "#5A4838"; c.lineWidth = 3 + lit * 2; c.stroke(); words(c, "طلباتي", w / 2, h - 152, 34, lit > .5 ? "#F0A060" : "#FFF6EC"); c.globalAlpha = 1}
   /* status bar and the island on top */
   words(c, "9:41", w - 70, 48, 28, "#FFF6EC", 700); c.strokeStyle = "#FFF6EC"; c.lineWidth = 2.5; rnd(c, 46, 36, 44, 22, 6); c.stroke(); c.fillStyle = "#FFF6EC"; rnd(c, 50, 40, 30, 14, 3); c.fill();
@@ -1789,28 +1851,28 @@ const burst = Array.from({length: 16}, (_, i) => {const k = coin(.17, .028); let
 root.add(floor(), ph, blob(2.6, 1.2)); W.root = root; W.D = dust(70, 10, 8); W.D.forEach(d => d.b[2] = -.8 - Math.abs(d.b[2]));
 /* a pose for each step: how the phone turns, how far the camera is */
 const POSE = [{rx: .06, ry: -.24, rz: .02, d: 6.1, a: .12}, {rx: .02, ry: .12, rz: -.01, d: 5.6, a: -.06}, {rx: .04, ry: -.18, rz: .015, d: 5.7, a: .1}, {rx: -.1, ry: .06, rz: 0, d: 6.7, a: 0}];
-const pose = p => {const o = {...POSE[0]}; [.25, .5, .74].forEach((b, i) => {const k = eio(seg(p, b - .07, b + .03)); for (const key in o) o[key] = lerp(o[key], POSE[i + 1][key], k)}); return o};
+const pose = p => {const o = {...POSE[0]}; [S[1], S[2], S[3]].forEach((b, i) => {const k = eio(seg(p, b - .05, b + .02)); for (const key in o) o[key] = lerp(o[key], POSE[i + 1][key], k)}); return o};
 const NOTES = (cfg.notes || []).slice(0, 4), SPOT = [[1.3, .75, .2], [-1.3, -.2, .2], [1.3, -.3, .2], [-1.3, -.9, .2]];
 const worldOf = (n, q) => {const m = M4.trs(n.p, n.r, n.s); return [m[0] * q[0] + m[4] * q[1] + m[8] * q[2] + m[12], m[1] * q[0] + m[5] * q[1] + m[9] * q[2] + m[13], m[2] * q[0] + m[6] * q[1] + m[10] * q[2] + m[14]]};
 const drag = {x: 0, y: 0, vx: 0, vy: 0, on: false, lx: 0, ly: 0, lt: 0, used: false};
 function upd(p, t) {
   const e = eo(seg(p, 0, .1)), P = pose(p);
-  ph.p = [0, 2.05 + Math.sin(t * 1.1) * .04 + seg(p, .74, .85) * .15, 0];
+  ph.p = [0, 2.05 + Math.sin(t * 1.1) * .04 + at(p, [S[3], S[3] + .1]) * .15, 0];
   ph.r = [P.rx + (1 - e) * .5 + Math.sin(t * .6) * .02 + drag.x, P.ry - (1 - e) * .6 + Math.sin(t * .45) * .04 + drag.y, P.rz];
-  const a = tileAt(PICK), pe = eo(seg(p, .14, .19)) * (1 - eio(seg(p, .22, .27))), pc = loc(a.x + G2.tw / 2, a.y + G2.th / 2, .1);
+  const a = tileAt(PICK), pe = eo(at(p, TL.popUp)) * (1 - eio(at(p, TL.popDown))), pc = loc(a.x + G2.tw / 2, a.y + G2.th / 2, .1);
   pack.vis = pe > .01; pack.p = [lerp(pc[0], -.15, pe), lerp(pc[1], .95, pe), .1 + pe * .9]; pack.r = [-.12 * pe, .35 * pe, .05 * pe]; const ps = lerp(.9, 1.25, pe); pack.s = [ps, ps, ps]; W.hide = pe;
-  const ie = eo(seg(p, .45, .48)) * (1 - eio(seg(p, .5, .54))), ic = loc(SW / 2, SH * .25 + 348, .1); idS.vis = ie > .01; idS.p = [ic[0], ic[1] + ie * .25, .1 + ie * .8]; idS.r = [-.1 * ie, -.25 * ie, 0]; const is = lerp(.92, 1.15, ie); idS.s = [is, is, is];
-  const ce = eo(seg(p, .56, .61)) * (1 - eio(seg(p, .64, .68))); card.vis = ce > .01; card.p = [lerp(0, -1.5, ce), lerp(-.4, -.1, ce), lerp(-.02, .5, ce)]; card.r = [.05, lerp(0, .5, ce), lerp(0, -.12, ce)];
-  const cb = seg(p, .78, 1);
+  const ie = eo(at(p, TL.idUp)) * (1 - eio(at(p, TL.idDown))), ic = loc(SW / 2, SH * .25 + 348, .1); idS.vis = ie > .01; idS.p = [ic[0], ic[1] + ie * .25, .1 + ie * .8]; idS.r = [-.1 * ie, -.25 * ie, 0]; const is = lerp(.92, 1.15, ie); idS.s = [is, is, is];
+  const ce = eo(at(p, TL.cardOut)) * (1 - eio(at(p, TL.cardBack))); card.vis = ce > .01; card.p = [lerp(0, -1.5, ce), lerp(-.4, -.1, ce), lerp(-.02, .5, ce)]; card.r = [.05, lerp(0, .5, ce), lerp(0, -.12, ce)];
+  const cb = at(p, TL.coins);
   burst.forEach(k => {const d = k.d, q = eo(clamp((cb - d.dl) / (1 - d.dl))); k.vis = q > .01; k.p = [d.x * q, d.y * q + Math.sin(t + d.ph) * .05 * q, .1 + d.z * q]; k.r = [Math.PI / 2 + t * d.sp * .3 + d.ph, t * d.sp * .2, d.ph * q]; const s = lerp(.3, 1, q); k.s = [s, s, s]});
   W.cam = orbitCam(P.a + (1 - e) * .2, .1, P.d + (1 - e) * 1.2, [0, 2.1, 0], 38);
   W.pl = [{p: [2.4, 3.6, 3.2], c: [2.8, 1.8, 1]}, {p: [-2.6, 1.2, 1.5], c: [.9, .5, .3]}, {p: [0, 3.6, -1.2], c: [cb * 5, cb * 3, cb]}];
   W.spr = [glow([0, 2.1, -1.3], 3.4, [1, .5, .18], .5 + cb * .5), ...dustSpr(W.D, t, .45)];
   /* the screen is drawn again only when something on it changed */
-  const live = (p > .33 && p < .53) || (p > .66 && p < .75);
+  const live = p > TL.typeId[0] && p < TL.doneIn[1];  /* carets blink, the spinner turns */
   if (dirty || Math.abs(p - W.last) > .0004 || (live && t - W.lastT > .12)) {if (dirty) tileT.up(); dirty = false; W.last = p; W.lastT = t; scr.draw = c => screen(c, p, t, W.hide); scr.up()}
   const k = stepOf(p), fa = clamp(Math.min(seg(p, S[k] + .03, S[k] + .07), 1 - seg(p, S[k + 1] - .05, S[k + 1] - .01))), face = clamp((Math.cos(drag.y) * Math.cos(drag.x) - .6) / .3);
-  W.labels = NOTES[k] ? [{p: worldOf(ph, SPOT[k]), t: NOTES[k], h: (k + 1) + ". " + short[k], a: (k === 3 ? Math.max(fa, seg(p, .9, .94)) : fa) * face, side: SPOT[k][0] > 0 ? 1 : -1}] : []}
+  W.labels = NOTES[k] ? [{p: worldOf(ph, SPOT[k]), t: NOTES[k], h: (k + 1) + ". " + short[k], a: (k === 3 ? Math.max(fa, at(p, [.92, .95])) : fa) * face, side: SPOT[k][0] > 0 ? 1 : -1}] : []}
 
 /* ============ grab and spin: press the phone and turn it; let go and it springs back ============ */
 const labs = view.querySelector(".h3d__labs"), grab = view.querySelector(".h3d__grab"), hint = view.querySelector(".h3d__hint");
@@ -1850,8 +1912,9 @@ const sayT = sec.querySelector("[data-h3d-t]"), sayB = sec.querySelector("[data-
 let sp = 0, last = -1, visible = false, t0 = performance.now(), prev = performance.now();
 const size = () => {const r = cv.getBoundingClientRect(), d = Math.min(devicePixelRatio || 1, innerWidth < 700 ? 1.6 : 2); cv.width = Math.max(2, Math.round(r.width * d)); cv.height = Math.max(2, Math.round(r.height * d))};
 const target = () => {const r = story.getBoundingClientRect(), top = parseFloat(getComputedStyle(stage).top) || 0; return clamp((top - r.top) / Math.max(1, r.height - stage.offsetHeight))};
-const frame = now => {requestAnimationFrame(frame); const dt = Math.min(.05, (now - prev) / 1000); prev = now; if (!visible || sec.hidden) return;
-  const t = (now - t0) / 1000, p = target(); sp += (p - sp) * .12;
+const frame = now => {requestAnimationFrame(frame); const gap = Math.min(.25, (now - prev) / 1000), dt = Math.min(.05, gap); prev = now; if (!visible || sec.hidden) return;
+  /* the phone catches up with the scroll in about half a second, at any frame rate */
+  const t = (now - t0) / 1000, p = target(); sp += (p - sp) * (1 - Math.exp(-gap * 7.5));
   spring(dt); upd(sp, t); const PV = render(W); place(PV); pin(PV, W.labels); const k = stepOf(sp);
   rail.forEach((li, i) => li.classList.toggle("on", i <= k)); side.forEach((li, i) => li.classList.toggle("on", i === k)); bars.forEach((b, i) => b.style.width = (clamp((sp - S[i]) / (S[i + 1] - S[i])) * 100) + "%");
   if (k !== last) {last = k; sayT.textContent = steps[k][0]; sayB.textContent = steps[k][1]}};
