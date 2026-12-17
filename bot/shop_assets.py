@@ -734,8 +734,8 @@ p{margin:0}
 @keyframes blink{50%{opacity:.35}}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
 
-/* «كذا يوصلك الشحن»: the four steps as a list. On the PUBG page on a computer with WebGL2
-   (/s/phone3d.js) the section pins while the page scrolls and a 3D phone plays them. */
+/* «كذا يوصلك الشحن»: the four steps as a list. On the PUBG page with WebGL2 (/s/phone3d.js)
+   the section pins while the page scrolls and a 3D phone plays them (dragged round with a mouse). */
 .h3d{margin-top:34px}
 .h3d__head h2{font-size:22px;line-height:30px}
 .h3d__head p{margin-top:4px;color:var(--muted);font-size:15px;line-height:24px}
@@ -1497,15 +1497,16 @@ APP_JS = r"""
 # «كذا يوصلك الشحن» in 3D: served as /s/phone3d.js, loaded only by the pages that show it
 PHONE3D_JS = r"""/* «كذا يوصلك الشحن» on the PUBG page: a 3D phone that plays the store's own screens while
    the visitor scrolls past the section. WebGL2, no libraries. The section's data-cfg holds the
-   game, its packs and prices and the four steps. On phones and tablets, without WebGL2 or with
-   reduced motion this file does nothing and the section stays a plain list of the four steps. */
+   game, its packs and prices and the four steps. With a mouse the phone can be dragged round;
+   on touch screens it only plays. Without WebGL2 or with reduced motion this file does nothing
+   and the section stays a plain list of the four steps. */
 (function () {
 "use strict";
 const sec = document.querySelector("[data-h3d]");
 if (!sec || sec.hasAttribute("data-on")) return;
 if (window.matchMedia && matchMedia("(prefers-reduced-motion: reduce)").matches) return;
-// phones and tablets keep the plain list: the 3D phone is for a computer's screen and mouse
-if (!window.matchMedia || !matchMedia("(min-width: 900px) and (hover: hover) and (pointer: fine)").matches) return;
+// spinning the phone is for a mouse; on a touch screen the finger always scrolls the page
+const canSpin = matchMedia("(hover: hover) and (pointer: fine)").matches;
 let cfg;
 try { cfg = JSON.parse(sec.getAttribute("data-cfg") || ""); } catch (e) { return; }
 if (!cfg || !cfg.packs || !cfg.packs.length) return;
@@ -1811,6 +1812,7 @@ function upd(p, t) {
 
 /* ============ grab and spin: press the phone and turn it; let go and it springs back ============ */
 const labs = view.querySelector(".h3d__labs"), grab = view.querySelector(".h3d__grab"), hint = view.querySelector(".h3d__hint");
+if (!canSpin) {grab.hidden = true; hint.hidden = true}
 const used = () => {if (!drag.used) {drag.used = true; hint.classList.add("off")}};
 const wrapPi = a => {a = (a + Math.PI) % (2 * Math.PI); if (a < 0) a += 2 * Math.PI; return a - Math.PI};
 grab.addEventListener("pointerdown", e => {if (e.button > 0) return; drag.on = true; grab.setPointerCapture(e.pointerId); drag.lx = e.clientX; drag.ly = e.clientY; drag.lt = e.timeStamp; drag.vx = drag.vy = 0; grab.classList.add("on"); used(); e.preventDefault()});

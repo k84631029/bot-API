@@ -805,7 +805,7 @@ async def test_home_walks_through_an_order_with_a_real_pack(env):
     assert cfg["field"] == "ايدي الشحن" and cfg["packs"][0]["price"]
     assert [s[0] for s in cfg["steps"]] == ["اختر الباقة", "اكتب آيديك", "ادفع", "الشحن فوري"]
     js = await site.get("/s/phone3d.js")
-    assert js.code == 200 and b"webgl2" in js.body and b"(pointer: fine)" in js.body
+    assert js.code == 200 and b"webgl2" in js.body and b"canSpin" in js.body  # the spin: a mouse only
     game = (await site.get(f"/c/{category_key('شدات ببجي')}")).body.decode()
     assert "3 باقات" in game and 'content="باقات شدات ببجي وأسعارها' in game
 

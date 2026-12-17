@@ -351,10 +351,10 @@ def _shelf(cat: dict, money) -> str:
             f'<div class="shelf__row" role="list" aria-label="باقات {esc(cat["name"])}">{tickets}</div></div></li>')
 
 
-# «كذا يوصلك الشحن»: the four steps as a plain list. On the PUBG game page, on a computer,
-# a 3D phone (WebGL, /s/phone3d.js) plays them on the store's own screens while the visitor
-# scrolls past: the game's real packs, the ID sheet, paying, the receipt. The home page and
-# phones keep the list: no motion there.
+# «كذا يوصلك الشحن»: the four steps as a plain list. On the PUBG game page a 3D phone
+# (WebGL, /s/phone3d.js) plays them on the store's own screens while the visitor scrolls
+# past: the game's real packs, the ID sheet, paying, the receipt. With a mouse it can be
+# dragged round; on touch screens it only plays. The home page keeps the list: no motion.
 HOWTO_STEPS = (("اختر الباقة", "لكل باقة يوجد سعر."),
                ("اكتب آيديك", "الشحن يتم على نفس الآيدي، لا تخطئ فيه."),
                ("ادفع", "بمدى أو Apple Pay أو من رصيد محفظتك."),
