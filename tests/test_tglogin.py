@@ -775,8 +775,9 @@ async def test_quantity_and_details_on_the_game_page(env):
 
 
 async def test_home_walks_through_an_order_with_a_real_pack(env):
-    """«كذا يوصلك الشحن»: a 3D phone on the home page and on the PUBG page, fed with the game's
-    real packs and prices (the second pack picked); left out while no pack tops up a player ID."""
+    """«كذا يوصلك الشحن»: the four steps as a plain list on the home page (no motion there);
+    on the PUBG page the 3D phone's script and data come too, fed with the game's real packs
+    and prices (the second pack picked). Left out while no pack tops up a player ID."""
     site, _ = env
     h = site.h
     own = h.svc.catalog.own
@@ -791,20 +792,20 @@ async def test_home_walks_through_an_order_with_a_real_pack(env):
     await h.svc.repo.set_products_visible([18], True)
     h.svc.runtime.invalidate()
     page = (await site.get("/")).body.decode()
-    assert "data-h3d data-search-hide" in page and "كذا يوصلك الشحن" in page and "/s/phone3d.js?v=" in page
-    cfg = json.loads(html.unescape(page.split('data-cfg="', 1)[1].split('"', 1)[0]))
-    assert cfg["packs"][cfg["pick"]]["name"] == "UC 60" and cfg["count"] == "60" and cfg["unit"] == "شدة"
-    assert cfg["field"] == "ايدي الشحن" and cfg["packs"][0]["price"]
-    assert [s[0] for s in cfg["steps"]] == ["اختر الباقة", "اكتب آيديك", "ادفع", "الشحن فوري"]
-    assert "الشحن يتم على نفس الآيدي، لا تخطئ فيه." in page  # the plain list, for no WebGL
-    assert page.count("data-h3d ") == 1
+    assert "data-h3d data-search-hide" in page and "كذا يوصلك الشحن" in page
+    assert "الشحن يتم على نفس الآيدي، لا تخطئ فيه." in page and "phone3d.js" not in page and "data-cfg" not in page
     # what a shared link shows
     assert '<meta name="description" content="اشحن ألعابك من' in page and '<meta property="og:title"' in page
     from bot.catalog import category_key
     pubg = (await site.get(f"/c/{category_key('PUBG Global ID UC')}")).body.decode()
     assert "data-h3d data-search-hide" in pubg and pubg.index("data-h3d") > pubg.index('class="buybar"')
+    assert "/s/phone3d.js?v=" in pubg and pubg.count("data-h3d ") == 1
+    cfg = json.loads(html.unescape(pubg.split('data-cfg="', 1)[1].split('"', 1)[0]))
+    assert cfg["packs"][cfg["pick"]]["name"] == "UC 60" and cfg["count"] == "60" and cfg["unit"] == "شدة"
+    assert cfg["field"] == "ايدي الشحن" and cfg["packs"][0]["price"]
+    assert [s[0] for s in cfg["steps"]] == ["اختر الباقة", "اكتب آيديك", "ادفع", "الشحن فوري"]
     js = await site.get("/s/phone3d.js")
-    assert js.code == 200 and b"webgl2" in js.body and js.headers["Content-Type"].startswith("application/javascript")
+    assert js.code == 200 and b"webgl2" in js.body and b"(pointer: fine)" in js.body
     game = (await site.get(f"/c/{category_key('شدات ببجي')}")).body.decode()
     assert "3 باقات" in game and 'content="باقات شدات ببجي وأسعارها' in game
 

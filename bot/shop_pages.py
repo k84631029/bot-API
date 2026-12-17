@@ -351,10 +351,10 @@ def _shelf(cat: dict, money) -> str:
             f'<div class="shelf__row" role="list" aria-label="باقات {esc(cat["name"])}">{tickets}</div></div></li>')
 
 
-# «كذا يوصلك الشحن»: a 3D phone (WebGL, /s/phone3d.js) plays the store's own screens while
-# the visitor scrolls past: the game's real packs, the ID sheet, paying, the receipt. It sits
-# on the home page and on the PUBG game page. Without WebGL2, without script or with reduced
-# motion it is the four steps as a plain list.
+# «كذا يوصلك الشحن»: the four steps as a plain list. On the PUBG game page, on a computer,
+# a 3D phone (WebGL, /s/phone3d.js) plays them on the store's own screens while the visitor
+# scrolls past: the game's real packs, the ID sheet, paying, the receipt. The home page and
+# phones keep the list: no motion there.
 HOWTO_STEPS = (("اختر الباقة", "لكل باقة يوجد سعر."),
                ("اكتب آيديك", "الشحن يتم على نفس الآيدي، لا تخطئ فيه."),
                ("ادفع", "بمدى أو Apple Pay أو من رصيد محفظتك."),
@@ -385,7 +385,7 @@ def _howto_example(cats: list[dict]) -> tuple[dict, dict] | None:
     return None
 
 
-def _howto(cat: dict, pick: dict, money) -> str:
+def _howto(cat: dict, pick: dict, money, live: bool = True) -> str:
     packs = _phone_packs(cat)
     shown = packs[:4] if pick in packs[:4] else packs[:3] + [pick]
     amount, unit = split_amount(pick["name"])
@@ -398,11 +398,13 @@ def _howto(cat: dict, pick: dict, money) -> str:
         "field": (pick.get("fields") or ["ايدي اللاعب"])[0],
         "steps": [list(s) for s in HOWTO_STEPS], "short": list(HOWTO_SHORT), "notes": list(HOWTO_NOTES),
     }
+    cfg_attr = f' data-cfg="{esc(json.dumps(cfg, ensure_ascii=False))}"' if live else ""
+    script = f'<script src="/s/phone3d.js?v={PHONE3D_VERSION}" defer></script>' if live else ""
     rail = "".join(f'<li><i><b></b></i>{i + 1}. {esc(t)}</li>' for i, t in enumerate(HOWTO_SHORT))
     steps = "".join(f'<li><b>{i + 1}</b><strong>{esc(t)}</strong><span>{esc(d)}</span></li>'
                     for i, (t, d) in enumerate(HOWTO_STEPS))
     return f"""
-  <section class="h3d" data-h3d data-search-hide aria-labelledby="h3d-t" data-cfg="{esc(json.dumps(cfg, ensure_ascii=False))}">
+  <section class="h3d" data-h3d data-search-hide aria-labelledby="h3d-t"{cfg_attr}>
     <div class="h3d__head"><h2 id="h3d-t">كذا يوصلك الشحن</h2>
       <p>اختر الباقة، اكتب الآيدي، ادفع، والشحن يوصلك فوراً.</p></div>
     <div class="h3d__story" data-h3d-story>
@@ -413,13 +415,13 @@ def _howto(cat: dict, pick: dict, money) -> str:
         <p class="h3d__say" aria-live="polite"><b data-h3d-t></b><span data-h3d-b></span></p>
       </div>
     </div>
-    <script src="/s/phone3d.js?v={PHONE3D_VERSION}" defer></script>
+    {script}
   </section>"""
 
 
 def _home_howto(cats: list[dict], money) -> str:
     found = _howto_example(cats)
-    return _howto(found[0], found[1], money) if found else ""
+    return _howto(found[0], found[1], money, live=False) if found else ""
 
 
 def home(ctx: dict, cats: list[dict], money) -> str:
