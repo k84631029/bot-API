@@ -221,6 +221,16 @@ class RuntimeSettings:
         """The website store; on unless the owner closed it."""
         return bool((await self._get()).get("store_open", True))
 
+    async def store_logo(self) -> dict | None:
+        """The owner's logo for the site's header: {"url", "w", "h"}, or None for the name."""
+        raw = (await self._get()).get("store_logo")
+        if not isinstance(raw, dict) or not str(raw.get("url", "")).startswith("/img/logo?v="):
+            return None
+        try:
+            return {"url": str(raw["url"]), "w": int(raw.get("w") or 0), "h": int(raw.get("h") or 0)}
+        except (TypeError, ValueError):
+            return None
+
     async def transfers_enabled(self) -> bool:
         return bool((await self._get()).get("transfers_enabled", False))
 

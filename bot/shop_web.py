@@ -67,6 +67,7 @@ class _Shop(RequestHandler):
         self.shop = shop
         self.limits = limits
         self.user = None
+        self.logo = None
 
     def set_default_headers(self) -> None:
         self.set_header("Cache-Control", "no-store")
@@ -82,6 +83,11 @@ class _Shop(RequestHandler):
         except Exception:
             log.exception("Session lookup failed")
             self.user = None
+        try:
+            self.logo = await self.shop.runtime.store_logo()
+        except Exception:
+            log.exception("Logo lookup failed")
+            self.logo = None
 
     # -- helpers -------------------------------------------------------------------
     def ctx(self) -> dict:
@@ -89,7 +95,7 @@ class _Shop(RequestHandler):
         if self.user is not None:
             user = {"name": self.user.first_name, "balance_text": self.shop.money(self.user.balance)}
         return {"store": self.shop.store_name, "bot_username": self.shop.bot_username, "user": user,
-                "tg_login": getattr(self.shop, "tg_login", False)}
+                "tg_login": getattr(self.shop, "tg_login", False), "logo": self.logo}
 
     def html(self, body: str, status: int = 200) -> None:
         self.set_status(status)

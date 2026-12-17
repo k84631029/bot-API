@@ -12,6 +12,7 @@ import asyncio
 import base64
 import hmac
 import html
+import io
 import logging
 import re
 import secrets
@@ -23,7 +24,7 @@ from telegram import InlineKeyboardButton, InlineKeyboardMarkup
 
 from .money import fmt
 from .repo import InsufficientFunds, Repo, UserNotFound, utcnow
-from .images import compress
+from .images import LOGO_SIZE, compress
 from .store import Tx
 
 log = logging.getLogger(__name__)
@@ -52,6 +53,13 @@ def _esc(value) -> str:
 def parse_tg_id(raw) -> int | None:
     text = "".join(str(raw or "").split()).translate(_AR_DIGITS)
     return int(text) if re.fullmatch(r"\d{5,15}", text) else None
+
+
+def _size_of(data: bytes) -> tuple[int, int]:
+    from PIL import Image as PILImage
+
+    with PILImage.open(io.BytesIO(data)) as image:
+        return image.size
 
 
 def image_type(data: bytes) -> str | None:
@@ -388,6 +396,26 @@ class AdminService:
         await self.repo.store.delete(IMAGES, key)
         await self._set_image_url(str(product_id), None, "product_images")
         self._images.pop(key, None)
+
+    # the store's logo: top right of every page of the site, in place of the mark and the name
+    async def save_logo(self, data: bytes) -> str:
+        if image_type(data) is None:
+            raise ValueError("الصورة لازم تكون PNG أو JPG أو WebP.")
+        data = await asyncio.to_thread(compress, data, LOGO_SIZE, True)
+        width, height = await asyncio.to_thread(_size_of, data)
+        version = secrets.token_hex(4)
+        await self.repo.store.set(IMAGES, "logo", {"type": "image/webp", "v": version,
+                                                   "data": base64.b64encode(data).decode()})
+        await self.repo.update_settings(store_logo={"url": f"/img/logo?v={version}", "w": width, "h": height})
+        self.runtime.invalidate()
+        self._images.pop("logo", None)
+        return version
+
+    async def delete_logo(self) -> None:
+        await self.repo.store.delete(IMAGES, "logo")
+        await self.repo.update_settings(store_logo=None)
+        self.runtime.invalidate()
+        self._images.pop("logo", None)
 
     async def _set_image_url(self, cat_key: str, url: str | None, field: str = "category_images") -> None:
         async def fn(tx: Tx):

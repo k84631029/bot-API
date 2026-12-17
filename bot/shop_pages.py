@@ -200,6 +200,10 @@ def shell(ctx: dict, title: str, body: str, tab: str = "", extra_class: str = ""
     ])
     first = store.split()[0] if store.split() else "TR"
     mark = first[:2].upper() if first.isascii() else first[0]
+    logo = ctx.get("logo")
+    size = f' width="{logo["w"]}" height="{logo["h"]}"' if logo and logo["w"] and logo["h"] else ""
+    brand = (f'<a class="brand brand--logo" href="/"><img class="brand__logo" src="{esc(logo["url"])}" alt="{esc(store)}"{size}></a>'
+             if logo else f'<a class="brand" href="/"><span class="brand__mark" dir="ltr">{esc(mark[:2])}</span><span dir="auto">{esc(store)}</span></a>')
     full_title = f"{title} | {store}" if title else store
     return f"""<!doctype html>
 <html lang="ar" dir="rtl">
@@ -224,7 +228,7 @@ def shell(ctx: dict, title: str, body: str, tab: str = "", extra_class: str = ""
 <body class="{extra_class}">
 <header class="bar">
   <div class="wrap bar__in">
-    <a class="brand" href="/"><span class="brand__mark" dir="ltr">{esc(mark[:2])}</span><span dir="auto">{esc(store)}</span></a>
+    {brand}
     <nav class="topnav" aria-label="الأقسام">{topnav}</nav>
     <div class="bar__end">
       {account}

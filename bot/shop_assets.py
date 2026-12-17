@@ -51,6 +51,7 @@ p{margin:0}
 .bar__in{display:flex;align-items:center;justify-content:space-between;gap:12px;height:62px}
 .brand{display:flex;align-items:center;gap:10px;font:700 19px/1 var(--f-head);color:var(--ink);min-width:0}
 .brand>span:last-child{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.brand__logo{display:block;height:44px;width:auto;max-width:min(50vw,230px);object-fit:contain;object-position:right center}
 /* the mark is a coin: copper, with a struck inner ring */
 .brand__mark{position:relative;display:grid;place-items:center;width:38px;height:38px;flex:none;border-radius:50%;
   background:radial-gradient(circle at 35% 30%,#C9743F,var(--primary) 55%,#7A3A1A);color:#FFF6EC;
@@ -799,6 +800,7 @@ p{margin:0}
   body{padding-bottom:0}
   .tabbar{display:none}
   .bar__in{height:70px}
+  .brand__logo{height:50px;max-width:280px}
   .topnav{display:flex;gap:4px;margin-inline-start:28px;margin-inline-end:auto}
   .topnav a{display:inline-flex;align-items:center;height:40px;padding:0 14px;border-radius:var(--r-pill);color:var(--ink-2);
     font:600 15px/1 var(--f-text);transition:color .15s,background-color .15s}

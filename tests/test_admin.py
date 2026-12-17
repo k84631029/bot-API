@@ -132,7 +132,7 @@ async def test_every_page_renders(site):
              "/admin/transfers", "/admin/blocked", "/admin/payments", "/admin/products",
              f"/admin/products/{key}", "/admin/margin", "/admin/prices", f"/admin/prices/{key}",
              "/admin/name-check", "/admin/open-orders", "/admin/order", f"/admin/order?q={order.uuid}",
-             "/admin/provider", "/admin/maintenance", "/admin/logs", "/admin/store", "/admin/pack-images", "/s/admin.css",
+             "/admin/provider", "/admin/maintenance", "/admin/logs", "/admin/store", "/admin/pack-images", "/admin/logo", "/s/admin.css",
              "/s/app.css"]
     for path in paths:
         r = await site.get(path)
@@ -297,6 +297,57 @@ async def test_a_picture_for_each_provider_pack(site):
     assert await h.svc.runtime.product_images() == {} and (await site.get("/img/p18")).code == 404
     game = await _card(h, 18)
     assert '<span class="gcard__num" dir="ltr">60</span>' in game and "gcard__img" not in game
+
+
+async def test_the_store_logo_replaces_the_name_in_the_header(site):
+    """«شعار المتجر»: the owner uploads a logo; it is stored small with its see-through margins
+    cut, served at /img/logo and drawn top right of the site in place of the mark and the
+    name. Deleting it brings them back. Anything but a picture is refused."""
+    import io
+
+    from PIL import Image as PILImage
+
+    from bot.shop_pages import shell
+
+    h = site.h
+    await site.login()
+    token = await site.csrf()
+    page = (await site.get("/admin/logo")).body.decode()
+    assert "شعار المتجر" in page and "ما فيه شعار الحين" in page and 'name="image"' in page
+    assert "/admin/logo" in (await site.get("/admin")).body.decode()
+
+    wide = PILImage.new("RGBA", (1200, 600), (0, 0, 0, 0))
+    wide.paste((226, 150, 95, 255), (100, 200, 1100, 400))  # a 1000x200 logo in see-through margins
+    buf = io.BytesIO()
+    wide.save(buf, "PNG")
+
+    def form(data: bytes) -> bytes:
+        return (f"--XyZ\r\nContent-Disposition: form-data; name=\"csrf\"\r\n\r\n{token}\r\n"
+                "--XyZ\r\nContent-Disposition: form-data; name=\"image\"; filename=\"logo.png\"\r\n"
+                "Content-Type: image/png\r\n\r\n").encode() + data + b"\r\n--XyZ--\r\n"
+
+    multipart = "multipart/form-data; boundary=XyZ"
+    r = await site.post("/admin/logo", {}, body=form(buf.getvalue()), content_type=multipart)
+    assert r.headers["Location"] == "/admin/logo?m=image"
+    logo = await h.svc.runtime.store_logo()
+    assert logo["url"].startswith("/img/logo?v=") and (logo["w"], logo["h"]) == (900, 180)  # trimmed, then fitted
+    r = await site.get("/img/logo")
+    assert r.code == 200 and r.body[8:12] == b"WEBP" and r.headers["Content-Type"] == "image/webp"
+    assert "logo-preview" in (await site.get("/admin/logo")).body.decode()
+    ctx = {"store": "TRPAY UC", "user": None, "logo": logo}
+    top = shell(ctx, "", "")
+    assert f'<img class="brand__logo" src="{logo["url"]}" alt="TRPAY UC" width="900" height="180">' in top
+    assert "brand__mark" not in top
+
+    r = await site.post("/admin/logo", {}, body=form(b"<svg onload=alert(1)>"), content_type=multipart)
+    assert r.headers["Location"] == "/admin/logo?m=image_bad"
+    assert (await h.svc.runtime.store_logo())["url"] == logo["url"]  # the old one stays
+
+    r = await site.post("/admin/logo", {"csrf": token, "delete": "1"})
+    assert r.headers["Location"] == "/admin/logo?m=image_del"
+    assert await h.svc.runtime.store_logo() is None and (await site.get("/img/logo")).code == 404
+    top = shell({"store": "TRPAY UC", "user": None, "logo": None}, "", "")
+    assert '<span class="brand__mark" dir="ltr">TR</span><span dir="auto">TRPAY UC</span>' in top and "brand__logo" not in top
 
 
 async def _card(h, product_id: int) -> str:

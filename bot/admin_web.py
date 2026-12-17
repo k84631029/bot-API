@@ -1067,6 +1067,41 @@ class PackImages(_Admin):
         self.back(self.PATH, "image")
 
 
+class Logo(_Admin):
+    """The store's logo: top right of every page of the site, in place of the mark and the
+    name. Without one, the site shows them as before."""
+    PATH = "/admin/logo"
+
+    async def get(self) -> None:
+        logo = await self.s.runtime.store_logo()
+        hint = ('<p class="hint-box">يطلع الشعار فوق يمين كل صفحات الموقع بدل الحرفين واسم المتجر. '
+                'الأفضل صورة عرضية بخلفية شفافة (PNG أو WebP)، لين 8 ميجا. الأطراف الفاضية تنقص '
+                'لحالها والصورة تنضغط وتنشال منها البيانات المخفية. لو حذفته يرجع الاسم مثل قبل.</p>')
+        now = (f'<div class="logo-preview"><img src="{esc(logo["url"])}" alt="الشعار الحالي"></div>'
+               if logo else '<p class="muted">ما فيه شعار الحين: الموقع يعرض الحرفين واسم المتجر.</p>')
+        upload = (f'<form method="post" action="{self.PATH}" class="inline" enctype="multipart/form-data">'
+                  f'<input type="hidden" name="csrf" value="{esc(self.csrf)}">'
+                  f'<input type="file" name="image" accept="image/png,image/jpeg,image/webp" required style="width:220px">'
+                  f'<button class="btn btn--primary" type="submit">{"تغيير الشعار" if logo else "رفع الشعار"}</button></form>')
+        remove = A.post(self.PATH, self.csrf, "حذف الشعار", fields={"delete": "1"}, style="btn--danger") if logo else ""
+        self.page("شعار المتجر", A.panel("", hint) + A.panel("الشعار", now + '<div style="margin-top:14px">' + upload + " " + remove + "</div>"))
+
+    async def post(self) -> None:
+        if self.arg("delete") == "1":
+            await self.s.delete_logo()
+            await self.log("logo_delete", "")
+            return self.back(self.PATH, "image_del")
+        files = self.request.files.get("image") or []
+        if not files:
+            return self.back(self.PATH, "image_bad")
+        try:
+            await self.s.save_logo(files[0]["body"])
+        except ValueError:
+            return self.back(self.PATH, "image_bad")
+        await self.log("logo", "")
+        self.back(self.PATH, "image")
+
+
 class Image(RequestHandler):
     """Public: the game images the store pages show."""
 
@@ -1136,8 +1171,10 @@ def admin_routes(admin: AdminService, with_app_css: bool = False) -> list:
         (r"/admin/store", Store, kw),
         (r"/admin/store/image", StoreImage, kw),
         (r"/admin/pack-images", PackImages, kw),
+        (r"/admin/logo", Logo, kw),
         (rf"/img/{CAT}", Image, {"admin": admin}),
         (r"/img/(p\d{1,12})", Image, {"admin": admin}),
+        (r"/img/(logo)", Image, {"admin": admin}),
         (r"/s/admin\.css", Css, {"body": A.ADMIN_CSS}),
     ]
     from .admin_showcase import showcase_routes

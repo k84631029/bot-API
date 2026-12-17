@@ -123,6 +123,8 @@ details.more-box summary::-webkit-details-marker{display:none}
 .grow-select{height:44px;padding:0 10px;border:1px solid var(--line);border-radius:12px;background:var(--surface);font:inherit}
 .tbl td code{word-break:break-all}
 .tbl summary{white-space:nowrap;cursor:pointer}
+.logo-preview{display:inline-block;padding:14px 18px;border-radius:14px;background:#15110E}
+.logo-preview img{display:block;height:56px;width:auto;max-width:100%}
 """
 
 ADMIN_CSS_VERSION = hashlib.sha1(ADMIN_CSS.encode()).hexdigest()[:10]
@@ -162,6 +164,7 @@ TILES = [
     ("الدفع والمتجر", [
         ("/admin/payments", "💳", "الدفع الإلكتروني", "التشغيل والحدود والفواتير", "card"),
         ("/admin/store", "🛍️", "المتجر على الموقع", "الفتح والإغلاق وصور الألعاب", "bag"),
+        ("/admin/logo", "🏷️", "شعار المتجر", "فوق يمين الموقع بدل الاسم", "bag"),
     ]),
     ("النظام", [
         ("/admin/maintenance", "🛠️", "الصيانة", "إيقاف البيع مؤقتاً", "lock"),
