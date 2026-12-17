@@ -12,9 +12,10 @@ from datetime import datetime, timedelta, timezone
 from urllib.parse import quote
 
 from .own import is_balance_id, is_own_id
-from .shop_assets import APP_CSS, APP_JS
+from .shop_assets import APP_CSS, APP_JS, PHONE3D_JS
 
 ASSET_VERSION = hashlib.sha1((APP_CSS + APP_JS).encode()).hexdigest()[:10]
+PHONE3D_VERSION = hashlib.sha1(PHONE3D_JS.encode()).hexdigest()[:10]
 RIYADH = timezone(timedelta(hours=3))
 
 STATUS = {
@@ -350,95 +351,75 @@ def _shelf(cat: dict, money) -> str:
             f'<div class="shelf__row" role="list" aria-label="باقات {esc(cat["name"])}">{tickets}</div></div></li>')
 
 
-# The scroll moment on the home page: a route that draws itself while the visitor scrolls,
-# through the four things an order takes, with a coin riding it and a receipt filling in.
-# Without script it is a plain card in its finished state.
-HOWTO_STEPS = {
-    "id": (("اختر الباقة", "اختر اللعبة والباقة، وسعرها قدامك قبل لا تدفع."),
-           ("اكتب الآيدي", "آيدي اللاعب بس. ما نطلب كلمة سر ولا دخول لحسابك."),
-           ("ادفع", "بمدى أو Apple Pay أو من رصيد محفظتك."),
-           ("وصل الشحن", "ننفذ طلبك ونتابعه لين يكتمل، وحالته قدامك في طلباتي.")),
-    "service": (("اختر الباقة", "اختر اللعبة والباقة، وسعرها قدامك قبل لا تدفع."),
-                ("اكتب بياناتك", "اللي نحتاجه للطلب بس، وما نطلب كلمة سر."),
-                ("ادفع", "بمدى أو Apple Pay أو من رصيد محفظتك."),
-                ("نفذنا طلبك", "نشتغل على طلبك ونبلغك أول ما يخلص، وحالته في طلباتي.")),
-    "code": (("اختر الباقة", "اختر البطاقة أو الكود، وسعره قدامك قبل لا تدفع."),
-             ("أضفها للسلة", "تقدر تجمع أكثر من باقة وتدفعها مرة وحدة."),
-             ("ادفع", "بمدى أو Apple Pay أو من رصيد محفظتك."),
-             ("استلم الكود", "يطلع لك الكود في صفحة الطلب وفي طلباتي، تنسخه بضغطة.")),
-}
-# the route, in a 300×200 box: four stations around the prize in the middle
-HOWTO_STATIONS = ((262, 36), (48, 36), (48, 150), (262, 150))
-HOWTO_LEGS = ("M262 36C200 36 190 6 155 20S100 36 48 36", "M48 36C8 66 8 120 48 150", "M48 150C110 150 120 180 155 166S210 150 262 150")
+# «كذا يوصلك الشحن»: a 3D phone (WebGL, /s/phone3d.js) plays the store's own screens while
+# the visitor scrolls past: the game's real packs, the ID sheet, paying, the receipt. It sits
+# on the home page and on the PUBG game page. Without WebGL2, without script or with reduced
+# motion it is the four steps as a plain list.
+HOWTO_STEPS = (("اختر الباقة", "لكل باقة يوجد سعر."),
+               ("اكتب آيديك", "الشحن يتم على نفس الآيدي، لا تخطئ فيه."),
+               ("ادفع", "بمدى أو Apple Pay أو من رصيد محفظتك."),
+               ("الشحن فوري", "ويمكنك التحقق منه من قسم طلباتي."))
+HOWTO_SHORT = ("الباقة", "الآيدي", "الدفع", "الشحن")
+HOWTO_NOTES = ("لكل باقة يوجد سعر", "الشحن يتم على نفس الآيدي، لا تخطئ فيه",
+               "مدى أو Apple Pay أو من المحفظة", "الشحن فوري، تحقق منه من طلباتي")
+_PUBG = re.compile(r"pubg|ببجي|بوبجي|شدات|\buc\b", re.I)
+
+
+def _phone_packs(cat: dict) -> list[dict]:
+    """The packs the phone can show: topped up to a player ID, one at a time, a number in the name."""
+    return [p for p in cat["products"] if p.get("delivery") == "id" and p["qty_kind"] == "one"
+            and split_amount(p["name"])[0] and not is_balance_id(p["id"])]
+
+
+def is_pubg(cat: dict) -> bool:
+    return bool(_PUBG.search(" ".join([cat["name"]] + [p["name"] for p in cat["products"]])))
 
 
 def _howto_example(cats: list[dict]) -> tuple[dict, dict] | None:
-    """A real pack to walk through: one that tops up a player ID if the store has one,
-    with a number in its name; the second pack of its game, not the smallest. Never one
-    of the store's own balance codes: the card is about games."""
-    def picks(kind: str | None):
-        for cat in cats:
-            packs = [p for p in cat["products"] if split_amount(p["name"])[0] and not is_balance_id(p["id"])
-                     and (kind is None or p.get("delivery") == kind) and p["qty_kind"] == "one"]
-            if packs:
-                yield cat, packs[1] if len(packs) > 1 else packs[0]
-    for kind in ("id", "service", None):
-        for found in picks(kind):
-            return found
+    """A real pack to walk through on the home page: the second pack of the first game whose
+    packs top up a player ID (PUBG first when the store sells it), not the smallest."""
+    for cat in sorted(cats, key=lambda c: not is_pubg(c)):
+        packs = _phone_packs(cat)
+        if packs:
+            return cat, packs[1] if len(packs) > 1 else packs[0]
     return None
 
 
-def _howto(cats: list[dict], money) -> str:
-    found = _howto_example(cats)
-    if found is None:
-        return ""
-    cat, p = found
-    kind = p.get("delivery") if p.get("delivery") in HOWTO_STEPS else "code"
-    steps = HOWTO_STEPS[kind]
-    amount, unit = split_amount(p["name"])
-    count = amount.split(".")[0]
-    field = (p.get("fields") or ["ايدي اللاعب"])[0]
-    second = ((field, '<bdi dir="ltr">51••••••89</bdi>') if kind != "code"
-              else ("الكمية", '<bdi class="num">1</bdi>'))
-    rows = [("الباقة", f'<bdi>{esc(p["name"])}</bdi>'), (esc(second[0]), second[1]),
-            ("المبلغ", f'<bdi class="num" dir="rtl">{esc(money(p["price"]))}</bdi>')]
-    rows_html = "".join(f'<div class="howto__row on" data-row="{i}"><span>{k}</span><b>{v}</b></div>'
-                        for i, (k, v) in enumerate(rows))
-    done_word = "مكتمل" if kind != "service" else "تم التنفيذ"
-    rows_html += ('<div class="howto__row on" data-row="3"><span>الحالة</span>'
-                  f'<b class="howto__state" data-state>{icon("check")}<span data-state-text>{done_word}</span></b></div>')
-    ghost = "".join(f'<path d="{d}"/>' for d in HOWTO_LEGS)
-    legs = "".join(f'<path d="{d}" pathLength="1"/>' for d in HOWTO_LEGS)
-    dots = "".join(f'<circle class="on" cx="{x}" cy="{y}" r="8" data-dot="{i}"/>' for i, (x, y) in enumerate(HOWTO_STATIONS))
-    labels = "".join(
-        f'<span class="howto__stop on" data-stop="{i}" style="left:{x / 3:.2f}%;top:{(y - 34 if y < 100 else y + 22) / 2:.1f}%">{esc(t)}</span>'
-        for i, ((x, y), (t, _)) in enumerate(zip(HOWTO_STATIONS, steps)))
-    captions = esc(json.dumps([{"t": t, "b": b} for t, b in steps], ensure_ascii=False))
-    summary = "، ".join(t for t, _ in steps[:-1]) + "، و" + steps[-1][0] + "."
-    bars = "".join(f'<i class="on" data-bar="{i}"></i>' for i in range(len(steps)))
-    prize = (f'<b class="howto__count" dir="ltr"><span>+</span><span data-count="{esc(count)}">{esc(count)}</span></b>'
-             f'<small dir="auto">{esc(unit)}</small>') if count.isdigit() else icon("check")
+def _howto(cat: dict, pick: dict, money) -> str:
+    packs = _phone_packs(cat)
+    shown = packs[:4] if pick in packs[:4] else packs[:3] + [pick]
+    amount, unit = split_amount(pick["name"])
+    cfg = {
+        "game": cat["name"], "icon": cat.get("image") or "",
+        "packs": [{"n": split_amount(p["name"])[0], "name": p["name"], "price": money(p["price"]),
+                   "img": p.get("image") or ""} for p in shown],
+        "pick": shown.index(pick), "count": amount.split(".")[0],
+        "unit": "شدة" if re.fullmatch(r"\s*uc\s*", unit, re.I) else unit,
+        "field": (pick.get("fields") or ["ايدي اللاعب"])[0],
+        "steps": [list(s) for s in HOWTO_STEPS], "short": list(HOWTO_SHORT), "notes": list(HOWTO_NOTES),
+    }
+    rail = "".join(f'<li><i><b></b></i>{i + 1}. {esc(t)}</li>' for i, t in enumerate(HOWTO_SHORT))
+    steps = "".join(f'<li><b>{i + 1}</b><strong>{esc(t)}</strong><span>{esc(d)}</span></li>'
+                    for i, (t, d) in enumerate(HOWTO_STEPS))
     return f"""
-  <section class="howto" data-howto data-search-hide aria-labelledby="howto-t" data-steps="{captions}">
-    <div class="howto__pin">
-      <div class="howto__copy">
-        <div class="howto__top"><h2 id="howto-t">كذا يوصلك الشحن</h2><span class="howto__bars" aria-hidden="true">{bars}</span></div>
-        <p class="howto__say" aria-live="polite"><b data-say-t>أربع خطوات</b> <span data-say-b>{esc(summary)}</span></p>
-        <div class="howto__ticket" aria-label="مثال من المتجر">
-          <div class="howto__game">{app_icon(cat, "app-ic--sm")}<b dir="auto">{esc(cat["name"])}</b><small>مثال</small></div>
-          {rows_html}
-        </div>
-      </div>
-      <div class="howto__map" aria-hidden="true">
-        <svg viewBox="0 0 300 200" preserveAspectRatio="xMidYMid meet" focusable="false">
-          <g class="howto__ghost">{ghost}</g><g class="howto__legs">{legs}</g><g class="howto__dots">{dots}</g>
-          <g class="howto__coin" transform="translate(262 150)"><circle r="13"/><circle r="8.5"/></g>
-        </svg>
-        {labels}
-        <div class="howto__prize">{prize}</div>
+  <section class="h3d" data-h3d data-search-hide aria-labelledby="h3d-t" data-cfg="{esc(json.dumps(cfg, ensure_ascii=False))}">
+    <div class="h3d__head"><h2 id="h3d-t">كذا يوصلك الشحن</h2>
+      <p>اختر الباقة، اكتب الآيدي، ادفع، والشحن يوصلك فوراً.</p></div>
+    <div class="h3d__story" data-h3d-story>
+      <div class="h3d__stage">
+        <ol class="h3d__rail" aria-hidden="true">{rail}</ol>
+        <ol class="h3d__steps">{steps}</ol>
+        <div class="h3d__view" data-h3d-view hidden></div>
+        <p class="h3d__say" aria-live="polite"><b data-h3d-t></b><span data-h3d-b></span></p>
       </div>
     </div>
+    <script src="/s/phone3d.js?v={PHONE3D_VERSION}" defer></script>
   </section>"""
+
+
+def _home_howto(cats: list[dict], money) -> str:
+    found = _howto_example(cats)
+    return _howto(found[0], found[1], money) if found else ""
 
 
 def home(ctx: dict, cats: list[dict], money) -> str:
@@ -475,7 +456,7 @@ def home(ctx: dict, cats: list[dict], money) -> str:
   {hero}
   <section class="sec">{_head("الألعاب", "/games")}
     <ul class="gicons" role="list" data-searchable>{"".join(_gicon(c) for c in cats)}</ul></section>
-  {_howto(cats, money)}
+  {_home_howto(cats, money)}
   <section class="sec">{_head("الباقات والأسعار")}
     <ul class="shelves" role="list" data-searchable>{"".join(_shelf(c, money) for c in cats)}</ul></section>
   {_NO_MATCH}
@@ -683,6 +664,11 @@ def _game(ctx: dict, cat: dict, money, selected: int | None) -> str:
         {qty if place == "card" else ""}
         {notes}
         <p class="form-error" data-error role="alert"></p></div></section>"""
+    # the 3D walk-through under the packs, on the PUBG page (the provider's packs, topped up to an ID)
+    phone = ""
+    if in_sheet and is_pubg(cat) and _phone_packs(cat):
+        ids = _phone_packs(cat)
+        phone = _howto(cat, ids[1] if len(ids) > 1 else ids[0], money)
     # no rising entrance here: a moving page would carry the sheet with it instead of the screen
     body = f"""
 <div class="wrap page{"" if in_sheet else " rise"}">
@@ -703,6 +689,7 @@ def _game(ctx: dict, cat: dict, money, selected: int | None) -> str:
       <button class="btn btn--primary" type="submit" name="go" value="buy">{icon("bolt")}اشحن الحين</button>
     </div></div>
   </form>
+  {phone}
   {details}
 </div>
 {_SHEET}"""

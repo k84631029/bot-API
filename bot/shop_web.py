@@ -17,7 +17,7 @@ from .g4s import G4SError, G4SUnavailable
 from .catalog import category_key
 from .own import is_own_id
 from .shop import PLAYER_ID_LABEL, ShopError, ShopService, parse_code, parse_tg_id
-from .shop_assets import APP_CSS, APP_JS
+from .shop_assets import APP_CSS, APP_JS, PHONE3D_JS
 from .web import _Limiter
 
 log = logging.getLogger(__name__)
@@ -570,4 +570,5 @@ def shop_routes(shop: ShopService) -> list:
         (rf"/api/checkout/{tid}", CheckoutStateApi, kw),
         (r"/s/app\.css", Asset, {"body": APP_CSS, "content_type": "text/css; charset=utf-8"}),
         (r"/s/app\.js", Asset, {"body": APP_JS, "content_type": "application/javascript; charset=utf-8"}),
+        (r"/s/phone3d\.js", Asset, {"body": PHONE3D_JS, "content_type": "application/javascript; charset=utf-8"}),
     ]

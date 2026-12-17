@@ -775,27 +775,36 @@ async def test_quantity_and_details_on_the_game_page(env):
 
 
 async def test_home_walks_through_an_order_with_a_real_pack(env):
-    """The home page's scroll card uses a pack the store really sells (the second of its
-    game), says it is an example, and is left out when no pack has a number to count."""
+    """«كذا يوصلك الشحن»: a 3D phone on the home page and on the PUBG page, fed with the game's
+    real packs and prices (the second pack picked); left out while no pack tops up a player ID."""
     site, _ = env
     h = site.h
     own = h.svc.catalog.own
     page = (await site.get("/")).body.decode()
-    assert "data-howto" not in page
-
-    await own.create("تنين ماكس", "خدمات", Decimal("99"), Decimal("0"), "manual", ["يوزرك في اللعبة"])
-    assert "data-howto" not in (await site.get("/")).body.decode()  # no number in any pack name
+    assert "data-h3d" not in page
 
     for amount, price in [(60, "4.50"), (325, "21.00"), (660, "42.00")]:
         await own.create(f"{amount} شدة", "شدات ببجي", Decimal(price), Decimal("0"), "manual", ["ايدي اللاعب"])
     page = (await site.get("/")).body.decode()
-    assert 'data-howto data-search-hide' in page and 'data-count="325"' in page and "<bdi>325 شدة</bdi>" in page
-    assert "كذا يوصلك الشحن" in page and "اكتب بياناتك" in page and "مثال" in page and "ايدي اللاعب" in page
-    steps = json.loads(html.unescape(page.split('data-steps="', 1)[1].split('"', 1)[0]))
-    assert [s["t"] for s in steps] == ["اختر الباقة", "اكتب بياناتك", "ادفع", "نفذنا طلبك"]
+    assert "data-h3d" not in page  # the owner's own packs: no player ID top-up to walk through
+
+    await h.svc.repo.set_products_visible([18], True)
+    h.svc.runtime.invalidate()
+    page = (await site.get("/")).body.decode()
+    assert "data-h3d data-search-hide" in page and "كذا يوصلك الشحن" in page and "/s/phone3d.js?v=" in page
+    cfg = json.loads(html.unescape(page.split('data-cfg="', 1)[1].split('"', 1)[0]))
+    assert cfg["packs"][cfg["pick"]]["name"] == "UC 60" and cfg["count"] == "60" and cfg["unit"] == "شدة"
+    assert cfg["field"] == "ايدي الشحن" and cfg["packs"][0]["price"]
+    assert [s[0] for s in cfg["steps"]] == ["اختر الباقة", "اكتب آيديك", "ادفع", "الشحن فوري"]
+    assert "الشحن يتم على نفس الآيدي، لا تخطئ فيه." in page  # the plain list, for no WebGL
+    assert page.count("data-h3d ") == 1
     # what a shared link shows
     assert '<meta name="description" content="اشحن ألعابك من' in page and '<meta property="og:title"' in page
     from bot.catalog import category_key
+    pubg = (await site.get(f"/c/{category_key('PUBG Global ID UC')}")).body.decode()
+    assert "data-h3d data-search-hide" in pubg and pubg.index("data-h3d") > pubg.index('class="buybar"')
+    js = await site.get("/s/phone3d.js")
+    assert js.code == 200 and b"webgl2" in js.body and js.headers["Content-Type"].startswith("application/javascript")
     game = (await site.get(f"/c/{category_key('شدات ببجي')}")).body.decode()
     assert "3 باقات" in game and 'content="باقات شدات ببجي وأسعارها' in game
 
