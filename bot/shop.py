@@ -54,6 +54,8 @@ STATEMENT_KINDS = {       # the chips of «كشف الحساب» and the movemen
 STATEMENT_DAYS = {"7": 7, "30": 30, "90": 90}
 TRANSFER_TYPES = frozenset({"transfer_out", "transfer_in", "transfer_refund"})
 TRANSFERS_SHOWN = 100     # «التحويلات»: the newest sent and received
+SAVED_IDS = "saved_ids"   # user hash -> the customer's saved player IDs (encrypted)
+MAX_SAVED_IDS = 10
 
 
 def riyadh_day() -> str:
@@ -397,9 +399,13 @@ class ShopService:
     # -- cart ------------------------------------------------------------------------
     async def player_name(self, p: Product, values: list[str]) -> str:
         """PUBG name behind the player ID, for categories where the owner turned it on."""
-        if not values or not await self.runtime.name_check(category_key(p.category_name)):
+        if not values:
             return ""
-        key = values[0]
+        return await self._player_name(category_key(p.category_name), values[0])
+
+    async def _player_name(self, cat_key: str, key: str) -> str:
+        if not await self.runtime.name_check(cat_key):
+            return ""
         hit = self._names.get(key)
         if hit and time.monotonic() - hit[0] < NAME_CACHE_SECONDS:
             return hit[1]
@@ -927,6 +933,106 @@ class ShopService:
                     else f"/statement/xfer_in_{t.id}" if t.status == "approved" else "")
             out.append({"way": way, "transfer": t, "name": names[other], "link": link})
         return out
+
+    # -- 🎮 «آيدياتي المحفوظة»: player IDs kept to pick with one tap when buying ----------
+    async def id_games(self) -> dict[str, str]:
+        """{category key: name} of the games topped up to a player ID, as the store sells them now."""
+        try:
+            cats = await self.categories()
+        except (G4SError, G4SUnavailable):
+            return {}
+        return {c["key"]: c["name"] for c in cats if any(p.get("delivery") == "id" for p in c["products"])}
+
+    async def saved_ids(self, user: User) -> list[dict]:
+        """The customer's saved IDs: [{k, g (game key), v (the ID), l (label), n (player name), d (default)}]."""
+        doc = await self.repo.store.get(SAVED_IDS, user.hash)
+        return self._ids_of(user.hash, doc)
+
+    def _ids_of(self, uhash: str, doc: dict | None) -> list[dict]:
+        try:
+            raw = json.loads(self.repo._dec(SAVED_IDS, uhash, "items", (doc or {}).get("items_enc"), "[]"))
+        except (ValueError, TypeError):
+            return []
+        out = []
+        for i in raw if isinstance(raw, list) else []:
+            if isinstance(i, dict) and PLAYER_ID.fullmatch(str(i.get("v", ""))):
+                out.append({"k": str(i.get("k", "")), "g": str(i.get("g", "")), "v": str(i["v"]),
+                            "l": str(i.get("l", ""))[:20], "n": str(i.get("n", ""))[:40], "d": bool(i.get("d"))})
+        return out
+
+    async def saved_for(self, user: User | None, cat_key: str) -> list[dict]:
+        """A game's saved IDs to offer in its purchase sheet: the default first, none that are blocked."""
+        if user is None:
+            return []
+        items = [i for i in await self.saved_ids(user) if i["g"] == cat_key]
+        items = [i for i in items if not await self.repo.is_player_blocked(i["v"])]
+        return sorted(items, key=lambda i: not i["d"])
+
+    async def saved_page(self, user: User) -> dict:
+        items = await self.saved_ids(user)
+        for i in items:
+            i["blocked"] = await self.repo.is_player_blocked(i["v"])
+        return {"items": items, "games": await self.id_games(), "max": MAX_SAVED_IDS}
+
+    async def saved_op(self, user: User, data: dict) -> dict:
+        """Add, rename, make default or delete a saved ID. Raises ShopError with the reason."""
+        op = str(data.get("op") or "")
+        label = " ".join(str(data.get("label") or "").split())[:20]
+        k = str(data.get("k") or "")[:16]
+        extra: dict = {}
+        if op == "add":
+            games = await self.id_games()
+            game = str(data.get("game") or "")[:20]
+            if game not in games:
+                raise ShopError("اختر اللعبة.")
+            value = "".join(ch for ch in str(data.get("value") or "").translate(_AR_DIGITS) if ch.isdigit())[:20]
+            if not PLAYER_ID.fullmatch(value):
+                raise ShopError("ادخل الايدي بشكل صحيح")
+            if await self.repo.first_blocked([value]) is not None:
+                raise ShopError("هذا الآيدي محظور ولا يمكن الشحن له")
+            try:
+                extra["n"] = await self._player_name(game, value)
+            except Exception:  # the name is a nicety; the ID is saved without it
+                extra["n"] = ""
+            extra.update(g=game, v=value)
+        elif op not in ("rename", "default", "del"):
+            raise ShopError("طلب غير صالح.")
+
+        async def fn(tx: Tx):
+            items = self._ids_of(user.hash, await tx.get(SAVED_IDS, user.hash))
+            if op == "add":
+                if any(i["g"] == extra["g"] and i["v"] == extra["v"] for i in items):
+                    return "dup"
+                if len(items) >= MAX_SAVED_IDS:
+                    return "full"
+                first = not any(i["g"] == extra["g"] for i in items)
+                items.append({"k": secrets.token_hex(4), "l": label, "d": first, **extra})
+            else:
+                mine = next((i for i in items if i["k"] == k), None)
+                if mine is None:
+                    return "missing"
+                if op == "rename":
+                    mine["l"] = label
+                elif op == "default":
+                    for i in items:
+                        if i["g"] == mine["g"]:
+                            i["d"] = i is mine
+                else:
+                    items.remove(mine)
+                    same = [i for i in items if i["g"] == mine["g"]]
+                    if mine["d"] and same:
+                        same[0]["d"] = True
+            tx.set(SAVED_IDS, user.hash, {
+                "items_enc": self.repo._enc(SAVED_IDS, user.hash, "items", json.dumps(items, ensure_ascii=False)),
+                "updated_at": utcnow()})
+            return "ok"
+
+        result = await self.repo.store.run_transaction(fn)
+        errors = {"dup": "هذا الآيدي محفوظ من قبل.", "full": f"وصلت الحد: {MAX_SAVED_IDS} آيديات. احذف واحد أول.",
+                  "missing": "ما لقينا هذا الآيدي، حدّث الصفحة."}
+        if result != "ok":
+            raise ShopError(errors[result])
+        return {"ok": True}
 
     # -- receipts: what the customer sees after paying ---------------------------------
     async def _receipt(self, user: User, checkout_id: str, quote: Quote, method: str,

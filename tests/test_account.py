@@ -188,3 +188,58 @@ async def test_transfer_from_the_website(env):  # noqa: F811
     assert f'href="/statement/xfer_in_{tid}"' in theirs and ">وصل<" in theirs
     again = (await site.get("/transfer", me)).body.decode()
     assert f'href="/transfer?to={OWNER}"' in again and "باقي لك اليوم 9 من 10" in again
+
+
+async def test_saved_player_ids(env):  # noqa: F811
+    from bot.catalog import category_key
+
+    site, _ = env
+    h = site.h
+    await h.svc.repo.set_products_visible([18], True)
+    h.svc.runtime.invalidate()
+    key = category_key("PUBG Global ID UC")
+    me = await _signed_in(site)
+    assert 'href="/ids"' in (await site.get("/account", me)).body.decode()
+    page = (await site.get("/ids", me)).body.decode()
+    assert "ما عندك آيديات محفوظة" in page and f'name="game" value="{key}"' in page and "0 من 10" in page
+
+    async def op(**body):
+        return await _post(site, me, "/api/ids", body)
+
+    assert (await op(op="add", game=key, label="أنا", value="12ab"))[1]["error"] == "ادخل الايدي بشكل صحيح"
+    assert "اختر اللعبة" in (await op(op="add", game="nope", label="", value="5123456789"))[1]["error"]
+    assert (await op(op="add", game=key, label="أنا", value="٥١٢٣٤٥٦٧٨٩")) == (200, {"ok": True})  # Arabic digits
+    assert (await op(op="add", game=key, label="أخوي", value="5234567891"))[0] == 200
+    assert "محفوظ من قبل" in (await op(op="add", game=key, label="", value="5123456789"))[1]["error"]
+    items = await h.app.bot_data["shop"].saved_ids(await h.svc.repo.get_user(CUSTOMER))
+    assert [(i["l"], i["v"], i["d"]) for i in items] == [("أنا", "5123456789", True), ("أخوي", "5234567891", False)]
+    me_k, bro_k = items[0]["k"], items[1]["k"]
+
+    page = (await site.get("/ids", me)).body.decode()
+    assert "PUBG Global ID UC" in page and "الافتراضي" in page and f'href="/c/{key}?id=5234567891"' in page
+    game = (await site.get(f"/c/{key}", me)).body.decode()
+    assert 'data-use-id="5123456789"' in game and 'data-use-id="5234567891"' in game
+    assert 'data-id placeholder="مثال: 5123456789" value="5123456789"' in game  # the default is filled in
+    game = (await site.get(f"/c/{key}?id=5234567891", me)).body.decode()
+    assert 'value="5234567891"' in game and 'value="5123456789"' not in game
+    assert "data-use-id" not in (await site.get(f"/c/{key}")).body.decode()  # signed out: nothing saved
+    other = await _signed_in(site, OWNER)
+    assert "data-use-id" not in (await site.get(f"/c/{key}", other)).body.decode()
+    assert "ما لقينا" in (await _post(site, other, "/api/ids", {"op": "del", "k": me_k}))[1]["error"]
+
+    assert (await op(op="default", k=bro_k))[0] == 200
+    assert (await op(op="rename", k=bro_k, label="  أخوي   محمد "))[0] == 200
+    items = await h.app.bot_data["shop"].saved_ids(await h.svc.repo.get_user(CUSTOMER))
+    assert [(i["l"], i["d"]) for i in items] == [("أنا", False), ("أخوي محمد", True)]
+    assert (await op(op="del", k=bro_k))[0] == 200
+    items = await h.app.bot_data["shop"].saved_ids(await h.svc.repo.get_user(CUSTOMER))
+    assert [(i["v"], i["d"]) for i in items] == [("5123456789", True)]  # the one left is the default now
+
+    await h.svc.repo.block_player("5123456789", OWNER)
+    assert "محظور" in (await site.get("/ids", me)).body.decode()
+    assert "data-use-id" not in (await site.get(f"/c/{key}", me)).body.decode()
+    assert "محظور" in (await op(op="add", game=key, label="", value="5123456789"))[1]["error"]
+    for n in range(9):
+        assert (await op(op="add", game=key, label="", value=f"700000000{n}"))[0] == 200
+    assert "وصلت الحد" in (await op(op="add", game=key, label="", value="7999999999"))[1]["error"]
+    assert "وصلت الحد" in (await site.get("/ids", me)).body.decode()

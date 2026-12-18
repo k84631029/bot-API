@@ -16,7 +16,7 @@ from . import shop_pages as P
 from .g4s import G4SError, G4SUnavailable
 from .catalog import category_key
 from .own import is_own_id
-from .shop import PLAYER_ID_LABEL, ShopError, ShopService, parse_code, parse_tg_id
+from .shop import PLAYER_ID, PLAYER_ID_LABEL, ShopError, ShopService, parse_code, parse_tg_id
 from .shop_assets import APP_CSS, APP_JS, PHONE3D_JS
 from .web import _Limiter
 from .activity import client_ip
@@ -134,6 +134,11 @@ class _Shop(RequestHandler):
             self.html(P.message(self.ctx(), "المتجر مغلق حالياً", "تقدر تطلب من البوت مباشرة.", "bag", link), 503)
         return True
 
+    def _prefill(self) -> str:
+        """?id=: a player ID to put in the purchase sheet (from «اشحن له» on a saved ID)."""
+        value = self.get_query_argument("id", "")[:20]
+        return value if PLAYER_ID.fullmatch(value) else ""
+
     def need_login(self) -> bool:
         if self.user is not None:
             return False
@@ -181,7 +186,8 @@ class CategoryPage(_Shop):
         if cat is None:
             return self.html(P.message(self.ctx(), "القسم غير موجود", "يمكن انشال أو تغيّر اسمه.",
                                        "apps", ("/games", "كل الألعاب")), 404)
-        self.html(P.category(self.ctx(), cat, self.shop.money))
+        self.html(P.category(self.ctx(), cat, self.shop.money, await self.shop.saved_for(self.user, cat["key"]),
+                             self._prefill()))
 
 
 class ProductPage(_Shop):
@@ -196,7 +202,8 @@ class ProductPage(_Shop):
             return self.html(P.message(self.ctx(), "المنتج غير متوفر", "اختر باقة ثانية.", "box",
                                        ("/games", "كل الألعاب")), 404)
         info, cat = found
-        self.html(P.product(self.ctx(), info, cat, self.shop.money))
+        self.html(P.product(self.ctx(), info, cat, self.shop.money, await self.shop.saved_for(self.user, cat["key"]),
+                            self._prefill()))
 
 
 class CartPage(_Shop):
@@ -340,6 +347,14 @@ class MovementPage(_Shop):
         if found is None:
             return self.redirect("/statement")
         self.html(P.movement(self.ctx(), found, self.shop.money))
+
+
+class IdsPage(_Shop):
+    """🎮 «آيدياتي المحفوظة»."""
+    async def get(self) -> None:
+        if self.limited("pages") or self.need_login():
+            return
+        self.html(P.ids_page(self.ctx(), await self.shop.saved_page(self.user)))
 
 
 class TransferPage(_Shop):
@@ -555,6 +570,21 @@ class TopupApi(_Api):
             self.json({"error": str(exc)}, 400)
 
 
+class IdsApi(_Api):
+    async def post(self) -> None:
+        if self.limited("quote", as_json=True):
+            return
+        data = self.body_json()
+        if data is None:
+            return
+        if self.user is None:
+            return self.json({"error": "سجّل دخول أول."}, 401)
+        try:
+            self.json(await self.shop.saved_op(self.user, data))
+        except ShopError as exc:
+            self.json({"error": str(exc)}, 400)
+
+
 class TransferApi(_Api):
     async def post(self) -> None:
         if self.limited("xfer", as_json=True):
@@ -618,6 +648,8 @@ def shop_routes(shop: ShopService) -> list:
         (r"/orders/?", OrdersPage, kw),
         (r"/account/?", AccountPage, kw),
         (r"/statement/?", StatementPage, kw),
+        (r"/ids/?", IdsPage, kw),
+        (r"/api/ids", IdsApi, kw),
         (r"/transfer/?", TransferPage, kw),
         (r"/transfer/confirm/?", TransferConfirmPage, kw),
         (r"/transfers/?", TransfersPage, kw),

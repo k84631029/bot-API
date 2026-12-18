@@ -589,7 +589,21 @@ def _shown(kind: str, now: str) -> str:
     return f' data-show-for="{kind}"' + ("" if kind == now else " hidden")
 
 
-def _game(ctx: dict, cat: dict, money, selected: int | None) -> str:
+def _saved_chips(saved: list[dict], now: str) -> str:
+    """The customer's saved IDs for this game, above the ID field: one tap fills it."""
+    if not saved:
+        return ""
+    chips = "".join(
+        f'<button class="who sids__one" type="button" data-use-id="{esc(i["v"])}">'
+        f'<span class="who__av" style="--c:{color_of(i["v"])}">{esc(initials(i["l"] or i["v"]))}</span>'
+        f'<span class="sids__t"><bdi>{esc(i["l"] or "آيدي محفوظ")}</bdi><small dir="ltr">{esc(i["v"])}</small></span></button>'
+        for i in saved)
+    return (f'<div class="sids"{_shown("id", now)}><div class="sids__h"><span>آيدياتك المحفوظة</span>'
+            f'<a href="/ids">إدارة</a></div><div class="sids__list">{chips}</div></div>')
+
+
+def _game(ctx: dict, cat: dict, money, selected: int | None, saved: list[dict] | None = None,
+          prefill: str = "") -> str:
     products = cat["products"]  # in the owner's order (or from the cheapest)
     pick = next((p for p in products if p["id"] == selected), products[0] if products else None)
     mode, size, place = cat.get("name_mode", "auto"), cat.get("name_size", "m"), cat.get("qty_place", "card")
@@ -600,14 +614,16 @@ def _game(ctx: dict, cat: dict, money, selected: int | None) -> str:
     now = pick.get("delivery", "id") if pick else "id"
     kinds = [k for k in DELIVERY if any(p.get("delivery", "id") == k for p in products)]
     fields = ""
+    prefill = prefill or next((i["v"] for i in saved or [] if i["d"]), "")
     if pick:
         for i, label in enumerate(pick["fields"]):
             player_id = i == 0 and now == "id"  # the provider's player ID: digits; the owner's fields: their own words
             kind = (' maxlength="15" inputmode="numeric" pattern="[0-9]*" dir="ltr" data-id' if player_id
                     else ' maxlength="120" dir="auto"')
             hint = "مثال: 5123456789" if player_id else label
+            value = f' value="{esc(prefill)}"' if player_id and prefill else ""
             fields += (f'<label class="field"><span>{esc(label)}</span><input name="f{i}" required '
-                       f'autocomplete="off"{kind} placeholder="{esc(hint)}"></label>')
+                       f'autocomplete="off"{kind} placeholder="{esc(hint)}"{value}></label>')
     single = pick is None or pick["qty_kind"] == "one"
     bare = not fields and (single or place != "card")  # nothing to fill in the card: it is just the note
     qty = f'<div data-qty{" hidden" if single else ""}><input type="hidden" name="qty" value="1"></div>'
@@ -633,7 +649,7 @@ def _game(ctx: dict, cat: dict, money, selected: int | None) -> str:
           <h2 class="sheet__t" id="isheet-t">{titles}</h2>
           <div class="isheet__pick"><span class="isheet__pic" data-isheet-pic></span>
             <span class="isheet__what"><b dir="auto" data-isheet-name></b><small data-isheet-price></small></span></div>
-          <div class="isheet__card{" is-bare" if bare else ""}" data-buy-card><div data-fields-box>{fields}</div>
+          <div class="isheet__card{" is-bare" if bare else ""}" data-buy-card>{_saved_chips(saved or [], now)}<div data-fields-box>{fields}</div>
             {qty if place != "packs" else ""}</div>
           {notes}
           <p class="form-error" data-error role="alert"></p>
@@ -680,12 +696,12 @@ def _game(ctx: dict, cat: dict, money, selected: int | None) -> str:
     return shell(ctx, cat["name"], body, "games", desc=f"باقات {cat['name']} وأسعارها في {ctx['store']}، والدفع بمدى أو Apple Pay أو من رصيدك.")
 
 
-def category(ctx: dict, cat: dict, money) -> str:
-    return _game(ctx, cat, money, None)
+def category(ctx: dict, cat: dict, money, saved: list[dict] | None = None, prefill: str = "") -> str:
+    return _game(ctx, cat, money, None, saved, prefill)
 
 
-def product(ctx: dict, info: dict, cat: dict, money) -> str:
-    return _game(ctx, cat, money, info["id"])
+def product(ctx: dict, info: dict, cat: dict, money, saved: list[dict] | None = None, prefill: str = "") -> str:
+    return _game(ctx, cat, money, info["id"], saved, prefill)
 
 
 def _failed_box(failed: dict | None, money, what: str) -> str:
@@ -1108,7 +1124,8 @@ def account(ctx: dict, user, money, transfers_on: bool = False) -> str:
     groups = [
         ("المحفظة", [("/statement", "receipt", "كشف الحساب", "كل حركات محفظتك، الداخل والطالع"),
                      ("/transfers", "swap", "التحويلات", "اللي أرسلتها واللي وصلتك")]),
-        ("الشحن", [("/orders", "box", "طلباتي", "حالة طلباتك وأكوادك")]),
+        ("الشحن", [("/ids", "gamepad", "آيدياتي المحفوظة", "تختار منها بضغطة وقت الشراء"),
+                   ("/orders", "box", "طلباتي", "حالة طلباتك وأكوادك")]),
         ("المساعدة", help_items),
     ]
     xfer = (f'<a class="btn btn--sm btn--ghost" href="/transfer">{icon("swap")}تحويل رصيد</a>' if transfers_on else "")
@@ -1341,6 +1358,64 @@ def transfers_page(ctx: dict, rows: list[dict], which: str, money) -> str:
   {listing}
 </div>"""
     return shell(ctx, "التحويلات", body, "account")
+
+
+def ids_page(ctx: dict, data: dict) -> str:
+    """«آيدياتي المحفوظة»: the customer's player IDs by game, with a form to add one."""
+    games, items = data["games"], data["items"]
+    groups: dict[str, list[dict]] = {}
+    for i in items:
+        groups.setdefault(i["g"], []).append(i)
+    sections = []
+    for key, rows in groups.items():
+        lis = []
+        for i in sorted(rows, key=lambda r: not r["d"]):
+            star = '<span class="sid__def">الافتراضي</span>' if i["d"] else ""
+            bad = '<span class="sid__bad">محظور</span>' if i.get("blocked") else ""
+            name = f'<small>اسم اللاعب: <bdi>{esc(i["n"])}</bdi></small>' if i["n"] else ""
+            topup = ("" if i.get("blocked") or key not in games else
+                     f'<a class="btn btn--sm btn--primary" href="/c/{esc(key)}?id={esc(i["v"])}">{icon("bolt")}اشحن له</a>')
+            lis.append(f"""<li class="sid" data-sid="{esc(i["k"])}">
+  <div class="sid__row"><span class="who__av" style="--c:{color_of(i["v"])}">{esc(initials(i["l"] or i["v"]))}</span>
+    <span class="sid__t"><b><bdi>{esc(i["l"] or "آيدي محفوظ")}</bdi>{star}{bad}</b>
+      <small dir="ltr" class="num">{esc(i["v"])}</small>{name}</span>{topup}</div>
+  <details class="sid__more"><summary>{icon("edit")}تعديل</summary>
+    <div class="sid__edit"><label class="field"><span>الاسم</span>
+      <input name="label" value="{esc(i["l"])}" maxlength="20" autocomplete="off" placeholder="مثال: أنا، أخوي"></label>
+      <div class="sid__acts"><button class="btn btn--sm" type="button" data-sid-op="rename">حفظ الاسم</button>
+        {"" if i["d"] else '<button class="btn btn--sm" type="button" data-sid-op="default">اجعله الافتراضي</button>'}
+        <button class="btn btn--sm btn--quiet sid__del" type="button" data-sid-op="del">{icon("trash")}حذف</button></div>
+      <p class="form-error" data-error role="alert"></p></div></details></li>""")
+        sections.append(f'<section class="menu"><h2 class="menu__h"><bdi>{esc(games.get(key, "لعبة غير متوفرة حالياً"))}</bdi></h2>'
+                        f'<ul class="sids-list" role="list">{"".join(lis)}</ul></section>')
+    if not games:
+        add = '<p class="muted">ما فيه ألعاب تنشحن بالآيدي في المتجر الحين.</p>'
+    elif len(items) >= data["max"]:
+        add = f'<p class="hint">{icon("alert")}<span>وصلت الحد: {data["max"]} آيديات. احذف واحد عشان تضيف غيره.</span></p>'
+    else:
+        if len(games) == 1:
+            game = f'<input type="hidden" name="game" value="{esc(next(iter(games)))}">'
+        else:
+            opts = "".join(f'<option value="{esc(k)}">{esc(n)}</option>' for k, n in games.items())
+            game = f'<label class="field"><span>اللعبة</span><select name="game">{opts}</select></label>'
+        add = f"""<form class="sid-add" data-sid-add novalidate>
+    <h2 class="menu__h">إضافة آيدي</h2>
+    <div class="card sid-add__card">{game}
+      <label class="field"><span>الاسم (اختياري)</span><input name="label" maxlength="20" autocomplete="off" placeholder="مثال: أنا، أخوي"></label>
+      <label class="field"><span>آيدي اللاعب</span><input name="value" required autocomplete="off" maxlength="15" inputmode="numeric" pattern="[0-9]*" dir="ltr" data-id placeholder="مثال: 5123456789"></label>
+      <p class="form-error" data-error role="alert"></p>
+      <button class="btn btn--primary btn--block" type="submit">{icon("plus")}حفظ الآيدي</button></div>
+  </form>"""
+    empty = (f'<div class="empty">{icon("gamepad")}<p>ما عندك آيديات محفوظة للحين. احفظ آيدي اللعب حقك وحقوق أهلك، '
+             f'وتختاره بضغطة وقت الشراء.</p></div>') if not items else ""
+    body = f"""
+<div class="wrap page narrow rise">
+  <div class="page__bar">{_back("/account", "رجوع لحسابي")}<h1 class="page__title">آيدياتي المحفوظة</h1></div>
+  <p class="muted sid-count">{len(items)} من {data["max"]} آيديات</p>
+  {empty}{"".join(sections)}
+  {add}
+</div>"""
+    return shell(ctx, "آيدياتي المحفوظة", body, "account")
 
 
 TRANSFER_STATES = {"pending": ("بانتظار موافقة المتجر", "wait"), "approved": ("وصل", "ok"),

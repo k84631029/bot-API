@@ -720,6 +720,38 @@ p{margin:0}
 .who__av{display:grid;place-items:center;width:32px;height:32px;border-radius:50%;background:var(--c,#5B2B82);color:#fff;font-size:13px;font-weight:700}
 .xfers{margin-top:16px}
 .mv--off{opacity:.7}
+/* 🎮 saved IDs: chips in the purchase sheet, and their own page */
+.sids{display:grid;gap:8px;margin-bottom:4px}
+.sids__h{display:flex;align-items:center;justify-content:space-between;font-size:13px;color:var(--muted)}
+.sids__h a{color:var(--primary);font-weight:600;min-height:32px;display:inline-flex;align-items:center}
+.sids__list{display:flex;gap:8px;overflow-x:auto;scrollbar-width:none;margin:0 -2px;padding:2px}
+.sids__list::-webkit-scrollbar{display:none}
+.sids__one{cursor:pointer;height:50px;text-align:start}
+.sids__one[aria-pressed=true]{border-color:var(--primary);background:var(--primary-tint)}
+.sids__t{display:grid;line-height:1.25}
+.sids__t small{color:var(--muted);font-size:12.5px;font-weight:500}
+.sids-list{list-style:none;margin:0;padding:0;display:grid;gap:10px}
+.sid{border-radius:var(--r-card);background:var(--surface);border:1px solid var(--line);box-shadow:var(--shadow)}
+.sid__row{display:flex;align-items:center;gap:12px;padding:12px 14px}
+.sid__row .who__av{width:42px;height:42px;font-size:15px;flex:none}
+.sid__t{flex:1;min-width:0;display:grid}
+.sid__t b{display:flex;align-items:center;flex-wrap:wrap;gap:6px;font:600 16px/24px var(--f-text)}
+.sid__t small{color:var(--muted);font-size:13px;line-height:20px}
+.sid__t small.num{font:600 14px/20px var(--f-num);color:var(--ink-2);justify-self:start}
+.sid__def,.sid__bad{display:inline-flex;align-items:center;height:22px;padding:0 8px;border-radius:var(--r-pill);font-size:12px;font-weight:600}
+.sid__def{background:var(--accent-tint);color:var(--gold)}
+.sid__bad{background:var(--bad-bg);color:var(--bad)}
+.sid__more{border-top:1px solid var(--line)}
+.sid__more summary{display:flex;align-items:center;gap:6px;min-height:44px;padding:0 14px;cursor:pointer;color:var(--muted);font-size:14px;list-style:none}
+.sid__more summary::-webkit-details-marker{display:none}
+.sid__more summary .ic{width:16px;height:16px}
+.sid__more[open] summary{color:var(--primary)}
+.sid__edit{display:grid;gap:10px;padding:0 14px 14px}
+.sid__acts{display:flex;flex-wrap:wrap;gap:8px}
+.sid__del{color:var(--bad)}
+.sid-count{margin:-6px 0 6px;font-size:14px}
+.sid-add{margin-top:26px}
+.sid-add__card{gap:12px}
 .mv__n .badge--ok{color:var(--ok)}
 .mv__n .badge--wait{color:var(--warn)}
 .mv__n .badge--bad{color:var(--bad)}
@@ -1543,6 +1575,42 @@ APP_JS = r"""
       if (d._status === 401) { location.href = "/login?next=/transfer"; return; }
       if (d.error) { xf.disabled = false; xf.classList.remove("busy"); if (err) err.textContent = d.error; return; }
       location.href = d.url;
+    });
+  });
+
+  // 🎮 saved IDs: a tap puts one in the ID field; add, rename, default and delete on «آيدياتي المحفوظة»
+  document.addEventListener("click", function (e) {
+    var b = e.target.closest && e.target.closest("[data-use-id]");
+    if (!b) return;
+    var box = b.closest("[data-buy-card]") || document, f = box.querySelector("[data-id]");
+    if (!f) return;
+    f.value = b.getAttribute("data-use-id");
+    f.dispatchEvent(new Event("input", { bubbles: true }));
+    box.querySelectorAll("[data-use-id]").forEach(function (x) { x.setAttribute("aria-pressed", String(x === b)); });
+  });
+  var sadd = document.querySelector("[data-sid-add]");
+  if (sadd) sadd.addEventListener("submit", function (e) {
+    e.preventDefault();
+    var err = sadd.querySelector("[data-error]"), v = sadd.elements.value.value;
+    if (!ID_OK.test(v)) { err.textContent = "ادخل الايدي بشكل صحيح"; sadd.elements.value.focus(); return; }
+    var btn = sadd.querySelector("[type=submit]"); btn.classList.add("busy"); err.textContent = "";
+    api("/api/ids", { op: "add", game: sadd.elements.game.value, label: sadd.elements.label.value, value: v }).then(function (d) {
+      btn.classList.remove("busy");
+      if (d._status === 401) { location.href = "/login?next=/ids"; return; }
+      if (d.error) { err.textContent = d.error; return; }
+      location.reload();
+    });
+  });
+  document.querySelectorAll("[data-sid-op]").forEach(function (b) {
+    b.addEventListener("click", function () {
+      var li = b.closest("[data-sid]"), op = b.getAttribute("data-sid-op"), err = li.querySelector("[data-error]");
+      if (op === "del" && !b.hasAttribute("data-armed")) { b.setAttribute("data-armed", ""); b.lastChild.textContent = "اضغط مرة ثانية للحذف"; return; }
+      b.classList.add("busy"); err.textContent = "";
+      api("/api/ids", { op: op, k: li.getAttribute("data-sid"), label: (li.querySelector("[name=label]") || {}).value || "" }).then(function (d) {
+        b.classList.remove("busy");
+        if (d.error) { err.textContent = d.error; return; }
+        location.reload();
+      });
     });
   });
 
