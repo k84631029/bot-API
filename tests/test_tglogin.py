@@ -774,6 +774,33 @@ async def test_quantity_and_details_on_the_game_page(env):
     assert await h.svc.catalog.own.stock(pid) == 0
 
 
+async def test_the_login_page_sends_back_to_this_site_only(env):
+    """/login?next=…: after signing in, back to a page of this site. //other.site and
+    /\\other.site (which browsers read as //other.site) go home instead."""
+    site, _ = env
+    for bad in ("//evil.example", "/%5Cevil.example", "/%5C%5Cevil.example", "https://evil.example"):
+        page = (await site.get(f"/login?next={bad}")).body.decode()
+        assert 'data-next="/"' in page, bad
+    assert 'data-next="/orders"' in (await site.get("/login?next=/orders")).body.decode()
+    js = (await site.get("/s/app.js")).body.decode()
+    assert r'location.href = /^\/(?![\/\\])[^\\]*$/.test(n) ? n : "/";' in js
+
+
+def test_limits_and_logs_use_cloudflare_s_ip_not_the_visitor_s_headers():
+    """X-Forwarded-For and X-Real-Ip come from the visitor through Render; Cloudflare's
+    CF-Connecting-IP can't be set by them. The limits key on it."""
+    from types import SimpleNamespace
+
+    from bot.activity import client_ip
+
+    def h(headers, remote="10.0.0.9"):
+        return SimpleNamespace(request=SimpleNamespace(headers=headers, remote_ip=remote))
+
+    assert client_ip(h({"CF-Connecting-IP": "203.0.113.7", "X-Real-Ip": "1.2.3.4"})) == "203.0.113.7"
+    assert client_ip(h({"X-Real-Ip": "1.2.3.4", "X-Forwarded-For": "5.6.7.8"})) == "10.0.0.9"
+    assert client_ip(h({"CF-Connecting-IP": "not an ip"})) == "10.0.0.9"
+
+
 async def test_the_pubg_page_walks_through_an_order_with_its_real_packs(env):
     """«كذا يوصلك الشحن» sits on the PUBG page only: the 3D phone's script and data, fed with
     the game's real packs and prices (the second pack picked). Never on the home page."""

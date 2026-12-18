@@ -1486,7 +1486,7 @@ APP_JS = r"""
         b.disabled = false; b.classList.remove("busy");
         if (!d.ok) { er.textContent = d.error || "تعذّر الدخول."; return; }
         var n = auth.dataset.next || "/";
-        location.href = n.charAt(0) === "/" && n.charAt(1) !== "/" ? n : "/";
+        location.href = /^\/(?![\/\\])[^\\]*$/.test(n) ? n : "/";  // this site's paths only: no //x, no /\x
       });
     });
   }

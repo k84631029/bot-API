@@ -278,6 +278,20 @@ async def test_customer_cannot_toggle_visibility(h):
     assert await h.svc.runtime.visible_products() == frozenset({18, 365})  # unchanged
 
 
+async def test_strangers_cant_see_a_customer_with_user(h):
+    """/user shows a customer's card (name, balance, orders): the owner's only. Before,
+    anyone who sent /user with an ID or a @username got it."""
+    await h.text(CUSTOMER, "/start")
+    await h.svc.repo.adjust_balance(CUSTOMER, Decimal("140.10"), "owner_credit")
+    await h.text(STRANGER, "/start")
+    before = len(h.tg.sent(STRANGER))
+    await h.text(STRANGER, f"/user {CUSTOMER}")
+    await h.text(STRANGER, "/user @u222222222")
+    assert h.tg.sent(STRANGER)[before:] == []  # not a word back
+    await h.text(OWNER, f"/user {CUSTOMER}")
+    assert "140.10" in h.tg.last_text(OWNER)  # the owner still has it
+
+
 async def test_owner_credit_with_buttons(h):
     await h.text(CUSTOMER, "/start")
     await h.press(OWNER, "a:cr")

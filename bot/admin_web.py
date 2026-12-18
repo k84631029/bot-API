@@ -23,6 +23,7 @@ from .shop_assets import APP_CSS
 from .shop_pages import esc, when
 from .stats import ROWS, collect, periods
 from .web import _Limiter
+from .activity import client_ip
 
 log = logging.getLogger(__name__)
 
@@ -82,7 +83,7 @@ class _Admin(RequestHandler):
         return bool(source) and urlparse(source).netloc == self.request.host
 
     async def prepare(self) -> None:
-        if not self.limits["pages"].allow(self.request.remote_ip or "?"):
+        if not self.limits["pages"].allow(client_ip(self)):
             self.set_status(429)
             self.finish("طلبات كثيرة، انتظر دقيقة.")
             return
@@ -157,7 +158,7 @@ class Login(_Admin):
         self.finish(A.login("id", tg_login=self.tg_login))
 
     async def post(self) -> None:
-        if not self.limits["login"].allow(self.request.remote_ip or "?"):
+        if not self.limits["login"].allow(client_ip(self)):
             return self._login("id", "", "طلبات كثيرة، انتظر دقيقة.")
         raw = self.get_body_argument("tg", "")
         tg_id = parse_tg_id(raw)
@@ -181,7 +182,7 @@ class LoginVerify(_Admin):
     public = True
 
     async def post(self) -> None:
-        if not self.limits["verify"].allow(self.request.remote_ip or "?"):
+        if not self.limits["verify"].allow(client_ip(self)):
             self.set_header("Content-Type", "text/html; charset=utf-8")
             return self.finish(A.login("id", "", "محاولات كثيرة، انتظر دقيقة.", self.tg_login))
         tg_id = parse_tg_id(self.get_body_argument("tg", ""))

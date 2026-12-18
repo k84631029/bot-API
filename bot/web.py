@@ -167,7 +167,7 @@ class _Base(RequestHandler):
         self.write(resp.body)
 
     def limited(self, per_minute_key: str = "pages") -> bool:
-        if self.ctx["limits"][per_minute_key].allow(self.request.remote_ip or "?"):
+        if self.ctx["limits"][per_minute_key].allow(activity.client_ip(self)):
             return False
         self.send(Response(429, pages.message_page(icon="⏳", title="طلبات كثيرة",
                                                     text="انتظر دقيقة وحاول مرة ثانية.",

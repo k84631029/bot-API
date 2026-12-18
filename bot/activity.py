@@ -15,15 +15,25 @@ from __future__ import annotations
 
 import logging
 
+from tornado import netutil
+
 log = logging.getLogger("activity")
 
 _QUIET_OK = ("/s/", "/favicon", "/img/")  # assets: logged only when they fail
 
 
+def client_ip(handler) -> str:
+    """The visitor's IP for limits and logs. Render sits behind Cloudflare, which writes
+    CF-Connecting-IP itself; X-Forwarded-For and X-Real-Ip pass through from the visitor
+    and could be anything, so they are not trusted (Tornado's own remote_ip reads them)."""
+    ip = (handler.request.headers.get("CF-Connecting-IP") or "").strip()
+    if ip and netutil.is_valid_ip(ip):
+        return ip[:45]
+    return (handler.request.remote_ip or "-")[:45]
+
+
 def _ip(handler) -> str:
-    h = handler.request.headers
-    ip = h.get("CF-Connecting-IP") or (h.get("X-Forwarded-For") or "").split(",")[0].strip()
-    return (ip or handler.request.remote_ip or "-")[:45]
+    return client_ip(handler)
 
 
 def _who(handler) -> str:

@@ -7,6 +7,7 @@ from tornado.web import RequestHandler
 
 from . import admin_pages as A
 from . import shop_pages as P
+from .activity import client_ip
 from .admin_web import COOKIE as ADMIN_COOKIE
 from .shop_web import COOKIE as SHOP_COOKIE
 from .tglogin import TelegramLogin, TelegramLoginError, check_button, claim_button, safe_next
@@ -58,7 +59,7 @@ class _Auth(RequestHandler):
 class Start(_Auth):
     async def get(self) -> None:
         purpose = "admin" if self.get_query_argument("to", "") == "admin" else "shop"
-        if not self.limits["start"].allow(self.request.remote_ip or "?"):
+        if not self.limits["start"].allow(client_ip(self)):
             return self.fail(purpose, "طلبات كثيرة، انتظر دقيقة.", 429)
         if (purpose == "admin" and self.admin is None) or (purpose == "shop" and self.shop is None):
             return self.fail(purpose, "الدخول غير متاح.", 404)
@@ -70,7 +71,7 @@ class Start(_Auth):
 
 class Callback(_Auth):
     async def get(self) -> None:
-        if not self.limits["finish"].allow(self.request.remote_ip or "?"):
+        if not self.limits["finish"].allow(client_ip(self)):
             return self.fail("shop", "طلبات كثيرة، انتظر دقيقة.", 429)
         cookie_state = self.get_cookie(STATE_COOKIE, "")
         self.clear_cookie(STATE_COOKIE, path=STATE_PATH)
@@ -112,7 +113,7 @@ class Button(_Auth):
     async def get(self, where: str) -> None:
         purpose = "admin" if where == "admin" else "shop"
         landing = "/wallet" if where == "wallet" else "/"
-        if not self.limits["finish"].allow(self.request.remote_ip or "?"):
+        if not self.limits["finish"].allow(client_ip(self)):
             return self.fail(purpose, "طلبات كثيرة، انتظر دقيقة.", 429)
         service = self.admin if purpose == "admin" else self.shop
         if service is None:

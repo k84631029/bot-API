@@ -19,6 +19,8 @@ from .own import is_own_id
 from .shop import PLAYER_ID_LABEL, ShopError, ShopService, parse_code, parse_tg_id
 from .shop_assets import APP_CSS, APP_JS, PHONE3D_JS
 from .web import _Limiter
+from .activity import client_ip
+from .tglogin import safe_next
 
 log = logging.getLogger(__name__)
 
@@ -108,7 +110,7 @@ class _Shop(RequestHandler):
         self.finish(json.dumps(data, ensure_ascii=False, default=str))
 
     def limited(self, key: str, as_json: bool = False) -> bool:
-        if self.limits[key].allow(self.request.remote_ip or "?"):
+        if self.limits[key].allow(client_ip(self)):
             return False
         if as_json:
             self.json({"error": "طلبات كثيرة، انتظر دقيقة."}, 429)
@@ -217,9 +219,7 @@ class LoginPage(_Shop):
     async def get(self) -> None:
         if self.limited("pages"):
             return
-        target = self.get_argument("next", "/")
-        if not target.startswith("/") or target.startswith("//"):
-            target = "/"
+        target = safe_next(self.get_argument("next", "/"), "/")  # no //other.site, no /\\other.site
         if self.user is not None:
             return self.redirect(target)
         self.html(P.login(self.ctx(), target))
@@ -279,7 +279,7 @@ class VerifyPage(_Shop):
         if self.user is None:  # sign in first, then straight back to the result
             back = "/v?" + urlencode({"n": "".join(ch for ch in number if ch.isdigit())[:12], "check": "1"})
             return self.redirect("/login?" + urlencode({"next": back}))
-        result = await self.shop.verify(number, self.user.telegram_id, self.request.remote_ip or "")
+        result = await self.shop.verify(number, self.user.telegram_id, client_ip(self))
         await self._show(number, result)
 
     async def get(self) -> None:

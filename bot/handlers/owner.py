@@ -315,6 +315,7 @@ async def lookup_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None
                 disable_web_page_preview=True)
 
 
+@owner_only
 async def user_info(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     if not context.args:
         await reply(update, "الاستخدام: <code>/user ID</code> أو <code>/user @يوزر</code>")
