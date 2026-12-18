@@ -35,16 +35,8 @@ MAX_CODES_AT_ONCE = 1000
 MAX_CODE_LEN = 500
 
 
-BAL_BASE = 990_000_000  # balance codes (balance.py): BAL_BASE + the code's value
-BAL_TOP = BAL_BASE + 1_000_000
-
-
 def is_own_id(product_id: int) -> bool:
     return int(product_id) >= OWN_BASE
-
-
-def is_balance_id(product_id: int) -> bool:
-    return BAL_BASE <= int(product_id) < BAL_TOP
 
 
 def clean_max_qty(raw) -> int:
@@ -69,7 +61,7 @@ class OwnProduct:
 
     @property
     def available(self) -> bool:
-        return self.active and (self.kind in ("manual", "balance") or self.stock > 0)
+        return self.active and (self.kind == "manual" or self.stock > 0)
 
     def as_product(self) -> Product:
         many = self.max_qty > 1 and self.kind in KINDS
@@ -85,7 +77,6 @@ class OwnCatalog:
         self.ttl = ttl_seconds
         self._items: dict[int, OwnProduct] = {}
         self._loaded_at = float("-inf")
-        self.balance = None  # balance.BalanceCodes: sold beside these, in their own category
 
     def invalidate(self) -> None:
         self._loaded_at = float("-inf")
@@ -110,8 +101,6 @@ class OwnCatalog:
                           active=bool(d.get("active", True)), stock=stock, max_qty=clean_max_qty(d.get("max_qty", 1)))
 
     async def get(self, pid: int, fresh: bool = False) -> OwnProduct | None:
-        if is_balance_id(pid):
-            return await self.balance.get(pid) if self.balance is not None else None
         if fresh:
             d = await self.repo.store.get(OWN_PRODUCTS, str(pid))
             if d is None:
@@ -120,11 +109,7 @@ class OwnCatalog:
         return (await self.items()).get(pid)
 
     async def _for_sale(self) -> dict[int, OwnProduct]:
-        """The owner's products and, when on, the balance codes."""
-        items = dict(await self.items())
-        if self.balance is not None:
-            items.update(await self.balance.items())
-        return items
+        return dict(await self.items())
 
     async def products(self) -> list[Product]:
         return [p.as_product() for p in (await self._for_sale()).values()]

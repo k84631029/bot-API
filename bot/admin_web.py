@@ -1188,10 +1188,6 @@ def admin_routes(admin: AdminService, with_app_css: bool = False) -> list:
         from .admin_own import own_routes
 
         routes += own_routes(kw)
-        if admin.catalog.own.balance is not None:
-            from .admin_balance import balance_routes
-
-            routes += balance_routes(kw)
     if with_app_css:
         routes.append((r"/s/app\.css", Css, {"body": APP_CSS}))
     return routes

@@ -387,62 +387,42 @@ async def test_receipt_orders_page_and_stock_limit(env):
     assert (await get(f"/receipt/{cid}", other)).headers.get("Location") == "/orders"
 
 
-async def test_balance_code_from_the_store(env):
-    """🎟️ Bought in the store with the wallet, shown on the receipt with a copy
-    button, used by someone else from «حسابي»."""
-    import json as _json
+async def code_product(h, price: str, count: int = 30) -> int:
+    """One of the owner's own products that hands over a code at once (a gift card)."""
+    own = h.svc.catalog.own
+    pid = await own.create(f"بطاقة {price}", "بطاقات", Decimal(price), Decimal("0"), "instant", [])
+    await own.add_codes(pid, "\n".join(f"TR-{price}-{i:04d}" for i in range(count)))
+    return pid
 
-    from bot.balance import BAL_BASE
 
+async def test_no_balance_codes_anywhere(env):
+    """Balance codes are gone: nothing to buy, no box to type one in, no API for it."""
     site, _ = env
     h = site.h
     shop = h.app.bot_data["shop"]
-    await h.svc.repo.adjust_balance(CUSTOMER, Decimal("60"), "owner_credit")
-    [cat] = [c for c in await shop.categories() if c["name"] == "أكواد الرصيد"]
-    assert [p["price"] for p in cat["products"]] == [Decimal(v) for v in (10, 25, 50, 100)]
-
-    user = await h.svc.repo.get_user(CUSTOMER)
-    cid = "77777777-7777-4777-8777-777777777777"
-    items = [{"pid": BAL_BASE + 50, "qty": 1, "values": []}]
-    result = await shop.checkout(user, items, str((await shop.quote(items)).total), "wallet", cid)
-    assert result["state"] == "done"
+    assert all(c["name"] != "أكواد الرصيد" for c in await shop.categories())
     me = cookie_of(await site.get("/auth/tg/shop?" + tapped(CUSTOMER)), "trs")
-    page = (await site.get(f"/receipt/{cid}", me)).body.decode()
-    order = (await h.svc.repo.orders_for_user(CUSTOMER, limit=1))[0]
-    code = order.replay[0]
-    assert f'data-copy="{code}"' in page and "أهديه" in page
-
-    other = cookie_of(await site.get("/auth/tg/shop?" + tapped(OWNER)), "trs")
-    account = (await site.get("/account", other)).body.decode()
-    assert "data-redeem" in account and "شحن بكود" in account
-
-    async def redeem(cookie, value):
-        r = await site.client.fetch(site.url + "/api/redeem", method="POST", raise_error=False,
-                                    body=_json.dumps({"code": value}),
-                                    headers={"Cookie": cookie, "Content-Type": "application/json",
-                                             "X-Requested-With": "tr", "Origin": site.url})
-        return r.code, _json.loads(r.body)
-
-    assert await redeem("", code) == (401, {"error": "سجّل دخول أول."})
-    status, body = await redeem(other, code)
-    assert status == 200 and "50.00" in body["value_text"]
-    assert (await h.svc.repo.get_user(OWNER)).balance == Decimal("50")
-    status, body = await redeem(other, code)
-    assert status == 400 and "مستخدم من قبل" in body["error"]
-    assert "شحن بكود" in (await site.get("/account", other)).body.decode()
+    for path in ("/", "/account", "/wallet"):
+        r = await site.get(path, me)
+        page = r.body.decode()
+        assert r.code == 200 and "data-redeem" not in page and "كود رصيد" not in page and "شحن بكود" not in page
+    r = await site.client.fetch(site.url + "/api/redeem", method="POST", raise_error=False, body="{}",
+                                headers={"Cookie": me, "Content-Type": "application/json",
+                                         "X-Requested-With": "tr", "Origin": site.url})
+    assert r.code == 404
+    assert b"/api/redeem" not in (await site.get("/s/app.js")).body
 
 
 async def test_card_payment_for_a_cart_is_not_a_wallet_top_up(env):
     """Paying a cart by card: the card pays the cart, the code is delivered, and
     the customer is not told their wallet was topped up (it was not, in the end)."""
-    from bot.balance import BAL_BASE
     from tests.test_payments import signed
 
     site, _ = env
     h = site.h
     shop = h.app.bot_data["shop"]
     user = await h.svc.repo.get_user(CUSTOMER)
-    items = [{"pid": BAL_BASE + 25, "qty": 1, "values": []}]
+    items = [{"pid": await code_product(h, "25"), "qty": 1, "values": []}]
     cid = "99999999-9999-4999-8999-999999999999"
     result = await shop.checkout(user, items, str((await shop.quote(items)).total), "card", cid)
     tid = result["url"].rsplit("/", 1)[1]
@@ -516,14 +496,13 @@ async def test_cart_paid_without_a_notice_is_placed_when_asked(env):
     """A cart paid by card whose notice is lost: back from the payment page the
     store asks EdfaPay, and the order is placed (once)."""
     from bot import web
-    from bot.balance import BAL_BASE
     from tests.test_payments import VALID_FORM
 
     site, _ = env
     h = site.h
     shop = h.app.bot_data["shop"]
     user = await h.svc.repo.get_user(CUSTOMER)
-    items = [{"pid": BAL_BASE + 10, "qty": 1, "values": []}]
+    items = [{"pid": await code_product(h, "10"), "qty": 1, "values": []}]
     cid = "34343434-3434-4434-8434-343434343434"
     tid = (await shop.checkout(user, items, "10", "card", cid))["url"].rsplit("/", 1)[1]
     await web.pay(h.pay, tid, VALID_FORM)
@@ -623,13 +602,12 @@ async def test_my_orders_ten_at_a_time_and_each_order_page(env):
     import json as _json
     import re
 
-    from bot.balance import BAL_BASE
 
     site, _ = env
     h = site.h
     shop = h.app.bot_data["shop"]
     await h.svc.repo.adjust_balance(OWNER, Decimal("600"), "owner_credit")
-    items = [{"pid": BAL_BASE + 10, "qty": 1, "values": []}]
+    items = [{"pid": await code_product(h, "10"), "qty": 1, "values": []}]
     for i in range(25):
         user = await h.svc.repo.get_user(OWNER)
         result = await shop.checkout(user, items, "10", "wallet", f"{i:08d}-0000-4000-8000-000000000000")
@@ -674,14 +652,13 @@ async def test_my_orders_ten_at_a_time_and_each_order_page(env):
 
 async def test_an_order_paid_by_card_says_so_on_its_page(env):
     from bot import web
-    from bot.balance import BAL_BASE
     from tests.test_payments import VALID_FORM, signed
 
     site, _ = env
     h = site.h
     shop = h.app.bot_data["shop"]
     user = await h.svc.repo.get_user(CUSTOMER)
-    items = [{"pid": BAL_BASE + 10, "qty": 1, "values": []}]
+    items = [{"pid": await code_product(h, "10"), "qty": 1, "values": []}]
     tid = (await shop.checkout(user, items, "10", "card", "78787878-7878-4878-8878-787878787878"))["url"].rsplit("/", 1)[1]
     await web.pay(h.pay, tid, VALID_FORM)
     raw, sig = signed(f"{tid}-1", amount="10.00")
@@ -696,7 +673,6 @@ async def test_an_older_card_order_still_shows_card(env):
     """An order paid by card before orders kept their checkout: its page still
     finds how it was paid (from the receipts)."""
     from bot import web
-    from bot.balance import BAL_BASE
     from bot.repo import ORDERS
     from tests.test_payments import VALID_FORM, signed
 
@@ -704,7 +680,7 @@ async def test_an_older_card_order_still_shows_card(env):
     h = site.h
     shop = h.app.bot_data["shop"]
     user = await h.svc.repo.get_user(CUSTOMER)
-    items = [{"pid": BAL_BASE + 10, "qty": 1, "values": []}]
+    items = [{"pid": await code_product(h, "10"), "qty": 1, "values": []}]
     tid = (await shop.checkout(user, items, "10", "card", "89898989-8989-4989-8989-898989898989"))["url"].rsplit("/", 1)[1]
     await web.pay(h.pay, tid, VALID_FORM)
     raw, sig = signed(f"{tid}-1", amount="10.00")
@@ -952,3 +928,28 @@ async def test_the_cart_lines_carry_their_game_picture_and_quantity(env):
     assert pack["game"] == "شدات ببجي" and pack["delivery"] == "id" and pack["qty_kind"] == "one" and pack["image"] == ""
     assert code["game"] == "هدايا" and code["delivery"] == "code"
     assert (code["qty_kind"], code["qty_min"], code["qty_max"]) == ("range", 1, 5)
+
+
+async def test_an_old_balance_code_order_still_shows(env):
+    """Orders from when balance codes were sold keep their page, in «طلباتي» and in the bot."""
+    from bot.repo import ORDERS
+
+    site, _ = env
+    h = site.h
+    shop = h.app.bot_data["shop"]
+    await h.svc.repo.adjust_balance(CUSTOMER, Decimal("10"), "owner_credit")
+    items = [{"pid": await code_product(h, "10"), "qty": 1, "values": []}]
+    user = await h.svc.repo.get_user(CUSTOMER)
+    assert (await shop.checkout(user, items, "10", "wallet", "12121212-1212-4212-8212-121212121212"))["state"] == "done"
+    [order] = await h.svc.repo.orders_for_user(CUSTOMER, limit=1)
+    doc = await h.svc.repo.store.get(ORDERS, order.uuid)
+    doc.update(product_id=990_000_010, product_name="كود رصيد 10")  # as the old code orders were
+    await h.svc.repo.store.set(ORDERS, order.uuid, doc)
+    me = cookie_of(await site.get("/auth/tg/shop?" + tapped(CUSTOMER)), "trs")
+    assert "كود رصيد 10" in (await site.get("/orders", me)).body.decode()
+    page = await site.get(f"/order/{order.uuid}", me)
+    assert page.code == 200 and order.replay[0] in page.body.decode()
+    await h.press(CUSTOMER, "m:ord")
+    [button] = [b for b in h.tg.last_buttons(CUSTOMER) if "كود رصيد 10" in b["text"]]
+    await h.press(CUSTOMER, button["callback_data"])
+    assert "كود رصيد 10" in h.tg.last_text(CUSTOMER) and order.replay[0] in h.tg.last_text(CUSTOMER)

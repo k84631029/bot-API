@@ -11,7 +11,7 @@ import re
 from datetime import datetime, timedelta, timezone
 from urllib.parse import quote
 
-from .own import is_balance_id, is_own_id
+from .own import is_own_id
 from .shop_assets import APP_CSS, APP_JS, PHONE3D_JS
 
 ASSET_VERSION = hashlib.sha1((APP_CSS + APP_JS).encode()).hexdigest()[:10]
@@ -366,7 +366,7 @@ _PUBG = re.compile(r"pubg|ببجي|بوبجي|شدات|\buc\b", re.I)
 def _phone_packs(cat: dict) -> list[dict]:
     """The packs the phone can show: topped up to a player ID, one at a time, a number in the name."""
     return [p for p in cat["products"] if p.get("delivery") == "id" and p["qty_kind"] == "one"
-            and split_amount(p["name"])[0] and not is_balance_id(p["id"])]
+            and split_amount(p["name"])[0]]
 
 
 def is_pubg(cat: dict) -> bool:
@@ -426,11 +426,6 @@ def home(ctx: dict, cats: list[dict], money) -> str:
         body = (f'<div class="wrap home rise">{hero}'
                 f'<div class="empty">{icon("box")}<p>ما فيه منتجات معروضة حالياً. ارجع قريب.</p></div></div>')
         return shell(ctx, "", body, "home")
-    codes = ""
-    if any(is_balance_id(p["id"]) for c in cats for p in c["products"]):
-        codes = (f'<a class="codecard" href="/account#redeem">{icon("ticket")}'
-                 f'<span><b>عندك كود رصيد؟</b><small>اكتبه في حسابك، وينضاف مبلغه لمحفظتك.</small></span>'
-                 f'{icon("chevron", "flip")}</a>')
     bot = ctx.get("bot_username") or ""
     help_line = (f'<p>تحتاج مساعدة؟ <a href="https://t.me/{esc(bot)}" target="_blank" rel="noopener">'
                  f'كلمنا في تيليجرام</a></p>') if bot else ""
@@ -442,7 +437,6 @@ def home(ctx: dict, cats: list[dict], money) -> str:
   <section class="sec">{_head("الباقات والأسعار")}
     <ul class="shelves" role="list" data-searchable>{"".join(_shelf(c, money) for c in cats)}</ul></section>
   {_NO_MATCH}
-  {codes}
   <footer class="foot">{help_line}
     <nav aria-label="روابط"><a href="/v">تحقق من إيصال</a><a href="/terms">الشروط والأحكام</a><a href="/refund">سياسة الاسترداد</a></nav>
     <p class="foot__mark{" foot__mark--latin" if ctx["store"].isascii() else ""}" aria-hidden="true"><span data-fit dir="auto">{esc(ctx["store"])}</span></p></footer>
@@ -809,9 +803,6 @@ def order_card(o, money, params_of, flatten, art: dict | None = None, own: bool 
                 kind = "التسليم" if chr(10) in value else "الكود"
                 extra += (f'<div class="codebox"><span class="codebox__label">{kind}</span>'
                           f'<b dir="auto" class="mono">{esc(value)}</b>{_copy(value)}</div>')
-            if is_balance_id(o.product_id):
-                extra += ('<p class="ocard__hint">🎟️ اشحن فيه محفظتك من «حسابي» أو من البوت، أو أهديه لأحد. '
-                          'يستخدم مرة وحدة وما ينتهي.</p>')
         else:
             extra = f'<p class="ocard__note">{icon("check")}رد المزود: <span dir="auto">{esc(flatten(o.replay))}</span></p>'
     elif o.status == "reject":
@@ -1089,25 +1080,10 @@ def verify_page(ctx: dict, number: str, who: tuple[str, int] | None, result: dic
     return shell(ctx, "تحقق من إيصال", body, "")
 
 
-def redeem_form() -> str:
-    """🎟️ Top up the wallet with a balance code (account and wallet pages)."""
-    return f"""
-  <form class="sec redeem" id="redeem" data-redeem novalidate>
-    {_head("شحن بكود رصيد")}
-    <p class="muted redeem__hint">عندك كود رصيد؟ اكتبه هنا وينضاف مبلغه لمحفظتك.</p>
-    <div class="redeem__row">
-      <input name="code" autocomplete="off" autocapitalize="characters" spellcheck="false" dir="ltr"
-             placeholder="TR-XXXX-XXXX-XXXX" aria-label="كود الرصيد" maxlength="40">
-      <button class="btn btn--primary" type="submit">شحن</button>
-    </div>
-    <p class="form-error" data-error role="alert"></p>
-  </form>"""
-
-
 def account(ctx: dict, user, money) -> str:
     topup = f'<a class="btn btn--primary btn--sm" href="/wallet">{icon("plus")}اشحن رصيدك</a>'
     body = f"""
-<div class="wrap page rise">
+<div class="wrap page narrow rise">
   <h1 class="page__title">حسابي</h1>
   <div class="acct">
     <div class="wallet-card">
@@ -1116,7 +1092,6 @@ def account(ctx: dict, user, money) -> str:
       <small><bdi>{esc(user.first_name or "")}</bdi> <bdi dir="ltr">#{user.telegram_id}</bdi></small>
       {topup}
     </div>
-    {redeem_form()}
   </div>
   <div class="acct-links">
     <a class="btn btn--block" href="/orders">{icon("box")}طلباتي</a>
@@ -1158,7 +1133,6 @@ def wallet(ctx: dict, user, money, presets: list, low, high, enabled: bool, fail
     <small>ينضاف لنفس محفظتك في البوت، وتشتري فيه من البوت أو الموقع.</small>
   </div>
   {form}
-  {redeem_form()}
 </div>"""
     return shell(ctx, "شحن الرصيد", body, "account")
 

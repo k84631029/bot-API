@@ -4,7 +4,7 @@ from __future__ import annotations
 from . import admin_pages as A
 from .admin_web import _Admin, _who
 from .money import InvalidAmount, parse_user_amount
-from .own import KINDS, MAX_CODES_AT_ONCE, MAX_FIELDS, MAX_QTY, OwnCatalog, clean_max_qty, is_balance_id, is_own_id
+from .own import KINDS, MAX_CODES_AT_ONCE, MAX_FIELDS, MAX_QTY, OwnCatalog, clean_max_qty, is_own_id
 from .shop_pages import esc, when
 
 KIND_NAMES = {"instant": "⚡ تسليم فوري (أكواد)", "manual": "✋ تسليم يدوي"}
@@ -95,8 +95,7 @@ class OwnProducts(_Own):
 
 class OwnProductPage(_Own):
     async def _item(self, pid: str):
-        item = (await self.own.get(int(pid), fresh=True)
-                if is_own_id(int(pid)) and not is_balance_id(int(pid)) else None)
+        item = await self.own.get(int(pid), fresh=True) if is_own_id(int(pid)) else None
         if item is None:
             self.back("/admin/own", "notfound")
         return item

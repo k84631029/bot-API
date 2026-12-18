@@ -123,7 +123,12 @@ async def test_topup_moved_to_the_website(p):
     assert "من الموقع" in text and "Apple Pay" in text
     buttons = p.tg.last_buttons(CUSTOMER)
     assert buttons[0]["login_url"]["url"] == f"{BASE}/auth/tg/wallet"
-    assert [b.get("callback_data") for b in buttons[1:]][:2] == ["m:code", "y:m"]
+    assert [b.get("callback_data") for b in buttons[1:]][:1] == ["y:m"]
+    assert all(b.get("callback_data") != "m:code" for b in buttons)  # no «شحن بكود» any more
+    await p.press(CUSTOMER, "m:code")  # an old «شحن بكود» button still in the chat
+    assert "من الموقع" in p.tg.last_text(CUSTOMER)
+    await p.press(CUSTOMER, "m:bal")
+    assert all(b.get("callback_data") != "m:code" for b in p.tg.last_buttons(CUSTOMER))
     before = len(await p.svc.repo.recent_topups(5))
     for old in ("y:a:50", "y:o"):  # buttons from before the move
         await p.press(CUSTOMER, old)

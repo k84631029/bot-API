@@ -21,7 +21,7 @@ from ..orders import OrderService
 from ..payments import PaymentService
 from ..ratelimit import RateLimiter
 from ..repo import Order, Repo
-from ..own import is_balance_id, is_own_id
+from ..own import is_own_id
 
 BTN_PRODUCTS = "🛒 المنتجات"
 BTN_BALANCE = "💰 رصيدي"
@@ -238,10 +238,7 @@ def order_text(order: Order, s: Services, detailed: bool = False) -> str:
             lines.append(f"{esc(param_label(order, i, key))}: <code>{esc(value)}</code>")
         if order.player_name:
             lines.append(f"اسم اللاعب: {esc(order.player_name)}")
-        if order.status == "accept" and order.replay and is_balance_id(order.product_id):
-            lines.append(f"🎟️ الكود: <code>{esc(_flatten(order.replay))}</code>\n"
-                         "اشحن فيه من «➕ شحن الرصيد» ← «🎟️ شحن بكود»، أو أهديه لأحد. يستخدم مرة وحدة وما ينتهي.")
-        elif order.status == "accept" and order.replay:
+        if order.status == "accept" and order.replay:
             lines.append(f"الرد: <code>{esc(_flatten(order.replay))}</code>")
     return "\n".join(lines)
 

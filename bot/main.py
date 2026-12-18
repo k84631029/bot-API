@@ -28,7 +28,6 @@ from .jobs import (cleanup_job, daily_report_job, invoice_messages_job, make_not
 from .stats import RIYADH
 from .orders import OrderService
 from . import activity
-from .balance import BalanceCodes
 from .own import OwnCatalog
 from .payments import PaymentService
 from .ratelimit import RateLimiter
@@ -138,12 +137,6 @@ def build_app(settings: Settings, store: Store | None = None, api: G4SClient | N
     orders = OrderService(repo, api, catalog, runtime, notify_user, alert_owner)
     own = OwnCatalog(repo)  # the owner's own products, beside the provider's
     catalog.own = runtime.own = orders.own = own
-    own.balance = BalanceCodes(repo)  # 🎟️ wallet credit sold as codes
-
-    async def tell(telegram_id: int, text: str) -> None:
-        await app.bot.send_message(telegram_id, text)
-
-    own.balance.send = tell
     orders.notify_manual = functools.partial(owner.send_manual_order, app)
     app.bot_data["svc"] = Services(
         settings=settings, repo=repo, api=api, catalog=catalog, runtime=runtime, orders=orders,

@@ -206,15 +206,6 @@ p{margin:0}
 .tk--more{place-content:center;justify-items:center;background:var(--sunk);border-style:dashed;text-align:center}
 .tk--more::before,.tk--more::after{display:none}
 .tk--more b{font:700 22px/28px var(--f-num);color:var(--primary)}
-/* a balance code: a dashed ticket that leads to the account page */
-.codecard{display:grid;grid-template-columns:auto 1fr auto;gap:14px;align-items:center;margin-top:34px;padding:16px 18px;
-  border-radius:var(--r-card);background:var(--sunk);border:1.5px dashed var(--line-2);transition:border-color .15s,background-color .15s}
-.codecard>.ic:first-child{width:26px;height:26px;color:var(--primary)}
-.codecard span{display:grid}
-.codecard b{font:700 16px/24px var(--f-text)}
-.codecard small{color:var(--muted);font-size:13px;line-height:20px}
-.codecard>.ic:last-child{width:18px;height:18px;color:var(--primary)}
-.codecard:hover{border-color:var(--primary);background:var(--primary-tint)}
 .foot{display:grid;justify-items:center;gap:10px;margin-top:36px;padding-top:22px;border-top:1px solid var(--line);
   text-align:center;color:var(--muted);font-size:14px;line-height:22px}
 .foot a{color:var(--primary);font-weight:600}
@@ -671,17 +662,6 @@ p{margin:0}
 .paybad__txt{flex:1 1 200px}
 .paybad .btn{flex:1 0 100%}
 @media (min-width:600px){.paybad{flex-wrap:nowrap}.paybad .btn{flex:none}}
-/* top up with a code */
-.redeem{padding:18px;border-radius:var(--r-card);background:var(--surface);border:1px solid var(--line);box-shadow:var(--shadow)}
-.redeem .head{margin-bottom:4px}
-.redeem__hint{margin:0 0 12px;font-size:14px;line-height:22px}
-.redeem__row{display:flex;gap:8px}
-.redeem__row input{flex:1;min-width:0;height:52px;padding:0 14px;border:1.5px dashed var(--line-2);border-radius:14px;
-  background:var(--sunk);color:var(--ink);font:600 16px/1 var(--f-code);letter-spacing:.06em;text-transform:uppercase;transition:border-color .15s,background-color .15s}
-.redeem__row input:focus{outline:none;border-style:solid;border-color:var(--primary);background:var(--surface)}
-.redeem__row input::placeholder{color:#958373;letter-spacing:.03em}
-.redeem__row .btn{flex:none;min-height:52px;padding:0 22px}
-.redeem .form-error{margin-top:8px}
 
 /* account: the wallet is a dark card with a copper edge */
 .wallet-card{position:relative;overflow:hidden;display:grid;gap:4px;padding:22px;border-radius:22px;
@@ -698,7 +678,6 @@ p{margin:0}
 .wallet-card .btn--primary{background:#E08A4C;border-color:#E08A4C;color:#2A1E16;box-shadow:none}
 .wallet-card .btn--primary:hover{background:#EFA06A;border-color:#EFA06A}
 .acct{display:grid;gap:18px}
-.acct .redeem{margin-top:0}
 .acct-links{display:grid;gap:10px;margin-top:24px}
 .ledger{list-style:none;margin:0;padding:0 16px;background:var(--surface);border-radius:var(--r-card);box-shadow:var(--shadow)}
 .ledger li{display:grid;grid-template-columns:1fr auto;gap:2px 12px;padding:12px 0}
@@ -834,7 +813,6 @@ p{margin:0}
   .shelves>li{padding:22px 0;border-bottom:1px solid var(--line)}
   .shelf__row{flex-wrap:wrap;margin:16px 0 0;padding:0;overflow:visible}
   .tk{width:calc((100% - 30px)/4)}
-  .codecard{max-width:560px;margin-inline:auto}
   :root{--bar-h:70px}
   .sec{margin-top:48px}
   .h3d{margin-top:48px}
@@ -856,8 +834,6 @@ p{margin:0}
   .cart-grid .checkout{margin-top:0;position:sticky;top:94px}
   .ocards--grid{grid-template-columns:repeat(2,minmax(0,1fr));align-items:start}
   .more-orders{max-width:360px;margin-inline:auto}
-  .acct{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:24px;align-items:start}
-  .acct .redeem{margin-top:0}
   .toast{bottom:32px}
 }
 """
@@ -974,27 +950,6 @@ APP_JS = r"""
       });
     });
   }
-
-  // 🎟️ top up with a balance code
-  document.querySelectorAll("[data-redeem]").forEach(function (form) {
-    var input = form.querySelector("[name=code]"), rerr = form.querySelector("[data-error]");
-    form.addEventListener("submit", function (e) {
-      e.preventDefault();
-      var code = input.value.trim();
-      if (!code) { rerr.textContent = "اكتب الكود."; input.focus(); return; }
-      var btn = form.querySelector("[type=submit]");
-      btn.disabled = true; rerr.textContent = "";
-      api("/api/redeem", { code: code }).then(function (d) {
-        btn.disabled = false;
-        if (d._status === 401) { location.href = "/login?next=" + encodeURIComponent(location.pathname); return; }
-        if (d.error) { rerr.textContent = d.error; return; }
-        input.value = "";
-        toast("انشحن رصيدك بـ " + d.value_text + " ✓");
-        document.querySelectorAll(".wallet-card b").forEach(function (b) { b.textContent = d.balance_text; });
-        setTimeout(function () { location.reload(); }, 1600);
-      });
-    });
-  });
 
   // search on home / games
   document.querySelectorAll("[data-search-input]").forEach(function (input) {
