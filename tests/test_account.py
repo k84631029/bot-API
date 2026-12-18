@@ -220,7 +220,7 @@ async def test_saved_player_ids(env):  # noqa: F811
     assert "PUBG Global ID UC" in page and "الافتراضي" in page and f'href="/c/{key}?id=5234567891"' in page
     game = (await site.get(f"/c/{key}", me)).body.decode()
     assert 'data-use-id="5123456789"' in game and 'data-use-id="5234567891"' in game
-    assert 'data-id placeholder="مثال: 5123456789" value="5123456789"' in game  # the default is filled in
+    assert 'value="5123456789"' not in game and 'value="5234567891"' not in game  # empty until one is picked
     game = (await site.get(f"/c/{key}?id=5234567891", me)).body.decode()
     assert 'value="5234567891"' in game and 'value="5123456789"' not in game
     assert "data-use-id" not in (await site.get(f"/c/{key}")).body.decode()  # signed out: nothing saved

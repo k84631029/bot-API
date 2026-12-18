@@ -615,7 +615,6 @@ def _game(ctx: dict, cat: dict, money, selected: int | None, saved: list[dict] |
     now = pick.get("delivery", "id") if pick else "id"
     kinds = [k for k in DELIVERY if any(p.get("delivery", "id") == k for p in products)]
     fields = ""
-    prefill = prefill or next((i["v"] for i in saved or [] if i["d"]), "")
     if pick:
         for i, label in enumerate(pick["fields"]):
             player_id = i == 0 and now == "id"  # the provider's player ID: digits; the owner's fields: their own words
