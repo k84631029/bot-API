@@ -9,6 +9,7 @@ from . import admin_pages as A
 from . import shop_pages as P
 from .activity import client_ip
 from .admin_web import COOKIE as ADMIN_COOKIE
+from .shop import device_of
 from .shop_web import COOKIE as SHOP_COOKIE
 from .tglogin import TelegramLogin, TelegramLoginError, check_button, claim_button, safe_next
 from .web import _Limiter
@@ -98,7 +99,8 @@ class Callback(_Auth):
             return self._hop(safe_next(who.next_url, "/admin") if who.next_url.startswith("/admin") else "/admin")
         if self.shop is None:
             return self.fail("shop", "الدخول غير متاح.", 404)
-        token, error = await self.shop.session_for(who.telegram_id, who.username, who.name)
+        token, error = await self.shop.session_for(who.telegram_id, who.username, who.name,
+                                                   device=device_of(self.request.headers.get("User-Agent", "")))
         if token is None:
             return self.fail("shop", error, 403)
         self.set_cookie(SHOP_COOKIE, token, path="/", httponly=True, secure=True, samesite="Lax",
@@ -133,7 +135,8 @@ class Button(_Auth):
         current = await self.shop.session_user(self.get_cookie(SHOP_COOKIE))
         if current is None or current.telegram_id != who["telegram_id"]:
             token, error = await self.shop.session_for(who["telegram_id"], who["username"], who["name"],
-                                                       notify=False)
+                                                       notify=False,
+                                                       device=device_of(self.request.headers.get("User-Agent", "")))
             if token is None:
                 return self.fail("shop", error, 403)
             self.set_cookie(SHOP_COOKIE, token, path="/", httponly=True, secure=True, samesite="Lax",

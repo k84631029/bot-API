@@ -202,6 +202,7 @@ def build_app(settings: Settings, store: Store | None = None, api: G4SClient | N
     app.add_handler(CallbackQueryHandler(user.pay_button,
                                          pattern=r"^y:(o|m|x|a:\d{1,6}(\.\d{1,2})?)$"))
     app.add_handler(CallbackQueryHandler(user.transfer_button, pattern=r"^t:(x|ok:[0-9a-f]{8})$"))
+    app.add_handler(CallbackQueryHandler(user.web_sign_out, pattern=r"^w:out$"))
     app.add_handler(CallbackQueryHandler(user.categories, pattern=r"^c:\d+$"))
     app.add_handler(CallbackQueryHandler(user.category, pattern=r"^k:[0-9a-f]{10}:\d+$"))
     app.add_handler(CallbackQueryHandler(user.product, pattern=r"^p:\d+$"))

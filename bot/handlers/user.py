@@ -791,3 +791,22 @@ async def pay_button(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None
             [InlineKeyboardButton("🔙 شحن الرصيد", callback_data="m:top")]))
     else:  # a button from before the top-up moved to the website
         await _topup_screen(update, context)
+
+
+async def web_sign_out(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    """«🚪 مو أنا، طلّع كل الأجهزة» under a website sign-in message: end every website session."""
+    q = update.callback_query
+    shop = context.application.bot_data.get("shop")
+    if shop is None:
+        await q.answer("الموقع غير متاح.", show_alert=True)
+        return
+    uhash = svc(context).repo.user_hash(update.effective_user.id)
+    n = await shop.end_sessions(uhash)
+    await shop.note(uhash, "logout_all", str(n))
+    await q.answer("تم تسجيل الخروج من كل الأجهزة." if n else "ما فيه أجهزة داخلة على حسابك.", show_alert=True)
+    try:
+        await q.edit_message_reply_markup(reply_markup=None)
+    except BadRequest:
+        pass
+    await reply(update, f"🚪 تم تسجيل الخروج من كل الأجهزة في الموقع ({n}).\n"
+                        "لو ما كنت أنت اللي دخلت، تواصل مع الدعم.", reply_markup=home_markup())

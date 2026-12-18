@@ -720,6 +720,45 @@ p{margin:0}
 .who__av{display:grid;place-items:center;width:32px;height:32px;border-radius:50%;background:var(--c,#5B2B82);color:#fff;font-size:13px;font-weight:700}
 .xfers{margin-top:16px}
 .mv--off{opacity:.7}
+/* 🛡️ hide the balance: blurred, a tap peeks */
+.wallet-card__eye{position:absolute;top:14px;inset-inline-end:14px;display:grid;place-items:center;width:44px;height:44px;border:0;border-radius:12px;
+  background:rgba(255,255,255,.06);color:#E6A374;cursor:pointer;z-index:2}
+.wallet-card__eye:hover{background:rgba(255,255,255,.12)}
+.wallet-card__eye[aria-pressed=true]{color:#FBF3E8;background:rgba(230,163,116,.25)}
+.hide-bal .bal:not(.bal--peek){filter:blur(9px);cursor:pointer;user-select:none}
+.switch-row{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:14px 16px;border-radius:var(--r-card);
+  background:var(--surface);border:1px solid var(--line);cursor:pointer}
+.switch-row span{display:grid}
+.switch-row b{font:600 16px/24px var(--f-text)}
+.switch-row small{color:var(--muted);font-size:13px;line-height:20px}
+.switch-row input{appearance:none;-webkit-appearance:none;flex:none;width:52px;height:30px;border-radius:15px;background:var(--line-2);position:relative;cursor:pointer;transition:background-color .2s}
+.switch-row input::after{content:"";position:absolute;top:3px;inset-inline-start:3px;width:24px;height:24px;border-radius:50%;background:#FBF3E8;transition:transform .2s var(--ease)}
+.switch-row input:checked{background:var(--primary)}
+.switch-row input:checked::after{transform:translateX(-22px)}
+[dir=ltr] .switch-row input:checked::after{transform:translateX(22px)}
+.sec-h{margin:14px 0 4px;font-size:21px;line-height:30px}
+.sec-acts{display:grid;gap:8px;margin-top:12px}
+.mvs .mv .sid__def{flex:none}
+/* «الدعم» */
+.help-talk{padding:0 18px 18px}
+.help-grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:10px;margin-top:16px}
+.help-tile{display:grid;justify-items:center;gap:8px;padding:16px 10px;border-radius:var(--r-card);background:var(--surface);border:1px solid var(--line);
+  text-align:center;font-weight:600;font-size:14px;transition:border-color .15s}
+.help-tile:hover{border-color:var(--primary)}
+.help-tile .ic{width:26px;height:26px;color:var(--primary)}
+.help-steps{list-style:none;margin:0;padding:0;display:grid;gap:8px;counter-reset:hs}
+.help-steps li{display:grid;grid-template-columns:36px minmax(0,1fr);gap:2px 12px;align-items:center;padding:12px 14px;border-radius:16px;background:var(--surface);border:1px solid var(--line)}
+.help-steps li::before{counter-increment:hs;content:counter(hs);grid-row:span 2;display:grid;place-items:center;width:36px;height:36px;border-radius:50%;
+  background:var(--primary-tint);color:var(--primary);font:700 16px/1 var(--f-num)}
+.help-steps b{font-weight:600}
+.help-steps span{color:var(--muted);font-size:14px;line-height:22px}
+.faqs{display:grid;gap:8px}
+.faq{border-radius:16px;background:var(--surface);border:1px solid var(--line)}
+.faq summary{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:54px;padding:12px 16px;cursor:pointer;font-weight:600;list-style:none}
+.faq summary::-webkit-details-marker{display:none}
+.faq__go{width:18px;height:18px;color:var(--muted);transform:rotate(90deg);transition:transform .2s}
+.faq[open] .faq__go{transform:rotate(-90deg)}
+.faq p{padding:0 16px 14px;color:var(--ink-2);font-size:15px;line-height:24px}
 /* 🎮 saved IDs: chips in the purchase sheet, and their own page */
 .sids{display:grid;gap:8px;margin-bottom:4px}
 .sids__h{display:flex;align-items:center;justify-content:space-between;font-size:13px;color:var(--muted)}
@@ -1612,6 +1651,41 @@ APP_JS = r"""
         location.reload();
       });
     });
+  });
+
+  // 🛡️ sign out of one device, the others, or all of them
+  document.querySelectorAll("[data-signout]").forEach(function (b) {
+    b.addEventListener("click", function () {
+      var which = b.getAttribute("data-signout"), err = document.querySelector("[data-error]");
+      if (which === "all" && !b.hasAttribute("data-armed")) { b.setAttribute("data-armed", ""); b.lastChild.textContent = "اضغط مرة ثانية، وتطلع من هذا الجهاز بعد"; return; }
+      b.classList.add("busy"); if (err) err.textContent = "";
+      api("/api/sessions", { which: which, id: b.getAttribute("data-id") || "" }).then(function (d) {
+        b.classList.remove("busy");
+        if (d._status === 401) { location.href = "/"; return; }
+        if (d.error) { if (err) err.textContent = d.error; return; }
+        if (d.url) { location.href = d.url; return; }
+        location.reload();
+      });
+    });
+  });
+  // hide the balance on this device: blurred until tapped
+  var HIDE = "trs_hide_balance", hidden = false;
+  try { hidden = localStorage.getItem(HIDE) === "1"; } catch (e) {}
+  var setHidden = function (on) {
+    hidden = on;
+    document.documentElement.classList.toggle("hide-bal", on);
+    document.querySelectorAll("[data-hide-bal]").forEach(function (x) {
+      x.setAttribute("aria-pressed", String(on)); x.setAttribute("aria-label", on ? "إظهار الرصيد" : "إخفاء الرصيد");
+    });
+    document.querySelectorAll("[data-hide-bal-switch]").forEach(function (x) { x.checked = on; });
+    try { localStorage.setItem(HIDE, on ? "1" : "0"); } catch (e) {}
+  };
+  setHidden(hidden);
+  document.querySelectorAll("[data-hide-bal]").forEach(function (x) { x.addEventListener("click", function () { setHidden(!hidden); }); });
+  document.querySelectorAll("[data-hide-bal-switch]").forEach(function (x) { x.addEventListener("change", function () { setHidden(x.checked); }); });
+  document.addEventListener("click", function (e) {
+    var b = hidden && e.target.closest && e.target.closest(".bal");
+    if (b) { e.preventDefault(); b.classList.toggle("bal--peek"); }
   });
 
   var lo = document.querySelector("[data-logout]");

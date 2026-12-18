@@ -56,6 +56,24 @@ TRANSFER_TYPES = frozenset({"transfer_out", "transfer_in", "transfer_refund"})
 TRANSFERS_SHOWN = 100     # «التحويلات»: the newest sent and received
 SAVED_IDS = "saved_ids"   # user hash -> the customer's saved player IDs (encrypted)
 MAX_SAVED_IDS = 10
+ACTIVITY = "web_activity" # user hash -> the account's last sign-ins, sign-outs and transfers (encrypted)
+ACTIVITY_KEPT = 30
+SIGN_OUT_DATA = "w:out"   # the button under «تم تسجيل الدخول» in the bot: sign out everywhere
+_BROWSERS = (("Edg/", "Edge"), ("SamsungBrowser", "Samsung Internet"), ("OPR/", "Opera"), ("Firefox/", "Firefox"),
+             ("CriOS", "Chrome"), ("FxiOS", "Firefox"), ("Chrome/", "Chrome"), ("Safari/", "Safari"))
+_SYSTEMS = (("iPhone", "iPhone"), ("iPad", "iPad"), ("Android", "Android"), ("Windows", "Windows"),
+            ("Macintosh", "Mac"), ("CrOS", "Chromebook"), ("Linux", "Linux"))
+
+
+def device_of(user_agent: str) -> str:
+    """A browser and system a person recognises ("Chrome على Android"), never the whole User-Agent."""
+    ua = str(user_agent or "")[:400]
+    if "Telegram" in ua:
+        browser = "تيليجرام"
+    else:
+        browser = next((name for mark, name in _BROWSERS if mark in ua), "متصفح")
+    system = next((name for mark, name in _SYSTEMS if mark in ua), "")
+    return f"{browser} على {system}" if system else browser
 
 
 def riyadh_day() -> str:
@@ -168,10 +186,10 @@ class ShopService:
     def bot_username(self) -> str:
         return self.payments.bot_username
 
-    async def _send(self, chat_id: int, text: str) -> bool:
+    async def _send(self, chat_id: int, text: str, markup=None) -> bool:
         try:
             await self.app.bot.send_message(chat_id, text, parse_mode="HTML",
-                                            disable_web_page_preview=True)
+                                            disable_web_page_preview=True, reply_markup=markup)
             return True
         except Exception as exc:  # blocked the bot, never started it, ...
             log.info("Could not message %s from the web store: %s", chat_id, exc)
@@ -322,7 +340,13 @@ class ShopService:
         await self.repo.log_user(telegram_id, "web_code_sent")
         return "sent", 0
 
-    async def verify_code(self, telegram_id: int, code: str) -> tuple[str | None, str]:
+    @staticmethod
+    def _signed_in_markup():
+        from telegram import InlineKeyboardButton, InlineKeyboardMarkup
+
+        return InlineKeyboardMarkup([[InlineKeyboardButton("🚪 مو أنا، طلّع كل الأجهزة", callback_data=SIGN_OUT_DATA)]])
+
+    async def verify_code(self, telegram_id: int, code: str, device: str = "") -> tuple[str | None, str]:
         """Returns (session token, "") or (None, Arabic error)."""
         uhash = self.repo.user_hash(telegram_id)
         now = utcnow()
@@ -344,7 +368,7 @@ class ShopService:
                 tx.merge(CODES, uhash, {"attempts": attempts + 1})
                 return "wrong"
             tx.merge(CODES, uhash, {"used": True, "attempts": attempts + 1})
-            tx.set(SESSIONS, session_id, {"user_hash": uhash, "created_at": now,
+            tx.set(SESSIONS, session_id, {"user_hash": uhash, "created_at": now, "device": device[:60],
                                           "expires_at": now + SESSION_TTL,
                                           "expire_at": now + SESSION_TTL})
             return "ok"
@@ -359,12 +383,14 @@ class ShopService:
         if result != "ok":
             return None, errors[result]
         await self.repo.log_user(telegram_id, "web_login")
-        await self._send(telegram_id, f"✅ تم تسجيل الدخول لموقع {self.store_name}.\n"
-                                      "إذا ما كنت أنت، تواصل مع الدعم فوراً.")
+        await self.note(uhash, "login", device)
+        await self._send(telegram_id, f"✅ تم تسجيل الدخول لموقع {self.store_name}"
+                                      f"{f' من {_esc(device)}' if device else ''}.\n"
+                                      "إذا ما كنت أنت، اضغط الزر تحت وتواصل مع الدعم.", self._signed_in_markup())
         return token, ""
 
     async def session_for(self, telegram_id: int, username: str, name: str,
-                          notify: bool = True) -> tuple[str | None, str]:
+                          notify: bool = True, device: str = "") -> tuple[str | None, str]:
         """Sign in someone Telegram vouched for (Log In With Telegram).
         New people get an account, like /start in the bot."""
         user, _ = await self.repo.ensure_user(telegram_id, username or None, name or None)
@@ -373,12 +399,14 @@ class ShopService:
         token = secrets.token_urlsafe(32)
         now = utcnow()
         await self.repo.store.set(SESSIONS, self.repo.crypto.tag("websession", token), {
-            "user_hash": user.hash, "created_at": now, "expires_at": now + SESSION_TTL,
+            "user_hash": user.hash, "created_at": now, "device": device[:60], "expires_at": now + SESSION_TTL,
             "expire_at": now + SESSION_TTL})
         await self.repo.log_user(telegram_id, "web_login_telegram")
+        await self.note(user.hash, "login_tg", device)
         if notify:  # a tap on the bot's own store button needs no "was this you?"
-            await self._send(telegram_id, f"✅ تم تسجيل الدخول لموقع {self.store_name} عبر تيليجرام.\n"
-                                      "إذا ما كنت أنت، تواصل مع الدعم فوراً.")
+            await self._send(telegram_id, f"✅ تم تسجيل الدخول لموقع {self.store_name} عبر تيليجرام"
+                                          f"{f' من {_esc(device)}' if device else ''}.\n"
+                                          "إذا ما كنت أنت، اضغط الزر تحت وتواصل مع الدعم.", self._signed_in_markup())
         return token, ""
 
     async def session_user(self, token: str | None) -> User | None:
@@ -395,6 +423,85 @@ class ShopService:
     async def logout(self, token: str | None) -> None:
         if token and len(token) <= 100:
             await self.repo.store.delete(SESSIONS, self.repo.crypto.tag("websession", token))
+
+    # -- 🛡️ «الأمان»: where the account is signed in, and what it did lately --------------
+    def session_id(self, token: str | None) -> str:
+        return self.repo.crypto.tag("websession", token) if token and len(token) <= 100 else ""
+
+    async def sessions_of(self, uhash: str) -> list[dict]:
+        """The account's live sign-ins, newest first: {id, device, at}."""
+        now = utcnow()
+        rows = await self.repo.store.query(SESSIONS, [("user_hash", "==", uhash)], limit=200)
+        out = [{"id": i, "device": str(d.get("device") or ""), "at": d.get("created_at")}
+               for i, d in rows if d.get("expires_at") and d["expires_at"] > now]
+        return sorted(out, key=lambda s: s["at"] or now, reverse=True)
+
+    async def end_sessions(self, uhash: str, keep: str = "", only: str = "") -> int:
+        """Sign the account out: of one session (`only`), or of all but `keep`. Returns how many."""
+        n = 0
+        for s in await self.sessions_of(uhash):
+            if (only and s["id"] != only) or s["id"] == keep:
+                continue
+            await self.repo.store.delete(SESSIONS, s["id"])
+            n += 1
+        return n
+
+    async def note(self, uhash: str, kind: str, detail: str = "") -> None:
+        """Keep a line of the account's activity (the newest ACTIVITY_KEPT)."""
+        now = utcnow()
+
+        async def fn(tx: Tx):
+            doc = await tx.get(ACTIVITY, uhash)
+            items = self._activity_of(uhash, doc)
+            items.insert(0, {"k": kind, "d": str(detail or "")[:80], "t": now.isoformat()})
+            tx.set(ACTIVITY, uhash, {"items_enc": self.repo._enc(ACTIVITY, uhash, "items", json.dumps(
+                items[:ACTIVITY_KEPT], ensure_ascii=False)), "updated_at": now})
+
+        try:
+            await self.repo.store.run_transaction(fn)
+        except Exception as exc:  # the activity list is a convenience; never block a sign-in for it
+            log.warning("Could not note the account's activity: %s", exc)
+
+    def _activity_of(self, uhash: str, doc: dict | None) -> list[dict]:
+        try:
+            raw = json.loads(self.repo._dec(ACTIVITY, uhash, "items", (doc or {}).get("items_enc"), "[]"))
+        except (ValueError, TypeError):
+            return []
+        return [i for i in raw if isinstance(i, dict)] if isinstance(raw, list) else []
+
+    async def security(self, user: User, token: str | None) -> dict:
+        current = self.session_id(token)
+        sessions = await self.sessions_of(user.hash)
+        for s in sessions:
+            s["current"] = s["id"] == current
+        activity = []
+        for i in self._activity_of(user.hash, await self.repo.store.get(ACTIVITY, user.hash))[:20]:
+            try:
+                at = datetime.fromisoformat(str(i.get("t")))
+            except ValueError:
+                at = None
+            activity.append({"kind": str(i.get("k", "")), "detail": str(i.get("d", "")), "at": at})
+        return {"sessions": sessions, "activity": activity}
+
+    async def sign_out(self, user: User, token: str | None, which: str, session_id: str = "") -> dict:
+        """«الأمان» buttons: one device, the other devices, or all of them (this one too)."""
+        current = self.session_id(token)
+        if which == "one":
+            if not session_id or session_id == current:
+                raise ShopError("اختر جهاز ثاني.")
+            n = await self.end_sessions(user.hash, only=session_id)
+            if n:
+                await self.note(user.hash, "logout_one")
+        elif which == "others":
+            n = await self.end_sessions(user.hash, keep=current)
+            await self.note(user.hash, "logout_others", str(n))
+        elif which == "all":
+            n = await self.end_sessions(user.hash)
+            await self.note(user.hash, "logout_all", str(n))
+            return {"ok": True, "count": n, "url": "/"}
+        else:
+            raise ShopError("طلب غير صالح.")
+        return {"ok": True, "count": n}
 
     # -- cart ------------------------------------------------------------------------
     async def player_name(self, p: Product, values: list[str]) -> str:
@@ -905,6 +1012,7 @@ class ShopService:
         sender = user.first_name or str(user.telegram_id)
         await self.repo.log_user(user.telegram_id, "transfer_requested",
                                  f"{tid} -> {check['to']} {check['amount']} web")
+        await self.note(user.hash, "transfer", f"{self.money(check['amount'])} إلى {check['name']}")
         await self._send(check["to"], f"💰 وصلك تحويل!\nالمبلغ محجوز لدى البوت\n⏳ بانتظار موافقة المالك\n\n"
                                       f"من: {_esc(sender)}\nالمبلغ: {self.money(check['amount'])}\n"
                                       "يوصل لمحفظتك أول ما يوافق المالك.")

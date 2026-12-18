@@ -16,7 +16,7 @@ async def test_account_page_links(env):  # noqa: F811
     site, _ = env
     me = await _signed_in(site)
     page = (await site.get("/account", me)).body.decode()
-    for href in ('href="/statement"', 'href="/orders"', 'href="/v"', 'href="/wallet"'):
+    for href in ('href="/statement"', 'href="/orders"', 'href="/security"', 'href="/support"', 'href="/wallet"'):
         assert href in page
     assert "كشف الحساب" in page and "شحن رصيد" in page and "data-logout" in page
     assert (await site.get("/statement")).headers["Location"].startswith("/login")  # signed in only
@@ -243,3 +243,63 @@ async def test_saved_player_ids(env):  # noqa: F811
         assert (await op(op="add", game=key, label="", value=f"700000000{n}"))[0] == 200
     assert "وصلت الحد" in (await op(op="add", game=key, label="", value="7999999999"))[1]["error"]
     assert "وصلت الحد" in (await site.get("/ids", me)).body.decode()
+
+
+def test_device_names():
+    from bot.shop import device_of
+
+    assert device_of("Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) "
+                     "Version/17.5 Mobile/15E148 Safari/604.1") == "Safari على iPhone"
+    assert device_of("Mozilla/5.0 (Linux; Android 14; SM-S918B) AppleWebKit/537.36 (KHTML, like Gecko) "
+                     "Chrome/126.0 Mobile Safari/537.36") == "Chrome على Android"
+    assert device_of("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) "
+                     "Chrome/126.0 Safari/537.36 Edg/126.0") == "Edge على Windows"
+    assert device_of("") == "متصفح"
+
+
+async def test_security_page_devices_and_signing_out(env):  # noqa: F811
+    site, _ = env
+    h = site.h
+    shop = h.app.bot_data["shop"]
+    me = await _signed_in(site)
+    account = (await site.get("/account", me)).body.decode()
+    assert "data-hide-bal" in account and 'class="bal"' in account
+    phone, _ = await shop.session_for(CUSTOMER, "", "Sara", device="Chrome على Android")
+    said = h.tg.last_text(CUSTOMER)
+    assert "Chrome على Android" in said and any(b.get("callback_data") == "w:out" for b in h.tg.last_buttons(CUSTOMER))
+    laptop, _ = await shop.session_for(CUSTOMER, "", "Sara", device="Safari على Mac")
+
+    page = (await site.get("/security", me)).body.decode()
+    assert "3 جهاز داخل على حسابك" in page and "هذا الجهاز" in page
+    assert "Chrome على Android" in page and "Safari على Mac" in page and "تسجيل دخول عبر تيليجرام" in page
+    assert "data-hide-bal-switch" in page and "تسجيل الخروج من الأجهزة الثانية" in page
+    phone_id = shop.session_id(phone)
+    assert f'data-id="{phone_id}"' in page
+    assert (await _post(site, me, "/api/sessions", {"which": "one", "id": shop.session_id(me.split("=", 1)[1])}))[0] == 400
+    assert (await _post(site, me, "/api/sessions", {"which": "one", "id": phone_id})) == (200, {"ok": True, "count": 1})
+    assert await shop.session_user(phone) is None and await shop.session_user(laptop) is not None
+    assert (await _post(site, me, "/api/sessions", {"which": "others"})) == (200, {"ok": True, "count": 1})
+    assert await shop.session_user(laptop) is None
+    page = (await site.get("/security", me)).body.decode()
+    assert "1 جهاز داخل على حسابك" in page and "تسجيل الخروج من الأجهزة الثانية" not in page
+    assert "تسجيل خروج جهاز" in page and "تسجيل خروج الأجهزة الثانية" in page
+
+    other, _ = await shop.session_for(CUSTOMER, "", "Sara", device="Firefox على Linux")
+    await h.press(CUSTOMER, "w:out")  # «مو أنا» under the sign-in message in the bot
+    assert "تم تسجيل الخروج من كل الأجهزة" in h.tg.last_text(CUSTOMER)
+    assert await shop.session_user(other) is None
+    assert (await site.get("/security", me)).headers["Location"].startswith("/login")  # this one too
+
+    token, _ = await shop.session_for(CUSTOMER, "", "Sara", notify=False, device="Safari على iPhone")
+    me = f"trs={token}"
+    code, d = await _post(site, me, "/api/sessions", {"which": "all"})
+    assert code == 200 and d["url"] == "/" and (await site.get("/account", me)).headers["Location"].startswith("/login")
+
+
+async def test_support_page(env):  # noqa: F811
+    site, _ = env
+    page = (await site.get("/support")).body.decode()
+    for href in ('href="/v"', 'href="/orders"', 'href="/terms"', 'href="/refund"', 'href="https://t.me/'):
+        assert href in page
+    assert "الأسئلة الشائعة" in page and "كتبت الآيدي غلط" in page and "خطوات الشحن" in page
+    assert "على مدار" not in page  # no promise the store can't keep

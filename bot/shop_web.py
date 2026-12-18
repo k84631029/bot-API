@@ -16,7 +16,7 @@ from . import shop_pages as P
 from .g4s import G4SError, G4SUnavailable
 from .catalog import category_key
 from .own import is_own_id
-from .shop import PLAYER_ID, PLAYER_ID_LABEL, ShopError, ShopService, parse_code, parse_tg_id
+from .shop import PLAYER_ID, PLAYER_ID_LABEL, ShopError, ShopService, device_of, parse_code, parse_tg_id
 from .shop_assets import APP_CSS, APP_JS, PHONE3D_JS
 from .web import _Limiter
 from .activity import client_ip
@@ -97,7 +97,14 @@ class _Shop(RequestHandler):
         if self.user is not None:
             user = {"name": self.user.first_name, "balance_text": self.shop.money(self.user.balance)}
         return {"store": self.shop.store_name, "bot_username": self.shop.bot_username, "user": user,
-                "tg_login": getattr(self.shop, "tg_login", False), "logo": self.logo}
+                "tg_login": getattr(self.shop, "tg_login", False), "logo": self.logo, "support": self._support()}
+
+    def _support(self) -> str:
+        """Where to talk to the store: SUPPORT_CONTACT if it is a Telegram account, else the bot."""
+        from .handlers.common import support_url
+
+        bot = self.shop.bot_username
+        return support_url(getattr(self.shop.settings, "support_contact", "")) or (f"https://t.me/{bot}" if bot else "")
 
     def html(self, body: str, status: int = 200) -> None:
         self.set_status(status)
@@ -349,6 +356,22 @@ class MovementPage(_Shop):
         self.html(P.movement(self.ctx(), found, self.shop.money))
 
 
+class SecurityPage(_Shop):
+    """🛡️ «الأمان»: devices signed in, sign out of them, the account's recent activity."""
+    async def get(self) -> None:
+        if self.limited("pages") or self.need_login():
+            return
+        self.html(P.security_page(self.ctx(), await self.shop.security(self.user, self.get_cookie(COOKIE))))
+
+
+class SupportPage(_Shop):
+    """«الدعم»: how to reach the store, and answers it already gives on its pages."""
+    async def get(self) -> None:
+        if self.limited("pages"):
+            return
+        self.html(P.support_page(self.ctx()))
+
+
 class IdsPage(_Shop):
     """🎮 «آيدياتي المحفوظة»."""
     async def get(self) -> None:
@@ -517,7 +540,7 @@ class LoginVerifyApi(_Api):
         tg_id, code = parse_tg_id(data.get("telegram_id")), parse_code(data.get("code"))
         if tg_id is None or code is None:
             return self.json({"error": "الكود 6 أرقام."}, 400)
-        token, error = await self.shop.verify_code(tg_id, code)
+        token, error = await self.shop.verify_code(tg_id, code, device_of(self.request.headers.get("User-Agent", "")))
         if token is None:
             return self.json({"error": error}, 400)
         self.set_cookie(COOKIE, token, path="/", httponly=True, secure=True, samesite="Lax",
@@ -568,6 +591,25 @@ class TopupApi(_Api):
             self.json(await self.shop.wallet_topup(self.user, data.get("amount")))
         except ShopError as exc:
             self.json({"error": str(exc)}, 400)
+
+
+class SessionsApi(_Api):
+    async def post(self) -> None:
+        if self.limited("quote", as_json=True):
+            return
+        data = self.body_json()
+        if data is None:
+            return
+        if self.user is None:
+            return self.json({"error": "سجّل دخول أول."}, 401)
+        try:
+            result = await self.shop.sign_out(self.user, self.get_cookie(COOKIE), str(data.get("which") or ""),
+                                              str(data.get("id") or "")[:100])
+        except ShopError as exc:
+            return self.json({"error": str(exc)}, 400)
+        if result.get("url"):
+            self.clear_cookie(COOKIE, path="/")
+        self.json(result)
 
 
 class IdsApi(_Api):
@@ -648,6 +690,9 @@ def shop_routes(shop: ShopService) -> list:
         (r"/orders/?", OrdersPage, kw),
         (r"/account/?", AccountPage, kw),
         (r"/statement/?", StatementPage, kw),
+        (r"/security/?", SecurityPage, kw),
+        (r"/support/?", SupportPage, kw),
+        (r"/api/sessions", SessionsApi, kw),
         (r"/ids/?", IdsPage, kw),
         (r"/api/ids", IdsApi, kw),
         (r"/transfer/?", TransferPage, kw),

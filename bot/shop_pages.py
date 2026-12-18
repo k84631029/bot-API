@@ -179,7 +179,7 @@ def shell(ctx: dict, title: str, body: str, tab: str = "", extra_class: str = ""
     user = ctx.get("user")
     if user:
         account = (f'<a class="pill" href="/account" aria-label="رصيد المحفظة">{icon("wallet")}'
-                   f'<span class="num">{esc(user["balance_text"])}</span></a>')
+                   f'<span class="num bal">{esc(user["balance_text"])}</span></a>')
     else:
         account = f'<a class="pill" href="/login">{icon("user")}<span>دخول</span></a>'
 
@@ -1117,16 +1117,13 @@ def _menu(groups) -> str:
 
 
 def account(ctx: dict, user, money, transfers_on: bool = False) -> str:
-    bot = ctx.get("bot_username") or ""
-    help_items = [("/v", "check", "تحقق من إيصال", "تأكد إن الإيصال صادر منّا")]
-    if bot:
-        help_items.append((f"https://t.me/{bot}", "send", "تواصل معنا", "في تيليجرام"))
     groups = [
         ("المحفظة", [("/statement", "receipt", "كشف الحساب", "كل حركات محفظتك، الداخل والطالع"),
                      ("/transfers", "swap", "التحويلات", "اللي أرسلتها واللي وصلتك")]),
         ("الشحن", [("/ids", "gamepad", "آيدياتي المحفوظة", "تختار منها بضغطة وقت الشراء"),
                    ("/orders", "box", "طلباتي", "حالة طلباتك وأكوادك")]),
-        ("المساعدة", help_items),
+        ("الحساب", [("/security", "shield", "الأمان", "الأجهزة الداخلة على حسابك وسجل النشاط"),
+                    ("/support", "headset", "الدعم", "تواصل معنا، والأسئلة الشائعة")]),
     ]
     xfer = (f'<a class="btn btn--sm btn--ghost" href="/transfer">{icon("swap")}تحويل رصيد</a>' if transfers_on else "")
     body = f"""
@@ -1134,7 +1131,8 @@ def account(ctx: dict, user, money, transfers_on: bool = False) -> str:
   <h1 class="page__title">حسابي</h1>
   <div class="wallet-card">
     <span class="wallet-card__label">{icon("wallet")}رصيد المحفظة</span>
-    <b>{esc(money(user.balance))}</b>
+    <button class="wallet-card__eye" type="button" data-hide-bal aria-pressed="false" aria-label="إخفاء الرصيد">{icon("eye")}</button>
+    <b class="bal">{esc(money(user.balance))}</b>
     <small><bdi>{esc(user.first_name or "")}</bdi> <bdi dir="ltr">#{user.telegram_id}</bdi></small>
     <div class="wallet-card__acts"><a class="btn btn--primary btn--sm" href="/wallet">{icon("plus")}شحن رصيد</a>{xfer}</div>
   </div>
@@ -1290,7 +1288,7 @@ def transfer_page(ctx: dict, user, info: dict, money, error: str = "", to: str =
 <div class="wrap page narrow rise">
   <div class="page__bar">{_back("/account", "رجوع لحسابي")}<h1 class="page__title">تحويل رصيد</h1></div>
   {_xfer_tabs("send")}
-  <div class="xfer-bal"><span>{icon("wallet")}رصيدك</span><b class="num">{esc(money(user.balance))}</b></div>
+  <div class="xfer-bal"><span>{icon("wallet")}رصيدك</span><b class="num bal">{esc(money(user.balance))}</b></div>
   {form}
 </div>"""
     return shell(ctx, "تحويل رصيد", body, "account")
@@ -1418,6 +1416,107 @@ def ids_page(ctx: dict, data: dict) -> str:
     return shell(ctx, "آيدياتي المحفوظة", body, "account")
 
 
+ACTIVITY_TEXT = {  # kind: (what happened, icon)
+    "login": ("تسجيل دخول بالكود", "user"), "login_tg": ("تسجيل دخول عبر تيليجرام", "send"),
+    "logout_one": ("تسجيل خروج جهاز", "logout"), "logout_others": ("تسجيل خروج الأجهزة الثانية", "logout"),
+    "logout_all": ("تسجيل خروج كل الأجهزة", "logout"), "transfer": ("تحويل رصيد", "swap"),
+}
+
+
+def _device_icon(device: str) -> str:
+    return "gamepad" if not device else ("card" if any(w in device for w in ("Windows", "Mac", "Linux", "Chromebook"))
+                                         else "user")
+
+
+def security_page(ctx: dict, data: dict) -> str:
+    """🛡️ Where the account is signed in (sign any of them out), hide the balance, recent activity."""
+    sessions = data["sessions"]
+    others = [s for s in sessions if not s["current"]]
+    rows = []
+    for s in sessions:
+        act = ('<span class="sid__def">هذا الجهاز</span>' if s["current"] else
+               f'<button class="btn btn--sm btn--quiet sid__del" type="button" data-signout="one" data-id="{esc(s["id"])}">'
+               f'{icon("logout")}طلّعه</button>')
+        rows.append(f'<li class="mv"><span class="mv__ic">{icon("lock")}</span>'
+                    f'<span class="mv__t"><b><bdi>{esc(s["device"] or "جهاز غير معروف")}</bdi></b>'
+                    f'<small>دخل {esc(nice_when(s["at"]))}</small></span>{act}</li>')
+    devices = f'<ul class="mvs" role="list">{"".join(rows)}</ul>' if rows else '<p class="muted">ما فيه أجهزة داخلة.</p>'
+    last = sessions[0] if sessions else None
+    dev = last["device"] if last else ""
+    head = (f'<p>آخر دخول <bdi>{esc(nice_when(last["at"]))}</bdi>{" من <bdi>" + esc(dev) + "</bdi>" if dev else ""}</p>'
+            if last else "")
+    acts = []
+    for a in data["activity"]:
+        text, ic = ACTIVITY_TEXT.get(a["kind"], (a["kind"], "clock"))
+        detail = a["detail"]
+        if a["kind"] in ("logout_others", "logout_all") and detail.isdigit():
+            detail = f"{detail} جهاز"
+        acts.append(f'<li class="mv"><span class="mv__ic">{icon(ic)}</span><span class="mv__t"><b>{esc(text)}</b>'
+                    f'<small><bdi>{esc(detail)}</bdi>{"، " if detail and a["at"] else ""}{esc(nice_when(a["at"]))}</small></span></li>')
+    activity = (f'<ul class="mvs" role="list">{"".join(acts)}</ul>' if acts else
+                '<p class="muted">ما فيه نشاط مسجّل للحين.</p>')
+    body = f"""
+<div class="wrap page narrow rise">
+  <div class="page__bar">{_back("/account", "رجوع لحسابي")}<h1 class="page__title">الأمان</h1></div>
+  <section class="rcpt"><div class="rcpt__hero">
+    <span class="rcpt__check">{icon("shield")}</span>
+    <h2 class="sec-h">{len(sessions)} {"جهاز داخل" if len(sessions) != 2 else "جهازين داخلين"} على حسابك</h2>
+    {head}
+  </div></section>
+  <section class="menu"><h2 class="menu__h">الأجهزة</h2>{devices}
+    <p class="form-error" data-error role="alert"></p>
+    <div class="sec-acts">
+      {f'<button class="btn btn--block" type="button" data-signout="others">{icon("logout")}تسجيل الخروج من الأجهزة الثانية</button>' if others else ""}
+      <button class="btn btn--block btn--quiet sid__del" type="button" data-signout="all">{icon("logout")}تسجيل الخروج من كل الأجهزة</button>
+    </div>
+    <p class="hint">{icon("alert")}<span>لو شفت جهاز ما تعرفه، طلّعه وتواصل معنا. وكل دخول جديد يوصلك عنه تنبيه في البوت، فيه زر يطلّع كل الأجهزة.</span></p>
+  </section>
+  <section class="menu"><h2 class="menu__h">الخصوصية</h2>
+    <label class="switch-row"><span><b>إخفاء الرصيد</b><small>يتغطى رصيدك في الموقع على هذا الجهاز، وتضغط عليه عشان تشوفه.</small></span>
+      <input type="checkbox" role="switch" data-hide-bal-switch></label>
+  </section>
+  <section class="menu"><h2 class="menu__h">سجل النشاط</h2>{activity}</section>
+</div>"""
+    return shell(ctx, "الأمان", body, "account")
+
+
+FAQ = (
+    ("كم ياخذ الشحن؟", "الشحن فوري، وتقدر تتحقق منه من «طلباتي»."),
+    ("كتبت الآيدي غلط، وش أسوي؟", "الشحن يروح للآيدي اللي تكتبه مباشرة، ولو كان غلط ما نقدر نرجعه ولا نحوّله. "
+                                  "عشان كذا انسخ الآيدي من ملفك داخل اللعبة، واحفظه في «آيدياتي المحفوظة»."),
+    ("وش طرق الدفع؟", "مدى أو Apple Pay أو من رصيد محفظتك."),
+    ("طلبي ما تنفذ؟", "إذا ما تنفذ الطلب يرجع المبلغ لمحفظتك، وتشوفه في «كشف الحساب»."),
+    ("كيف أتأكد إن الإيصال حقيقي؟", "من «تحقق من إيصال» تكتب رقم الإيصال ونقول لك إذا كان صادر منّا."),
+    ("كيف أحوّل رصيد لصاحبي؟", "من «حسابي» ← «تحويل رصيد»، يوصل لصاحبك بعد موافقة المتجر."),
+)
+
+
+def support_page(ctx: dict) -> str:
+    """«الدعم»: talk to the store, the store's own answers, and its policies."""
+    link = ctx.get("support") or ""
+    talk = (f'<a class="btn btn--tg btn--block" href="{esc(link)}" target="_blank" rel="noopener">{icon("send")}'
+            f'كلمنا في تيليجرام</a>') if link else ""
+    tiles = (("/v", "receipt", "تحقق من إيصال"), ("/orders", "box", "طلباتي"),
+             ("/terms", "shield", "الشروط والأحكام"), ("/refund", "undo", "سياسة الاسترداد"))
+    grid = "".join(f'<a class="help-tile" href="{h}">{icon(i)}<span>{t}</span></a>' for h, i, t in tiles)
+    steps = "".join(f'<li><b>{esc(t)}</b><span>{esc(n)}</span></li>' for t, n in HOWTO_STEPS)
+    faq = "".join(f'<details class="faq"><summary>{esc(q)}{icon("chevron", "faq__go")}</summary><p>{esc(a)}</p></details>'
+                  for q, a in FAQ)
+    body = f"""
+<div class="wrap page narrow rise">
+  <div class="page__bar">{_back("/account", "رجوع لحسابي")}<h1 class="page__title">الدعم</h1></div>
+  <section class="rcpt"><div class="rcpt__hero">
+    <span class="rcpt__check">{icon("headset")}</span>
+    <h2 class="sec-h">كيف نقدر نساعدك؟</h2>
+    <p>كلمنا في تيليجرام، ونرد عليك بأسرع وقت.</p>
+  </div><div class="help-talk">{talk}</div></section>
+  <div class="help-grid">{grid}</div>
+  <section class="menu"><h2 class="menu__h">خطوات الشحن</h2><ol class="help-steps">{steps}</ol></section>
+  <section class="menu"><h2 class="menu__h">الأسئلة الشائعة</h2><div class="faqs">{faq}</div></section>
+</div>"""
+    return shell(ctx, "الدعم", body, "account")
+
+
 TRANSFER_STATES = {"pending": ("بانتظار موافقة المتجر", "wait"), "approved": ("وصل", "ok"),
                    "rejected": ("ما تم، ورجع المبلغ لمحفظتك", "bad")}
 
@@ -1500,7 +1599,7 @@ def wallet(ctx: dict, user, money, presets: list, low, high, enabled: bool, fail
   {_failed_box(failed, money, "تقدر تحاول بنفس المبلغ أو تختار مبلغ ثاني.")}
   <div class="wallet-card">
     <span class="wallet-card__label">{icon("wallet")}رصيدك الحالي</span>
-    <b>{esc(money(user.balance))}</b>
+    <b class="bal">{esc(money(user.balance))}</b>
     <small>ينضاف لنفس محفظتك في البوت، وتشتري فيه من البوت أو الموقع.</small>
   </div>
   {form}
