@@ -1251,6 +1251,13 @@ def statement(ctx: dict, data: dict, money) -> str:
     return shell(ctx, "كشف الحساب", body, "account")
 
 
+def _face(name: str, key: str, src: str = "", cls: str = "who__av") -> str:
+    """A person's Telegram photo, or their initials on a colour of their own."""
+    if src:
+        return f'<img class="{cls} face-img" src="{esc(src)}" alt="" loading="lazy" decoding="async">'
+    return f'<span class="{cls}" style="--c:{color_of(key)}">{esc(initials(name))}</span>'
+
+
 def _xfer_tabs(current: str) -> str:
     on = ' aria-current="page"'
     return (f'<nav class="seg" aria-label="التحويل"><a href="/transfer"{on if current == "send" else ""}>تحويل رصيد</a>'
@@ -1263,8 +1270,8 @@ def transfer_page(ctx: dict, user, info: dict, money, error: str = "", to: str =
         form = (f'<div class="empty">{icon("swap")}<p>التحويل بين العملاء متوقف حالياً</p>'
                 f'<a class="btn btn--sm" href="/transfers">سجل التحويلات</a></div>')
     else:
-        recent = "".join(f'<a class="who" href="/transfer?to={tid}"><span class="who__av" style="--c:{color_of(str(tid))}">'
-                         f'{esc(initials(name))}</span><bdi>{esc(name)}</bdi></a>' for tid, name in info["recent"])
+        recent = "".join(f'<a class="who" href="/transfer?to={tid}">{_face(name, str(tid), src)}<bdi>{esc(name)}</bdi></a>'
+                         for tid, name, src in info["recent"])
         recent = (f'<div class="who-row"><span class="who-row__h">حوّلت لهم قبل</span>'
                   f'<div class="who-row__list">{recent}</div></div>') if recent else ""
         presets = [v for v in (5, 10, 20, 50, 100) if info["min"] <= v <= info["max"]]
@@ -1302,7 +1309,7 @@ def transfer_confirm(ctx: dict, c: dict, money) -> str:
   <div class="page__bar">{_back(back, "رجوع للتعديل")}<h1 class="page__title">تأكيد التحويل</h1></div>
   <section class="rcpt">
     <div class="rcpt__hero">
-      <span class="rcpt__check">{icon("swap")}</span>
+      {_face(c["name"], str(c["to"]), c["avatar"], "rcpt__check rcpt__face") if c["avatar"] else f'<span class="rcpt__check">{icon("swap")}</span>'}
       <h2 class="mv__big num">{_amt("", c["amount"], money)}</h2>
       <p>إلى <bdi>{esc(c["name"])}</bdi></p>
     </div>
@@ -1523,8 +1530,12 @@ TRANSFER_STATES = {"pending": ("بانتظار موافقة المتجر", "wait
 
 def movement(ctx: dict, m: dict, money) -> str:
     """One wallet movement: what it was, when, how much, and what it was for."""
-    e, order, t = m["entry"], m["order"], m["transfer"]
+    e, order, t, other = m["entry"], m["order"], m["transfer"], m.get("other")
     title, sub, ic = _move(e)
+    if other is not None:
+        name = other["name"] or e.note or ""
+        sub = {"transfer_out": f"تحويل إلى {name}", "transfer_in": f"تحويل من {name}",
+               "transfer_refund": f"رجع لك تحويل كان إلى {name}"}.get(e.type, sub)
     def plain(text: str) -> str:
         return f"<b><bdi>{esc(text)}</bdi></b>"
 
@@ -1534,7 +1545,10 @@ def movement(ctx: dict, m: dict, money) -> str:
     if order is not None:
         rows.append(("المنتج", plain(order.product_name)))
     elif e.type in ("transfer_out", "transfer_refund", "transfer_in"):
-        rows.append(("من" if e.type == "transfer_in" else "إلى", plain(e.note)))
+        rows.append(("من" if e.type == "transfer_in" else "إلى", plain((other or {}).get("name") or e.note)))
+        if other is not None:
+            rows.append(("آيدي الحساب", f'<b class="mv-no"><bdi dir="ltr" class="num">{other["id"]}</bdi>'
+                                       f'{_copy(str(other["id"]))}</b>'))
     elif e.note and e.type in ("owner_credit", "owner_debit", "code_redeem"):
         rows.append(("ملاحظة", plain(e.note)))
     if t is not None and e.type == "transfer_out":
@@ -1560,7 +1574,7 @@ def movement(ctx: dict, m: dict, money) -> str:
   <div class="page__bar">{_back("/statement", "رجوع لكشف الحساب")}<h1 class="page__title">تفاصيل الحركة</h1></div>
   <section class="rcpt">
     <div class="rcpt__hero{" rcpt__hero--ok" if e.amount > 0 else ""}">
-      <span class="rcpt__check">{icon(ic)}</span>
+      {_face(other["name"], str(other["id"]), other["avatar"], "rcpt__check rcpt__face") if other else f'<span class="rcpt__check">{icon(ic)}</span>'}
       <h2 class="mv__big num">{_signed(e, money)}</h2>
       <p><bdi>{esc(sub)}</bdi></p>
     </div>

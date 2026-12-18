@@ -720,6 +720,9 @@ p{margin:0}
 .who__av{display:grid;place-items:center;width:32px;height:32px;border-radius:50%;background:var(--c,#5B2B82);color:#fff;font-size:13px;font-weight:700}
 .xfers{margin-top:16px}
 .mv--off{opacity:.7}
+.face-img{object-fit:cover;display:block;background:var(--sunk)}
+.rcpt__face{width:84px;height:84px;margin-inline:auto;font-size:28px;font-weight:700;box-shadow:0 0 0 6px rgba(226,150,95,.18)}
+span.rcpt__face{background:var(--c,#5B2B82);color:#fff}
 /* 🛡️ hide the balance: blurred, a tap peeks */
 .wallet-card__eye{position:absolute;top:14px;inset-inline-end:14px;display:grid;place-items:center;width:44px;height:44px;border:0;border-radius:12px;
   background:rgba(255,255,255,.06);color:#E6A374;cursor:pointer;z-index:2}

@@ -315,3 +315,40 @@ async def test_support_page(env):  # noqa: F811
     assert "كلمنا في تيليجرام أو واتساب، ونرد عليك بأسرع وقت" in page
     assert whatsapp_url("0551234567") == whatsapp_url("https://wa.me/966551234567") == "https://wa.me/966551234567"
     assert whatsapp_url("٠٥٥١٢٣٤٥٦٧") == "https://wa.me/966551234567" and whatsapp_url("abc") == ""
+
+
+
+async def test_profile_photos_in_transfers(env):  # noqa: F811
+    site, _ = env
+    h = site.h
+    shop = h.app.bot_data["shop"]
+    await h.svc.repo.update_settings(transfers_enabled=True)
+    h.svc.runtime.invalidate()
+    face = b"\xff\xd8\xff\xe0" + bytes(range(200))
+    h.tg.photos[OWNER] = face
+    await h.text(OWNER, "/start")  # /start keeps the photo
+    src = await shop.avatar(h.svc.repo.user_hash(OWNER))
+    assert src.startswith("data:image/jpeg;base64,/9j/")
+    await h.svc.repo.adjust_balance(CUSTOMER, Decimal("100"), "owner_credit")
+    me = await _signed_in(site)
+    page = (await site.get(f"/transfer/confirm?to={OWNER}&amount=10", me)).body.decode()
+    assert f'src="{src}"' in page and "rcpt__face" in page
+    [tid] = re.findall(r'data-tid="([0-9a-f]{32})"', page)
+    assert (await _post(site, me, "/api/transfer", {"to": str(OWNER), "amount": "10", "tid": tid}))[0] == 200
+    again = (await site.get("/transfer", me)).body.decode()
+    assert f'<img class="who__av face-img" src="{src}"' in again
+    moved = (await site.get(f"/statement/xfer_out_{tid}", me)).body.decode()
+    assert "تحويل إلى U111111111" in moved and "آيدي الحساب" in moved and f'data-copy="{OWNER}"' in moved
+    assert f'src="{src}"' in moved
+
+    h.tg.photos.pop(OWNER)
+    await h.text(OWNER, "/start")  # the photo removed on Telegram: gone here too
+    assert await shop.avatar(h.svc.repo.user_hash(OWNER)) == ""
+    assert "face-img" not in (await site.get("/transfer", me)).body.decode()
+
+    # Only the last 3 people
+    for n in range(4):
+        await h.text(700 + n, "/start")
+        await h.svc.repo.create_transfer(f"{n:032x}", CUSTOMER, 700 + n, Decimal("5"), f"2026-12-1{n}", 10)
+    page = (await site.get("/transfer", me)).body.decode()
+    assert len(re.findall(r'class="who" href="/transfer\?to=', page)) == 3

@@ -25,6 +25,7 @@ class FakeTelegram(BaseRequest):
     def __init__(self):
         self.calls: list[tuple[str, dict]] = []
         self._ids = count(1000)
+        self.photos: dict[int, bytes] = {}  # Telegram ID -> their profile photo
 
     async def initialize(self):
         pass
@@ -40,8 +41,19 @@ class FakeTelegram(BaseRequest):
                          write_timeout=None, connect_timeout=None, pool_timeout=None):
         name = url.rsplit("/", 1)[-1]
         params = request_data.parameters if request_data else {}
+        if "/file/" in url:  # a file's bytes (photos/p<ID>.jpg)
+            return 200, self.photos.get(int(name.split(".")[0][1:]), b"")
         self.calls.append((name, params))
-        if name == "getMe":
+        if name == "getUserProfilePhotos":
+            uid = int(params.get("user_id"))
+            data = self.photos.get(uid)
+            sizes = [{"file_id": f"p{uid}", "file_unique_id": f"u{uid}-{len(data or b'')}", "width": 160, "height": 160},
+                     {"file_id": f"p{uid}", "file_unique_id": f"U{uid}", "width": 640, "height": 640}]
+            result = {"total_count": 1, "photos": [sizes]} if data else {"total_count": 0, "photos": []}
+        elif name == "getFile":
+            result = {"file_id": params.get("file_id"), "file_unique_id": "x",
+                      "file_path": f"photos/{params.get('file_id')}.jpg"}
+        elif name == "getMe":
             result = {"id": 999, "is_bot": True, "first_name": "Bot", "username": "test_bot"}
         elif name in {"sendMessage", "editMessageText", "editMessageReplyMarkup"}:
             result = {"message_id": next(self._ids), "date": 0, "text": params.get("text", ""),

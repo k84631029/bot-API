@@ -75,6 +75,9 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     await _set_bottom_keyboard(update, s.is_owner(update.effective_user.id))
     await reply(update, menu_text(update.effective_user),
                 reply_markup=menu_markup(s.settings.support_contact, site_link(context, "shop")))
+    shop = context.application.bot_data.get("shop")
+    if shop is not None:  # the profile photo, shown to whoever sends them a transfer on the website
+        await shop.refresh_avatar(update.effective_user.id)
 
 
 async def _set_bottom_keyboard(update: Update, is_owner: bool) -> None:

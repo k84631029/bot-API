@@ -11,6 +11,7 @@ notifications are the same.
 """
 from __future__ import annotations
 
+import base64
 import hmac
 import json
 import logging
@@ -57,6 +58,10 @@ TRANSFERS_SHOWN = 100     # «التحويلات»: the newest sent and received
 SAVED_IDS = "saved_ids"   # user hash -> the customer's saved player IDs (encrypted)
 MAX_SAVED_IDS = 3
 ACTIVITY = "web_activity" # user hash -> the account's last sign-ins, sign-outs and transfers (encrypted)
+AVATARS = "avatars"       # user hash -> the Telegram profile photo (small, encrypted), fetched on /start
+AVATAR_MAX = 80_000
+RECENT_RECEIVERS = 3
+_IMAGE_KINDS = ((b"\xff\xd8\xff", "image/jpeg"), (b"\x89PNG", "image/png"))
 ACTIVITY_KEPT = 30
 SIGN_OUT_DATA = "w:out"   # the button under «تم تسجيل الدخول» in the bot: sign out everywhere
 _BROWSERS = (("Edg/", "Edge"), ("SamsungBrowser", "Samsung Internet"), ("OPR/", "Opera"), ("Firefox/", "Firefox"),
@@ -921,7 +926,7 @@ class ShopService:
         if got is None or got[0] != user.hash:
             return None
         e = got[1]
-        out = {"entry": e, "order": None, "method": "", "number": "", "transfer": None}
+        out = {"entry": e, "order": None, "method": "", "number": "", "transfer": None, "other": None}
         if e.type in ("order", "refund") and e.ref:
             found = await self.my_order(e.ref, user)
             if found is not None:
@@ -931,8 +936,49 @@ class ShopService:
             out["method"] = "card"
             out["number"] = await self.receipts.number_of("topup", e.ref)
         elif e.type in TRANSFER_TYPES and e.ref:
-            out["transfer"] = await self.repo.get_transfer(e.ref)
+            t = out["transfer"] = await self.repo.get_transfer(e.ref)
+            if t is not None:  # who it went to (or came from): name, Telegram ID, photo
+                other = t.from_hash if e.type == "transfer_in" else t.to_hash
+                u = await self.repo.get_user_by_hash(other)
+                if u is not None:
+                    out["other"] = {"id": u.telegram_id, "name": u.first_name or (e.note or ""),
+                                    "avatar": await self.avatar(other)}
         return out
+
+    # -- 🖼️ profile photos: kept on /start, shown when sending a transfer ----------------
+    async def refresh_avatar(self, telegram_id: int) -> None:
+        """Keep the customer's Telegram profile photo (a small size), as Telegram lets bots see it.
+        No photo (or a hidden one) removes the kept one. Never raises."""
+        uhash = self.repo.user_hash(telegram_id)
+        try:
+            photos = await self.app.bot.get_user_profile_photos(telegram_id, limit=1)
+            sizes = list(photos.photos[0]) if photos.total_count and photos.photos else []
+            if not sizes:
+                await self.repo.store.delete(AVATARS, uhash)
+                return
+            pick = next((p for p in sizes if p.width >= 120), sizes[-1])
+            doc = await self.repo.store.get(AVATARS, uhash)
+            if doc and doc.get("fid") == pick.file_unique_id:
+                return
+            data = bytes(await (await self.app.bot.get_file(pick.file_id)).download_as_bytearray())
+            if not data or len(data) > AVATAR_MAX or not any(data.startswith(m) for m, _ in _IMAGE_KINDS):
+                return
+            await self.repo.store.set(AVATARS, uhash, {
+                "img_enc": self.repo._enc(AVATARS, uhash, "img", base64.b64encode(data).decode()),
+                "fid": pick.file_unique_id, "updated_at": utcnow()})
+        except Exception as exc:  # a photo is a nicety; /start goes on without it
+            log.info("Profile photo refresh failed: %s", exc)
+
+    async def avatar(self, uhash: str) -> str:
+        """The customer's photo as a data: URL for <img>, or "" (the page shows initials)."""
+        doc = await self.repo.store.get(AVATARS, uhash)
+        b64 = self.repo._dec(AVATARS, uhash, "img", (doc or {}).get("img_enc"), "") if doc else ""
+        try:
+            head = base64.b64decode(b64[:12] + "==")[:4] if b64 else b""
+        except ValueError:
+            return ""
+        kind = next((k for m, k in _IMAGE_KINDS if head.startswith(m)), "")
+        return f"data:{kind};base64,{b64}" if kind else ""
 
     # -- 🔄 transfers between customers (the amount is held until the owner decides) --------
     async def transfer_info(self, user: User) -> dict:
@@ -942,14 +988,14 @@ class ShopService:
         sent.sort(key=lambda t: t.created_at or utcnow(), reverse=True)
         recent, seen = [], set()
         for t in sent:
-            if len(recent) == 4:
+            if len(recent) == RECENT_RECEIVERS:
                 break
             if t.to_hash in seen:
                 continue
             seen.add(t.to_hash)
             u = await self.repo.get_user_by_hash(t.to_hash)
             if u is not None and not u.banned:
-                recent.append((u.telegram_id, u.first_name or str(u.telegram_id)))
+                recent.append((u.telegram_id, u.first_name or str(u.telegram_id), await self.avatar(t.to_hash)))
         used = await self.repo.transfers_today(user.telegram_id, riyadh_day())
         return {"on": await self.runtime.transfers_enabled(), "min": cfg.transfer_min, "max": cfg.transfer_max,
                 "per_day": cfg.transfers_per_day, "left": max(0, cfg.transfers_per_day - used), "recent": recent}
@@ -983,7 +1029,8 @@ class ShopService:
         if await self.repo.transfers_today(user.telegram_id, riyadh_day()) >= cfg.transfers_per_day:
             raise ShopError(f"وصلت حد التحويلات اليومي ({cfg.transfers_per_day}). جرّب بكرة")
         return {"to": to_id, "name": hide_name(target.first_name or ""), "full_name": target.first_name or str(to_id),
-                "amount": amount, "after": fresh.balance - amount, "tid": uuid.uuid4().hex}
+                "amount": amount, "after": fresh.balance - amount, "tid": uuid.uuid4().hex,
+                "avatar": await self.avatar(target.hash)}
 
     async def transfer(self, user: User, raw_to, raw_amount, raw_tid) -> dict:
         """Send a checked transfer: the amount leaves the wallet and waits for the owner.
