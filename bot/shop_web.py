@@ -29,7 +29,7 @@ CSP = ("default-src 'self'; img-src 'self' https: data:; "
        "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; "
        "script-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; "
        "form-action 'self'; object-src 'none'")
-SERVICE_DOWN = "الخدمة غير متاحة الحين، جرّب بعد شوي."
+SERVICE_DOWN = "الخدمة غير متاحة الحين، جرّب بعد شوي"
 
 
 def _flatten(replay) -> str:
@@ -62,6 +62,22 @@ def _params_of(order) -> list[tuple[str, str]]:
             label = key
         rows.append((label, value))
     return rows
+
+
+def whatsapp_url(number: str) -> str:
+    """SUPPORT_WHATSAPP ("+966 5x xxx xxxx", "05xxxxxxxx", "9665xxxxxxxx" or a wa.me link) as a wa.me link; "" if not a number."""
+    raw = str(number or "").strip()
+    for prefix in ("https://", "http://", "wa.me/", "api.whatsapp.com/send?phone="):
+        if raw.startswith(prefix):
+            raw = raw[len(prefix):]
+    digits = "".join(ch for ch in raw.translate(str.maketrans("٠١٢٣٤٥٦٧٨٩", "0123456789")) if ch.isdigit())
+    if digits.startswith("00"):
+        digits = digits[2:]
+    if len(digits) == 10 and digits.startswith("05"):  # a Saudi mobile written the local way
+        digits = "966" + digits[1:]
+    elif len(digits) == 9 and digits.startswith("5"):
+        digits = "966" + digits
+    return f"https://wa.me/{digits}" if 8 <= len(digits) <= 15 else ""
 
 
 class _Shop(RequestHandler):
@@ -97,7 +113,8 @@ class _Shop(RequestHandler):
         if self.user is not None:
             user = {"name": self.user.first_name, "balance_text": self.shop.money(self.user.balance)}
         return {"store": self.shop.store_name, "bot_username": self.shop.bot_username, "user": user,
-                "tg_login": getattr(self.shop, "tg_login", False), "logo": self.logo, "support": self._support()}
+                "tg_login": getattr(self.shop, "tg_login", False), "logo": self.logo, "support": self._support(),
+                "whatsapp": whatsapp_url(getattr(self.shop.settings, "support_whatsapp", ""))}
 
     def _support(self) -> str:
         """Where to talk to the store: SUPPORT_CONTACT if it is a Telegram account, else the bot."""
@@ -120,9 +137,9 @@ class _Shop(RequestHandler):
         if self.limits[key].allow(client_ip(self)):
             return False
         if as_json:
-            self.json({"error": "طلبات كثيرة، انتظر دقيقة."}, 429)
+            self.json({"error": "طلبات كثيرة، انتظر دقيقة"}, 429)
         else:
-            self.html(P.message(self.ctx(), "طلبات كثيرة", "انتظر دقيقة وحاول مرة ثانية."), 429)
+            self.html(P.message(self.ctx(), "طلبات كثيرة", "انتظر دقيقة وحاول مرة ثانية"), 429)
         return True
 
     async def closed(self) -> bool:
@@ -136,9 +153,9 @@ class _Shop(RequestHandler):
         bot = self.shop.bot_username
         link = (f"https://t.me/{bot}", "اطلب من البوت") if bot else None
         if maintenance:
-            self.html(P.message(self.ctx(), "المتجر تحت الصيانة", "نرجع قريب إن شاء الله.", "bolt", link), 503)
+            self.html(P.message(self.ctx(), "المتجر تحت الصيانة", "نرجع قريب إن شاء الله", "bolt", link), 503)
         else:
-            self.html(P.message(self.ctx(), "المتجر مغلق حالياً", "تقدر تطلب من البوت مباشرة.", "bag", link), 503)
+            self.html(P.message(self.ctx(), "المتجر مغلق حالياً", "تقدر تطلب من البوت مباشرة", "bag", link), 503)
         return True
 
     def _prefill(self) -> str:
@@ -191,7 +208,7 @@ class CategoryPage(_Shop):
         except (G4SError, G4SUnavailable):
             return self.down()
         if cat is None:
-            return self.html(P.message(self.ctx(), "القسم غير موجود", "يمكن انشال أو تغيّر اسمه.",
+            return self.html(P.message(self.ctx(), "القسم غير موجود", "يمكن انشال أو تغيّر اسمه",
                                        "apps", ("/games", "كل الألعاب")), 404)
         self.html(P.category(self.ctx(), cat, self.shop.money, await self.shop.saved_for(self.user, cat["key"]),
                              self._prefill()))
@@ -206,7 +223,7 @@ class ProductPage(_Shop):
         except (G4SError, G4SUnavailable):
             return self.down()
         if found is None:
-            return self.html(P.message(self.ctx(), "المنتج غير متوفر", "اختر باقة ثانية.", "box",
+            return self.html(P.message(self.ctx(), "المنتج غير متوفر", "اختر باقة ثانية", "box",
                                        ("/games", "كل الألعاب")), 404)
         info, cat = found
         self.html(P.product(self.ctx(), info, cat, self.shop.money, await self.shop.saved_for(self.user, cat["key"]),
@@ -515,18 +532,18 @@ class LoginStartApi(_Api):
             return
         tg_id = parse_tg_id(data.get("telegram_id"))
         if tg_id is None:
-            return self.json({"error": "اكتب ايدي تيليجرام أرقام فقط."}, 400)
+            return self.json({"error": "اكتب ايدي تيليجرام أرقام فقط"}, 400)
         state, seconds = await self.shop.send_code(tg_id)
         bot = f"@{self.shop.bot_username}" if self.shop.bot_username else "البوت"
         errors = {
-            "no_account": f"ما لقينا حساب بهذا الآيدي. افتح {bot} واضغط /start أول.",
-            "banned": "هذا الحساب موقوف.",
-            "wait": f"انتظر {seconds} ثانية قبل طلب كود جديد.",
-            "limit": "طلبت أكواد كثيرة. حاول بعد ساعة.",
-            "unreachable": f"ما قدرنا نرسل لك. تأكد إنك ما حظرت {bot}.",
+            "no_account": f"ما لقينا حساب بهذا الآيدي. افتح {bot} واضغط /start أول",
+            "banned": "هذا الحساب موقوف",
+            "wait": f"انتظر {seconds} ثانية قبل طلب كود جديد",
+            "limit": "طلبت أكواد كثيرة. حاول بعد ساعة",
+            "unreachable": f"ما قدرنا نرسل لك. تأكد إنك ما حظرت {bot}",
         }
         if state != "sent":
-            return self.json({"error": errors.get(state, "تعذّر الإرسال.")}, 400)
+            return self.json({"error": errors.get(state, "تعذّر الإرسال")}, 400)
         self.json({"ok": True})
 
 
@@ -539,7 +556,7 @@ class LoginVerifyApi(_Api):
             return
         tg_id, code = parse_tg_id(data.get("telegram_id")), parse_code(data.get("code"))
         if tg_id is None or code is None:
-            return self.json({"error": "الكود 6 أرقام."}, 400)
+            return self.json({"error": "الكود 6 أرقام"}, 400)
         token, error = await self.shop.verify_code(tg_id, code, device_of(self.request.headers.get("User-Agent", "")))
         if token is None:
             return self.json({"error": error}, 400)
@@ -565,7 +582,7 @@ class CheckoutApi(_Api):
         if data is None:
             return
         if self.user is None:
-            return self.json({"error": "سجّل دخول أول."}, 401)
+            return self.json({"error": "سجّل دخول أول"}, 401)
         try:
             result = await self.shop.checkout(self.user, data.get("items"),
                                               str(data.get("expected_total", "")),
@@ -586,7 +603,7 @@ class TopupApi(_Api):
         if data is None:
             return
         if self.user is None:
-            return self.json({"error": "سجّل دخول أول."}, 401)
+            return self.json({"error": "سجّل دخول أول"}, 401)
         try:
             self.json(await self.shop.wallet_topup(self.user, data.get("amount")))
         except ShopError as exc:
@@ -601,7 +618,7 @@ class SessionsApi(_Api):
         if data is None:
             return
         if self.user is None:
-            return self.json({"error": "سجّل دخول أول."}, 401)
+            return self.json({"error": "سجّل دخول أول"}, 401)
         try:
             result = await self.shop.sign_out(self.user, self.get_cookie(COOKIE), str(data.get("which") or ""),
                                               str(data.get("id") or "")[:100])
@@ -620,7 +637,7 @@ class IdsApi(_Api):
         if data is None:
             return
         if self.user is None:
-            return self.json({"error": "سجّل دخول أول."}, 401)
+            return self.json({"error": "سجّل دخول أول"}, 401)
         try:
             self.json(await self.shop.saved_op(self.user, data))
         except ShopError as exc:
@@ -635,7 +652,7 @@ class TransferApi(_Api):
         if data is None:
             return
         if self.user is None:
-            return self.json({"error": "سجّل دخول أول."}, 401)
+            return self.json({"error": "سجّل دخول أول"}, 401)
         try:
             self.json(await self.shop.transfer(self.user, data.get("to"), data.get("amount"), data.get("tid")))
         except ShopError as exc:
@@ -651,7 +668,7 @@ class OrdersApi(_Api):
         if data is None:
             return
         if self.user is None:
-            return self.json({"error": "سجّل دخول أول."}, 401)
+            return self.json({"error": "سجّل دخول أول"}, 401)
         try:
             offset = int(data.get("offset") or 0)
         except (TypeError, ValueError):
@@ -669,7 +686,7 @@ class CheckoutStateApi(_Api):
         if self.body_json() is None:
             return
         if self.user is None:
-            return self.json({"error": "سجّل دخول أول."}, 401)
+            return self.json({"error": "سجّل دخول أول"}, 401)
         state = await self.shop.checkout_state(topup_id, self.user)
         self.json({"state": state or "missing"})
 

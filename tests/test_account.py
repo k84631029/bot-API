@@ -201,7 +201,8 @@ async def test_saved_player_ids(env):  # noqa: F811
     me = await _signed_in(site)
     assert 'href="/ids"' in (await site.get("/account", me)).body.decode()
     page = (await site.get("/ids", me)).body.decode()
-    assert "ما عندك آيديات محفوظة" in page and f'name="game" value="{key}"' in page and "0 من 10" in page
+    assert "ما عندك آيديات محفوظة للحين. احفظ آيدي اللعب حقك وحق صاحبك، وتختاره بضغطة وقت الشراء<" in page
+    assert f'name="game" value="{key}"' in page and "0 من 3" in page
 
     async def op(**body):
         return await _post(site, me, "/api/ids", body)
@@ -239,7 +240,7 @@ async def test_saved_player_ids(env):  # noqa: F811
     assert "محظور" in (await site.get("/ids", me)).body.decode()
     assert "data-use-id" not in (await site.get(f"/c/{key}", me)).body.decode()
     assert "محظور" in (await op(op="add", game=key, label="", value="5123456789"))[1]["error"]
-    for n in range(9):
+    for n in range(2):
         assert (await op(op="add", game=key, label="", value=f"700000000{n}"))[0] == 200
     assert "وصلت الحد" in (await op(op="add", game=key, label="", value="7999999999"))[1]["error"]
     assert "وصلت الحد" in (await site.get("/ids", me)).body.decode()
@@ -297,9 +298,20 @@ async def test_security_page_devices_and_signing_out(env):  # noqa: F811
 
 
 async def test_support_page(env):  # noqa: F811
+    from dataclasses import replace
+
+    from bot.shop_web import whatsapp_url
+
     site, _ = env
     page = (await site.get("/support")).body.decode()
     for href in ('href="/v"', 'href="/orders"', 'href="/terms"', 'href="/refund"', 'href="https://t.me/'):
         assert href in page
-    assert "الأسئلة الشائعة" in page and "كتبت الآيدي غلط" in page and "خطوات الشحن" in page
-    assert "على مدار" not in page  # no promise the store can't keep
+    assert "الأسئلة الشائعة" in page and "كتبت الآيدي غلط" in page and "خطوات الشحن" not in page
+    assert "على مدار" not in page and "wa.me" not in page and "كلمنا في تيليجرام، ونرد عليك بأسرع وقت<" in page
+    shop = site.h.app.bot_data["shop"]
+    shop.settings = replace(shop.settings, support_whatsapp="+966 55 123 4567")
+    page = (await site.get("/support")).body.decode()
+    assert 'href="https://wa.me/966551234567"' in page and "btn--wa" in page and "help-talk--two" in page
+    assert "كلمنا في تيليجرام أو واتساب، ونرد عليك بأسرع وقت" in page
+    assert whatsapp_url("0551234567") == whatsapp_url("https://wa.me/966551234567") == "https://wa.me/966551234567"
+    assert whatsapp_url("٠٥٥١٢٣٤٥٦٧") == "https://wa.me/966551234567" and whatsapp_url("abc") == ""

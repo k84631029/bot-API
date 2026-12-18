@@ -61,9 +61,9 @@ class Start(_Auth):
     async def get(self) -> None:
         purpose = "admin" if self.get_query_argument("to", "") == "admin" else "shop"
         if not self.limits["start"].allow(client_ip(self)):
-            return self.fail(purpose, "طلبات كثيرة، انتظر دقيقة.", 429)
+            return self.fail(purpose, "طلبات كثيرة، انتظر دقيقة", 429)
         if (purpose == "admin" and self.admin is None) or (purpose == "shop" and self.shop is None):
-            return self.fail(purpose, "الدخول غير متاح.", 404)
+            return self.fail(purpose, "الدخول غير متاح", 404)
         url, state = await self.login.start(purpose, self.get_query_argument("next", ""))
         self.set_cookie(STATE_COOKIE, state, path=STATE_PATH, httponly=True, secure=True,
                         samesite="Lax", expires_days=1 / 144)
@@ -73,11 +73,11 @@ class Start(_Auth):
 class Callback(_Auth):
     async def get(self) -> None:
         if not self.limits["finish"].allow(client_ip(self)):
-            return self.fail("shop", "طلبات كثيرة، انتظر دقيقة.", 429)
+            return self.fail("shop", "طلبات كثيرة، انتظر دقيقة", 429)
         cookie_state = self.get_cookie(STATE_COOKIE, "")
         self.clear_cookie(STATE_COOKIE, path=STATE_PATH)
         if self.get_query_argument("error", ""):
-            return self.fail("shop" if self.shop else "admin", "ألغيت الدخول من تيليجرام.")
+            return self.fail("shop" if self.shop else "admin", "ألغيت الدخول من تيليجرام")
         try:
             who = await self.login.finish(self.get_query_argument("code", ""),
                                           self.get_query_argument("state", ""), cookie_state)
@@ -85,10 +85,10 @@ class Callback(_Auth):
             return self.fail("shop" if self.shop else "admin", str(exc))
         except Exception:
             log.exception("Telegram login failed")
-            return self.fail("shop" if self.shop else "admin", "صار خطأ، حاول مرة ثانية.", 500)
+            return self.fail("shop" if self.shop else "admin", "صار خطأ، حاول مرة ثانية", 500)
         if who.purpose == "admin":
             if self.admin is None:
-                return self.fail("admin", "الدخول غير متاح.", 404)
+                return self.fail("admin", "الدخول غير متاح", 404)
             token, error = await self.admin.session_for(who.telegram_id)
             if token is None:
                 return self.fail("admin", error, 403)
@@ -98,7 +98,7 @@ class Callback(_Auth):
             # so land on a same-site page first.
             return self._hop(safe_next(who.next_url, "/admin") if who.next_url.startswith("/admin") else "/admin")
         if self.shop is None:
-            return self.fail("shop", "الدخول غير متاح.", 404)
+            return self.fail("shop", "الدخول غير متاح", 404)
         token, error = await self.shop.session_for(who.telegram_id, who.username, who.name,
                                                    device=device_of(self.request.headers.get("User-Agent", "")))
         if token is None:
@@ -116,10 +116,10 @@ class Button(_Auth):
         purpose = "admin" if where == "admin" else "shop"
         landing = "/wallet" if where == "wallet" else "/"
         if not self.limits["finish"].allow(client_ip(self)):
-            return self.fail(purpose, "طلبات كثيرة، انتظر دقيقة.", 429)
+            return self.fail(purpose, "طلبات كثيرة، انتظر دقيقة", 429)
         service = self.admin if purpose == "admin" else self.shop
         if service is None:
-            return self.fail(purpose, "الدخول غير متاح.", 404)
+            return self.fail(purpose, "الدخول غير متاح", 404)
         params = {k: self.get_query_argument(k, "") for k in self.request.query_arguments}
         who = check_button(params, self.bot_token)
         if who is None or not await claim_button(self.repo, who["hash"]):

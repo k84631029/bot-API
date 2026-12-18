@@ -740,18 +740,15 @@ p{margin:0}
 .sec-acts{display:grid;gap:8px;margin-top:12px}
 .mvs .mv .sid__def{flex:none}
 /* «الدعم» */
-.help-talk{padding:0 18px 18px}
+.help-talk{display:grid;gap:10px;padding:0 18px 18px}
+.help-talk--two{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
+.btn--wa{background:#11823B;border-color:#11823B;color:#fff}
+.btn--wa:hover{background:#0E6E32;border-color:#0E6E32}
 .help-grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:10px;margin-top:16px}
 .help-tile{display:grid;justify-items:center;gap:8px;padding:16px 10px;border-radius:var(--r-card);background:var(--surface);border:1px solid var(--line);
   text-align:center;font-weight:600;font-size:14px;transition:border-color .15s}
 .help-tile:hover{border-color:var(--primary)}
 .help-tile .ic{width:26px;height:26px;color:var(--primary)}
-.help-steps{list-style:none;margin:0;padding:0;display:grid;gap:8px;counter-reset:hs}
-.help-steps li{display:grid;grid-template-columns:36px minmax(0,1fr);gap:2px 12px;align-items:center;padding:12px 14px;border-radius:16px;background:var(--surface);border:1px solid var(--line)}
-.help-steps li::before{counter-increment:hs;content:counter(hs);grid-row:span 2;display:grid;place-items:center;width:36px;height:36px;border-radius:50%;
-  background:var(--primary-tint);color:var(--primary);font:700 16px/1 var(--f-num)}
-.help-steps b{font-weight:600}
-.help-steps span{color:var(--muted);font-size:14px;line-height:22px}
 .faqs{display:grid;gap:8px}
 .faq{border-radius:16px;background:var(--surface);border:1px solid var(--line)}
 .faq summary{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:54px;padding:12px 16px;cursor:pointer;font-weight:600;list-style:none}
@@ -1046,9 +1043,9 @@ APP_JS = r"""
       headers: { "Content-Type": "application/json", "X-Requested-With": "tr" },
       body: JSON.stringify(body || {})
     }).then(function (r) {
-      return r.json().catch(function () { return { error: "صار خطأ، حاول مرة ثانية." }; })
+      return r.json().catch(function () { return { error: "صار خطأ، حاول مرة ثانية" }; })
         .then(function (d) { d._status = r.status; return d; });
-    }).catch(function () { return { error: "تأكد من اتصالك بالإنترنت." }; });
+    }).catch(function () { return { error: "تأكد من اتصالك بالإنترنت" }; });
   }
 
   badge();
@@ -1068,7 +1065,7 @@ APP_JS = r"""
       moreBtn.disabled = true; moreBtn.classList.add("busy"); moreErr.textContent = "";
       api("/api/orders", { offset: +moreBtn.getAttribute("data-more-orders") }).then(function (d) {
         moreBtn.disabled = false; moreBtn.classList.remove("busy");
-        if (d.error || d.html === undefined) { moreErr.textContent = d.error || "صار خطأ، حاول مرة ثانية."; return; }
+        if (d.error || d.html === undefined) { moreErr.textContent = d.error || "صار خطأ، حاول مرة ثانية"; return; }
         list.insertAdjacentHTML("beforeend", d.html);
         moreBtn.setAttribute("data-more-orders", +moreBtn.getAttribute("data-more-orders") + d.count);
         if (!d.more) moreBtn.remove();
@@ -1101,12 +1098,12 @@ APP_JS = r"""
       e.preventDefault();
       var picked = topup.querySelector("[name=amount]:checked");
       var amount = custom.value.trim() || (picked ? picked.value : "");
-      if (!amount) { terr.textContent = "اختر مبلغ أو اكتبه."; return; }
+      if (!amount) { terr.textContent = "اختر مبلغ أو اكتبه"; return; }
       var btn = topup.querySelector("[type=submit]");
       btn.disabled = true; terr.textContent = "";
       api("/api/topup", { amount: amount }).then(function (d) {
         if (d.url) { location.href = d.url; return; }
-        btn.disabled = false; terr.textContent = d.error || "صار خطأ، حاول مرة ثانية.";
+        btn.disabled = false; terr.textContent = d.error || "صار خطأ، حاول مرة ثانية";
       });
     });
   }
@@ -1248,7 +1245,7 @@ APP_JS = r"""
     };
     var openI = function (btn) {
       var p = picked();
-      if (!p) { toast("اختر الباقة أول."); return; }
+      if (!p) { toast("اختر الباقة أول"); return; }
       var holder = p.closest(".gcard, .pack"), pic = isheet.querySelector("[data-isheet-pic]");
       var img = holder && holder.querySelector(".gcard__img"), num = holder && holder.querySelector(".gcard__num");
       pic.innerHTML = img ? '<img src="' + esc(img.getAttribute("src")) + '" alt="">' : "<b>" + esc(num ? num.textContent : "") + "</b>";
@@ -1282,12 +1279,12 @@ APP_JS = r"""
     buy.addEventListener("submit", function (e) {
       e.preventDefault(); err.textContent = "";
       var it = item();
-      if (!it.pid) { fail("اختر الباقة أول."); return; }
+      if (!it.pid) { fail("اختر الباقة أول"); return; }
       for (var i = 0; i < it.values.length; i++) {
         var p0 = picked(), isPid = i === 0 && p0.dataset.delivery === "id";
         if (!it.values[i]) {
           var label = JSON.parse(p0.dataset.fields || "[]")[i] || "";
-          fail(isPid ? "اكتب ايدي اللاعب." : "عبّ خانة «" + label + "».");
+          fail(isPid ? "اكتب ايدي اللاعب" : "عبّ خانة «" + label + "»");
           buy.elements["f" + i].focus(); return;
         }
         if (isPid && !ID_OK.test(it.values[i])) { fail("ادخل الايدي بشكل صحيح"); buy.elements["f" + i].focus(); return; }
@@ -1295,13 +1292,13 @@ APP_JS = r"""
       var q = buy.elements.qty;
       if (q.type === "number" && (it.qty < +q.min || it.qty > +q.max)) { fail("الكمية من " + q.min + " إلى " + q.max + "."); return; }
       var c = load();
-      if (c.length >= 10) { fail("السلة ممتلئة (10 منتجات)."); return; }
+      if (c.length >= 10) { fail("السلة ممتلئة (10 منتجات)"); return; }
       var chosen = picked();
       if (chosen && chosen.dataset.stock !== undefined) {  // codes left of this product
         var have = c.reduce(function (n, x) { return n + (x.pid === it.pid ? x.qty : 0); }, 0);
         if (have + it.qty > +chosen.dataset.stock) {
-          fail(+chosen.dataset.stock > have ? "الكمية المتوفرة " + chosen.dataset.stock + " فقط."
-                                            : "أضفت كل الكمية المتوفرة (" + chosen.dataset.stock + ")."); return;
+          fail(+chosen.dataset.stock > have ? "الكمية المتوفرة " + chosen.dataset.stock + " فقط"
+                                            : "أضفت كل الكمية المتوفرة (" + chosen.dataset.stock + ")"); return;
         }
       }
       c.push(it); save(c);
@@ -1436,7 +1433,7 @@ APP_JS = r"""
         wallet.checked = enough; card.checked = !enough && cardOn;
       }
       payBtn.disabled = hasErr;
-      errC.textContent = hasErr ? "عدّل أو احذف المنتجات المعلّمة بالأحمر." : "";
+      errC.textContent = hasErr ? "عدّل أو احذف المنتجات المعلّمة بالأحمر" : "";
     };
     var asked = 0, qtyTimer;
     var render = function (quiet) {
@@ -1523,7 +1520,7 @@ APP_JS = r"""
       var inputs = esFields.querySelectorAll("input");
       for (var j = 0; j < inputs.length; j++) {
         var v = inputs[j].value.trim();
-        if (!v) { esErr.textContent = "عبّ خانة «" + inputs[j].previousElementSibling.textContent + "»."; inputs[j].focus(); return; }
+        if (!v) { esErr.textContent = "عبّ خانة «" + inputs[j].previousElementSibling.textContent + "»"; inputs[j].focus(); return; }
         if (inputs[j].hasAttribute("data-id") && !ID_OK.test(v)) { esErr.textContent = "ادخل الايدي بشكل صحيح"; inputs[j].focus(); return; }
         vals.push(v);
       }
@@ -1541,7 +1538,7 @@ APP_JS = r"""
     payBtn.addEventListener("click", function () {
       errC.textContent = "";
       var m = box.querySelector("input[name=method]:checked");
-      if (!m) { errC.textContent = "اختر طريقة الدفع."; return; }
+      if (!m) { errC.textContent = "اختر طريقة الدفع"; return; }
       var cid = null;
       try { cid = sessionStorage.getItem(CHECKOUT); if (!cid) { cid = uid(); sessionStorage.setItem(CHECKOUT, cid); } } catch (e) { cid = uid(); }
       payBtn.disabled = true; payBtn.classList.add("busy");
@@ -1553,9 +1550,9 @@ APP_JS = r"""
           location.href = d.state === "done" ? "/orders?new=1" : d.url;
           return;
         }
-        if (d.state === "price_changed") { quote = d.quote; draw(load(), d.quote); errC.textContent = d.message || "راجع السلة."; return; }
+        if (d.state === "price_changed") { quote = d.quote; draw(load(), d.quote); errC.textContent = d.message || "راجع السلة"; return; }
         if (d._status === 401) { location.href = "/login?next=/cart"; return; }
-        errC.textContent = d.error || "صار خطأ، حاول مرة ثانية.";
+        errC.textContent = d.error || "صار خطأ، حاول مرة ثانية";
       });
     });
     render();
@@ -1569,12 +1566,12 @@ APP_JS = r"""
       var target = f2.hidden ? f1.querySelector("[data-error]") : f2.querySelector("[data-error]");
       target.textContent = "";
       tg = f1.elements.tg.value.trim();
-      if (!/^[0-9٠-٩]{5,15}$/.test(tg)) { target.textContent = "اكتب رقم الآيدي أرقام فقط."; return; }
+      if (!/^[0-9٠-٩]{5,15}$/.test(tg)) { target.textContent = "اكتب رقم الآيدي أرقام فقط"; return; }
       btn.disabled = true; btn.classList.add("busy");
       api("/api/login/start", { telegram_id: tg }).then(function (d) {
         btn.disabled = false; btn.classList.remove("busy");
         if (d.ok) { f1.hidden = true; f2.hidden = false; f2.elements.code.focus(); toast("أرسلنا الكود في تيليجرام"); }
-        else target.textContent = d.error || "تعذّر الإرسال.";
+        else target.textContent = d.error || "تعذّر الإرسال";
       });
     };
     f1.addEventListener("submit", function (e) { e.preventDefault(); send(f1.querySelector("button[type=submit]")); });
@@ -1586,11 +1583,11 @@ APP_JS = r"""
       var er = f2.querySelector("[data-error]"), b = f2.querySelector("button[type=submit]");
       er.textContent = "";
       var code = f2.elements.code.value.trim();
-      if (!/^[0-9٠-٩]{6}$/.test(code)) { er.textContent = "الكود 6 أرقام."; return; }
+      if (!/^[0-9٠-٩]{6}$/.test(code)) { er.textContent = "الكود 6 أرقام"; return; }
       b.disabled = true; b.classList.add("busy");
       api("/api/login/verify", { telegram_id: tg, code: code }).then(function (d) {
         b.disabled = false; b.classList.remove("busy");
-        if (!d.ok) { er.textContent = d.error || "تعذّر الدخول."; return; }
+        if (!d.ok) { er.textContent = d.error || "تعذّر الدخول"; return; }
         var n = auth.dataset.next || "/";
         location.href = /^\/(?![\/\\])[^\\]*$/.test(n) ? n : "/";  // this site's paths only: no //x, no /\x
       });
@@ -1701,7 +1698,7 @@ APP_JS = r"""
         if (d.state === "done") { location.href = "/orders?new=1"; return; }
         if (d.state === "failed") { location.href = "/cart?failed=" + w.getAttribute("data-wait"); return; }
         if (n < 60) setTimeout(poll, 2000);
-        else w.querySelector("[data-wait-text]").textContent = "التنفيذ أخذ وقت أطول من العادة. تابع طلباتك هنا أو في البوت.";
+        else w.querySelector("[data-wait-text]").textContent = "التنفيذ أخذ وقت أطول من العادة. تابع طلباتك هنا أو في البوت";
       });
     };
     poll();

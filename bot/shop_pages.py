@@ -29,18 +29,18 @@ STATUS = {
 # How each kind of product reaches the customer, as the game page says it:
 # the tag at the top, the title of step 2, and the note under the fields (icon, text).
 DELIVERY = {
-    "id": ("bolt", "شحن فوري", "بيانات الشحن", "shield", "تأكد من الآيدي، الشحن ينفذ مباشرة وما يتلغى بعد الدفع."),
-    "code": ("bolt", "تسليم فوري", "التسليم", "ticket", "الكود يطلع لك مباشرة بعد الدفع، وتلقاه في طلباتي."),
-    "service": ("clock", "ينفذ بعد الطلب", "بيانات الطلب", "clock", "نبدأ طلبك بعد الدفع، وتتابعه من طلباتي."),
+    "id": ("bolt", "شحن فوري", "بيانات الشحن", "shield", "تأكد من الآيدي، الشحن ينفذ مباشرة وما يتلغى بعد الدفع"),
+    "code": ("bolt", "تسليم فوري", "التسليم", "ticket", "الكود يطلع لك مباشرة بعد الدفع، وتلقاه في طلباتي"),
+    "service": ("clock", "ينفذ بعد الطلب", "بيانات الطلب", "clock", "نبدأ طلبك بعد الدفع، وتتابعه من طلباتي"),
 }
 # The details sheet of a pack (the eye button): how it arrives, and what to check before paying.
 DETAILS = {
-    "id": ("الشحن يتنفذ تلقائياً بعد الدفع على الآيدي اللي تكتبه، ويوصل لحسابك في اللعبة. تتابع حالته من طلباتي.",
-           "تأكد من الآيدي قبل الدفع، لأن الشحن ما يتلغى بعد ما يتنفذ."),
-    "code": ("بعد الدفع يطلع لك الكود في صفحة الطلب وفي طلباتي، وتنسخه بضغطة.",
-             "الكود ما يتلغى ولا ينرد بعد ما يطلع لك."),
-    "service": ("بعد الدفع يوصلنا طلبك وننفذه بأنفسنا. يبقى «قيد التنفيذ» لين نخلصه، وبعدها يصير «مكتمل» في طلباتي.",
-                "تأكد من البيانات اللي تكتبها قبل الدفع."),
+    "id": ("الشحن يتنفذ تلقائياً بعد الدفع على الآيدي اللي تكتبه، ويوصل لحسابك في اللعبة. تتابع حالته من طلباتي",
+           "تأكد من الآيدي قبل الدفع، لأن الشحن ما يتلغى بعد ما يتنفذ"),
+    "code": ("بعد الدفع يطلع لك الكود في صفحة الطلب وفي طلباتي، وتنسخه بضغطة",
+             "الكود ما يتلغى ولا ينرد بعد ما يطلع لك"),
+    "service": ("بعد الدفع يوصلنا طلبك وننفذه بأنفسنا. يبقى «قيد التنفيذ» لين نخلصه، وبعدها يصير «مكتمل» في طلباتي",
+                "تأكد من البيانات اللي تكتبها قبل الدفع"),
 }
 LEDGER = {
     "order": "طلب", "refund": "استرجاع", "owner_credit": "شحن", "owner_debit": "خصم",
@@ -83,6 +83,7 @@ _ICONS = {
     "copy": '<rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/>',
     "clock": '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
     "alert": '<path d="M12 9v4M12 17h.01"/><path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/>',
+    "chat": '<path d="M7.9 20A9 9 0 1 0 4 16.1L2 22Z"/>',
     "receipt": '<path d="M5 21V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v16l-3-2-2 2-2-2-2 2-2-2-3 2"/><path d="M9 8h6M9 12h6"/>',
     "down": '<path d="M12 5v14M6 13l6 6 6-6"/>',
     "up": '<path d="M12 19V5M6 11l6-6 6 6"/>',
@@ -175,7 +176,7 @@ def split_amount(name: str) -> tuple[str, str]:
 def shell(ctx: dict, title: str, body: str, tab: str = "", extra_class: str = "", desc: str = "") -> str:
     store = ctx["store"]
     # what a shared link shows in Telegram or WhatsApp under the title
-    desc = desc or f"اشحن ألعابك من {store}: اختر الباقة، اكتب الآيدي، وادفع بمدى أو Apple Pay أو من رصيدك."
+    desc = desc or f"اشحن ألعابك من {store}: اختر الباقة، اكتب الآيدي، وادفع بمدى أو Apple Pay أو من رصيدك"
     user = ctx.get("user")
     if user:
         account = (f'<a class="pill" href="/account" aria-label="رصيد المحفظة">{icon("wallet")}'
@@ -319,7 +320,7 @@ def pack_face(p: dict, mode: str = "auto") -> tuple[str, str]:
 HOME_PACKS = 8  # packs shown per game on the home page; the rest are on the game's page
 
 _NO_MATCH = ('<div class="empty" data-search-empty hidden>' + icon("search") +
-             '<p>ما لقينا لعبة أو باقة بهذا الاسم. جرّب اسم اللعبة بالعربي أو بالإنجليزي.</p></div>')
+             '<p>ما لقينا لعبة أو باقة بهذا الاسم. جرّب اسم اللعبة بالعربي أو بالإنجليزي</p></div>')
 
 
 def _search(placeholder: str) -> str:
@@ -358,10 +359,10 @@ def _shelf(cat: dict, money) -> str:
 # four steps on the store's own screens while the visitor scrolls past: the game's real packs,
 # the ID sheet, paying, the receipt. With a mouse it can be dragged round; on touch screens it
 # only plays. Without WebGL2 or with reduced motion: the four steps as a plain list.
-HOWTO_STEPS = (("اختر الباقة", "لكل باقة يوجد سعر."),
-               ("اكتب آيديك", "الشحن يتم على نفس الآيدي، لا تخطئ فيه."),
-               ("ادفع", "بمدى أو Apple Pay أو من رصيد محفظتك."),
-               ("الشحن فوري", "ويمكنك التحقق منه من قسم طلباتي."))
+HOWTO_STEPS = (("اختر الباقة", "لكل باقة يوجد سعر"),
+               ("اكتب آيديك", "الشحن يتم على نفس الآيدي، لا تخطئ فيه"),
+               ("ادفع", "بمدى أو Apple Pay أو من رصيد محفظتك"),
+               ("الشحن فوري", "ويمكنك التحقق منه من قسم طلباتي"))
 HOWTO_SHORT = ("الباقة", "الآيدي", "الدفع", "الشحن")
 HOWTO_NOTES = ("لكل باقة يوجد سعر", "الشحن يتم على نفس الآيدي، لا تخطئ فيه",
                "مدى أو Apple Pay أو من المحفظة", "الشحن فوري، تحقق منه من طلباتي")
@@ -397,7 +398,7 @@ def _howto(cat: dict, pick: dict, money) -> str:
     return f"""
   <section class="h3d" data-h3d data-search-hide aria-labelledby="h3d-t" data-cfg="{esc(json.dumps(cfg, ensure_ascii=False))}">
     <div class="h3d__head"><h2 id="h3d-t">كذا يوصلك الشحن</h2>
-      <p>اختر الباقة، اكتب الآيدي، ادفع، والشحن يوصلك فوراً.</p></div>
+      <p>اختر الباقة، اكتب الآيدي، ادفع، والشحن يوصلك فوراً</p></div>
     <div class="h3d__story" data-h3d-story>
       <div class="h3d__stage">
         <ol class="h3d__rail" aria-hidden="true">{rail}</ol>
@@ -419,7 +420,7 @@ def home(ctx: dict, cats: list[dict], money) -> str:
   <div class="hero__body">
     <p class="hero__hi" dir="auto">{greet}</p>
     <h1 class="hero__t">اشحن لعبتك في ثواني</h1>
-    <p class="hero__sub">اختر الباقة، اكتب الآيدي، وادفع بمدى أو Apple Pay أو من رصيدك.</p>
+    <p class="hero__sub">اختر الباقة، اكتب الآيدي، وادفع بمدى أو Apple Pay أو من رصيدك</p>
     {_search("ابحث عن لعبة أو باقة") if cats else ""}
   </div>
   <span class="hero__coins" aria-hidden="true"><i>{icon("coin")}</i><i>{icon("coin")}</i></span>
@@ -429,7 +430,7 @@ def home(ctx: dict, cats: list[dict], money) -> str:
 </section>"""
     if not cats:
         body = (f'<div class="wrap home rise">{hero}'
-                f'<div class="empty">{icon("box")}<p>ما فيه منتجات معروضة حالياً. ارجع قريب.</p></div></div>')
+                f'<div class="empty">{icon("box")}<p>ما فيه منتجات معروضة حالياً. ارجع قريب</p></div></div>')
         return shell(ctx, "", body, "home")
     bot = ctx.get("bot_username") or ""
     help_line = (f'<p>تحتاج مساعدة؟ <a href="https://t.me/{esc(bot)}" target="_blank" rel="noopener">'
@@ -451,7 +452,7 @@ def home(ctx: dict, cats: list[dict], money) -> str:
 
 def games(ctx: dict, cats: list[dict], money=None) -> str:
     money = money or (lambda v: f"{v}")
-    empty = f'<div class="empty">{icon("apps")}<p>ما فيه ألعاب معروضة حالياً.</p></div>' if not cats else ""
+    empty = f'<div class="empty">{icon("apps")}<p>ما فيه ألعاب معروضة حالياً</p></div>' if not cats else ""
     body = f"""
 <div class="wrap page rise">
   <h1 class="page__title">الألعاب</h1>
@@ -533,20 +534,20 @@ def _details(p: dict, money) -> str:
         price_line = price
     how, check = DETAILS[kind]
     if kind == "code" and many:
-        how += " لو طلبت أكثر من واحد، كل كود يطلع في مربع لحاله."
-    need = ("ما يحتاج منك أي بيانات." if not p["fields"]
+        how += " لو طلبت أكثر من واحد، كل كود يطلع في مربع لحاله"
+    need = ("ما يحتاج منك أي بيانات" if not p["fields"]
             else "، ".join(f"«{esc(label)}»" for label in p["fields"]))
     if p["qty_kind"] == "one":
-        qty = "واحد في كل طلب، وتقدر تضيف غيره للسلة."
+        qty = "واحد في كل طلب، وتقدر تضيف غيره للسلة"
     elif p["qty_kind"] == "choices":
-        qty = "تختار الكمية من القائمة."
+        qty = "تختار الكمية من القائمة"
     elif is_own_id(p["id"]):
-        qty = f'تختار من 1 إلى <bdi class="num">{p["qty_max"]}</bdi> في الطلب الواحد.'
+        qty = f'تختار من 1 إلى <bdi class="num">{p["qty_max"]}</bdi> في الطلب الواحد'
         if p.get("stock") is not None:
             qty += f' المتوفر الحين: <bdi class="num">{p["stock"]}</bdi>.'
     else:
         qty = (f'من <bdi class="num">{p["qty_min"]}</bdi> إلى <bdi class="num">{p["qty_max"]}</bdi>، '
-               "والسعر يتغير حسب الكمية.")
+               "والسعر يتغير حسب الكمية")
     check += ' ولو ما تنفذ الطلب لأي سبب، يرجع المبلغ كامل لرصيدك. <a href="/refund">سياسة الاسترداد</a>'
 
     def row(ic: str, title: str, text: str) -> str:
@@ -578,10 +579,10 @@ _SHEET = ('<div class="sheet" data-sheet hidden><div class="sheet__scrim" data-s
 # shown above the ID on the provider's pages and when the cart's ID is changed
 ID_WARNING = (
     f'<div class="warnbox">{icon("alert")}<div><b>تأكد من الآيدي قبل لا تكمل</b><ul>'
-    '<li>الشحن يروح للآيدي اللي تكتبه مباشرة، ولو كان غلط ما نقدر نرجعه ولا نحوّله.</li>'
-    '<li>انسخ الآيدي من ملفك داخل اللعبة، لا تكتبه من ذاكرتك.</li>'
-    '<li>أرقام بس، بدون مسافات ولا اسم اللاعب.</li>'
-    '<li>ما نطلب كلمة سر ولا رقم جوال، لا تعطيها لأحد.</li></ul></div></div>')
+    '<li>الشحن يروح للآيدي اللي تكتبه مباشرة، ولو كان غلط ما نقدر نرجعه ولا نحوّله</li>'
+    '<li>انسخ الآيدي من ملفك داخل اللعبة، لا تكتبه من ذاكرتك</li>'
+    '<li>أرقام بس، بدون مسافات ولا اسم اللاعب</li>'
+    '<li>ما نطلب كلمة سر ولا رقم جوال، لا تعطيها لأحد</li></ul></div></div>')
 
 
 def _shown(kind: str, now: str) -> str:
@@ -693,7 +694,7 @@ def _game(ctx: dict, cat: dict, money, selected: int | None, saved: list[dict] |
   {details}
 </div>
 {_SHEET}"""
-    return shell(ctx, cat["name"], body, "games", desc=f"باقات {cat['name']} وأسعارها في {ctx['store']}، والدفع بمدى أو Apple Pay أو من رصيدك.")
+    return shell(ctx, cat["name"], body, "games", desc=f"باقات {cat['name']} وأسعارها في {ctx['store']}، والدفع بمدى أو Apple Pay أو من رصيدك")
 
 
 def category(ctx: dict, cat: dict, money, saved: list[dict] | None = None, prefill: str = "") -> str:
@@ -722,8 +723,8 @@ def cart(ctx: dict, payments_on: bool, card_min: str = "0", failed: dict | None 
     body = f"""
 <div class="wrap page" data-cart data-signed-in="{1 if ctx.get("user") else 0}" data-card="{1 if payments_on else 0}" data-min="{esc(card_min)}"{restore}>
   <h1 class="page__title">السلة</h1>
-  {_failed_box(failed, None, "سلتك على حالها، تقدر تدفع مرة ثانية أو تغيّر طريقة الدفع.")}
-  <template data-empty><div class="empty">{icon("bag")}<p>سلتك فاضية.</p><a class="btn btn--primary" href="/games">تصفح الألعاب</a></div></template>
+  {_failed_box(failed, None, "سلتك على حالها، تقدر تدفع مرة ثانية أو تغيّر طريقة الدفع")}
+  <template data-empty><div class="empty">{icon("bag")}<p>سلتك فاضية</p><a class="btn btn--primary" href="/games">تصفح الألعاب</a></div></template>
   <div class="cart-grid">
   <div data-cart-body><div class="skeleton"></div><div class="skeleton"></div></div>
   <div class="sheet sheet--id" data-esheet hidden><div class="sheet__scrim" data-esheet-close></div>
@@ -773,7 +774,7 @@ def login(ctx: dict, next_url: str) -> str:
 <div class="wrap page narrow">
   <div class="auth rise" data-login data-next="{esc(next_url)}">
     <span class="auth__ic">{icon("user")}</span>
-    <div><h1>تسجيل الدخول</h1><p class="muted">نفس حسابك ومحفظتك في البوت.</p></div>
+    <div><h1>تسجيل الدخول</h1><p class="muted">نفس حسابك ومحفظتك في البوت</p></div>
     {tg}
     <form data-step="id" novalidate>
       <ol class="steps"><li><span>افتح البوت واضغط <bdi dir="ltr">/start</bdi></span></li><li>انسخ رقم الآيدي اللي يطلع لك في رسالة البوت</li><li>الصقه هنا، ويوصلك كود في تيليجرام</li></ol>
@@ -827,7 +828,7 @@ def order_card(o, money, params_of, flatten, art: dict | None = None, own: bool 
         else:
             extra = f'<p class="ocard__note">{icon("check")}رد المزود: <span dir="auto">{esc(flatten(o.replay))}</span></p>'
     elif o.status == "reject":
-        extra = ('<p class="ocard__note ocard__note--bad">ما تنفذ الطلب، ورجع المبلغ لمحفظتك.</p>')
+        extra = ('<p class="ocard__note ocard__note--bad">ما تنفذ الطلب، ورجع المبلغ لمحفظتك</p>')
     href = f"/order/{o.uuid}"
     opener = (f'<a class="ocard__open" href="{href}">عرض الإيصال{icon("chevron", "flip")}</a>' if link else "")
     return (f'<li class="ocard{" ocard--link" if link else ""}"{f" data-href={chr(34)}{href}{chr(34)}" if link else ""}>'
@@ -853,7 +854,7 @@ def orders(ctx: dict, items: list, money, params_of, flatten, arts: dict | None 
            own_ids: frozenset = frozenset(), more: bool = False) -> str:
     cards = order_cards(items, money, params_of, flatten, arts, own_ids)
     if not items:
-        cards = (f'<li class="empty">{icon("box")}<p>ما عندك طلبات للحين.</p>'
+        cards = (f'<li class="empty">{icon("box")}<p>ما عندك طلبات للحين</p>'
                  '<a class="btn btn--primary" href="/games">تصفح الألعاب</a></li>')
     button = (f'<button class="btn btn--block more-orders" type="button" data-more-orders="{len(items)}">'
               'تحميل المزيد</button>' if more else "")
@@ -889,9 +890,9 @@ def order_page(ctx: dict, o, name: str, money, params_of, flatten, art: dict | N
     if o.status == "accept":
         mood, line = "ok", "تم تنفيذ طلبك بنجاح، استمتع 🎮"
     elif o.status == "reject":
-        mood, line = "bad", "ما تنفذ الطلب، ورجع المبلغ لمحفظتك."
+        mood, line = "bad", "ما تنفذ الطلب، ورجع المبلغ لمحفظتك"
     else:
-        mood, line = "wait", "طلبك جاري تنفيذه، والصفحة تتحدث لحالها."
+        mood, line = "wait", "طلبك جاري تنفيذه، والصفحة تتحدث لحالها"
     pay = (f'{icon("card")}مدى · Apple Pay · بطاقة' if method == "card" else f'{icon("wallet")}المحفظة')
     refresh = '<meta http-equiv="refresh" content="6">' if mood == "wait" else ""
     number = o.uuid.replace("-", "")[:8].upper()  # orders from before receipt numbers
@@ -929,8 +930,8 @@ def topup_receipt(ctx: dict, r: dict, name: str, money) -> str:
     store, bot = ctx.get("store") or "", ctx.get("bot_username") or ""
     paid = r["state"] == "paid"
     mood = "ok" if paid else "wait"
-    line = (f"انضاف {money(r['amount'])} لمحفظتك، وتقدر تشتري فيه من الموقع أو البوت."
-            if paid else "نتأكد من الدفع، الصفحة تتحدث لحالها.")
+    line = (f"انضاف {money(r['amount'])} لمحفظتك، وتقدر تشتري فيه من الموقع أو البوت"
+            if paid else "نتأكد من الدفع، الصفحة تتحدث لحالها")
     back = (f'<a class="btn btn--block" href="https://t.me/{esc(bot)}">الرجوع للبوت</a>' if bot else "")
     refresh = "" if paid else '<meta http-equiv="refresh" content="4">'
     body = f"""{refresh}
@@ -968,13 +969,13 @@ def receipt(ctx: dict, r: dict, name: str, money, params_of, flatten, arts: dict
     store = ctx.get("store") or ""
     orders_ = [i["order"] for i in r["items"] if i["order"] is not None]
     if not r["paid"]:
-        mood, line = "wait", "نتأكد من الدفع وننفذ طلبك، الصفحة تتحدث لحالها."
+        mood, line = "wait", "نتأكد من الدفع وننفذ طلبك، الصفحة تتحدث لحالها"
     elif any(o.status == "reject" for o in orders_) or len(orders_) < len(r["items"]):
-        mood, line = "bad", "بعض المنتجات ما تنفذت، ومبلغها رجع لمحفظتك."
+        mood, line = "bad", "بعض المنتجات ما تنفذت، ومبلغها رجع لمحفظتك"
     elif all(o.status == "accept" for o in orders_):
         mood, line = "ok", "تم تنفيذ طلبك بنجاح، استمتع 🎮"
     else:
-        mood, line = "wait", "طلبك وصلنا وجاري تنفيذه، ويوصلك إشعار في تيليجرام."
+        mood, line = "wait", "طلبك وصلنا وجاري تنفيذه، ويوصلك إشعار في تيليجرام"
     cards = ""
     for item in r["items"]:
         o = item["order"]
@@ -1064,7 +1065,7 @@ def verify_page(ctx: dict, number: str, who: tuple[str, int] | None, result: dic
     store = ctx.get("store") or ""
     r = result or {}
     state = r.get("state", "")
-    err_n = "رقم الإيصال 12 رقم، تلقاه تحت الشكر في الإيصال." if state == "bad_number" else ""
+    err_n = "رقم الإيصال 12 رقم، تلقاه تحت الشكر في الإيصال" if state == "bad_number" else ""
     out = ""
     if state == "ok":
         out = (f'<section class="vres vres--ok"><h2>{icon("shield")}إيصال حقيقي من {esc(store)}</h2>'
@@ -1072,28 +1073,28 @@ def verify_page(ctx: dict, number: str, who: tuple[str, int] | None, result: dic
                + f'<p class="vres__foot">التحقق منه متاح لين <bdi>{nice_when(r["until"])}</bdi></p></section>')
     elif state == "expired":
         out = (f'<section class="vres vres--wait"><h2>{icon("clock")}انتهت مدة التحقق</h2>'
-               f'<p>الرقم لإيصال حقيقي، بس تفاصيله ما عادت تنعرض بعد {hours} ساعات من الدفع.</p></section>')
+               f'<p>الرقم لإيصال حقيقي، بس تفاصيله ما عادت تنعرض بعد {hours} ساعات من الدفع</p></section>')
     elif state == "missing":
         out = (f'<section class="vres vres--bad"><h2>{icon("alert")}ما فيه إيصال بهذا الرقم</h2>'
                "<p>الصورة ممكن تكون مزوّرة، أو الرقم انكتب غلط. تأكد من الأرقام الـ 12.</p></section>")
     elif state == "blocked":
         mins = max(1, -(-int(r.get("wait", 60)) // 60))
         out = (f'<section class="vres vres--bad"><h2>{icon("alert")}محاولات كثيرة</h2>'
-               f"<p>جرّب بعد {mins} دقيقة.</p></section>")
+               f"<p>جرّب بعد {mins} دقيقة</p></section>")
     elif state == "off":
         out = f'<section class="vres vres--wait"><h2>{icon("clock")}التحقق من الإيصالات موقوف حالياً</h2></section>'
     body = f"""
 <div class="wrap page narrow rise">
   <h1 class="page__title">تحقق من إيصال</h1>
-  <p class="lead">اكتب رقم الإيصال اللي في الصورة، ولو كان حقيقي نعرض لك الإيصال الأصلي من عندنا.</p>
+  <p class="lead">اكتب رقم الإيصال اللي في الصورة، ولو كان حقيقي نعرض لك الإيصال الأصلي من عندنا</p>
   <form class="card vform" method="post" action="/v" novalidate>
     <label class="field"><span>رقم الإيصال</span>
       <input name="n" value="{esc(number)}" inputmode="numeric" autocomplete="off" dir="ltr" maxlength="24"
              placeholder="4831 2207 9512" required{' aria-invalid="true"' if err_n else ""}>
       {f'<small class="field__err">{err_n}</small>' if err_n else ""}</label>
     {(f'<p class="vform__who">{icon("user")}<span>تتحقق بحسابك: <bdi>{esc(who[0])}</bdi> '
-      f'<bdi dir="ltr">#{who[1]}</bdi>. نسجّل الحساب مع كل تحقق.</span></p>') if who else
-     f'<p class="vform__who">{icon("user")}<span>التحقق يحتاج تسجيل دخول بتيليجرام، عشان نعرف مين تحقق من الإيصال.</span></p>'}
+      f'<bdi dir="ltr">#{who[1]}</bdi>. نسجّل الحساب مع كل تحقق</span></p>') if who else
+     f'<p class="vform__who">{icon("user")}<span>التحقق يحتاج تسجيل دخول بتيليجرام، عشان نعرف مين تحقق من الإيصال</span></p>'}
     <button class="btn btn--primary btn--block" type="submit">{icon("shield")}{"تحقق" if who else "سجّل دخول وتحقق"}</button>
   </form>
   {out}
@@ -1223,10 +1224,10 @@ def statement(ctx: dict, data: dict, money) -> str:
         listing = "".join(f'<section class="stmt__day"><h2 class="stmt__date">{esc(d)}</h2>'
                           f'<ul class="mvs" role="list">{"".join(rows)}</ul></section>' for d, rows in days)
     elif kind or period or query:
-        listing = (f'<div class="empty">{icon("search")}<p>ما لقينا حركات بهالبحث.</p>'
+        listing = (f'<div class="empty">{icon("search")}<p>ما لقينا حركات بهالبحث</p>'
                    f'<a class="btn btn--sm" href="/statement">عرض كل الحركات</a></div>')
     else:
-        listing = (f'<div class="empty">{icon("receipt")}<p>ما فيه حركات على محفظتك للحين.</p>'
+        listing = (f'<div class="empty">{icon("receipt")}<p>ما فيه حركات على محفظتك للحين</p>'
                    f'<a class="btn btn--primary btn--sm" href="/wallet">{icon("plus")}شحن رصيد</a></div>')
     summary = (f'<div class="stmt__sum"><div class="sumbox sumbox--in"><span>{icon("down")}دخل محفظتك</span>'
                f'<b class="num">{_amt("+", data["total_in"], money)}</b></div>'
@@ -1260,7 +1261,7 @@ def _xfer_tabs(current: str) -> str:
 def transfer_page(ctx: dict, user, info: dict, money, error: str = "", to: str = "", amount: str = "") -> str:
     """Send part of the wallet to another customer: who (by Telegram ID) and how much."""
     if not info["on"]:
-        form = (f'<div class="empty">{icon("swap")}<p>التحويل بين العملاء متوقف حالياً.</p>'
+        form = (f'<div class="empty">{icon("swap")}<p>التحويل بين العملاء متوقف حالياً</p>'
                 f'<a class="btn btn--sm" href="/transfers">سجل التحويلات</a></div>')
     else:
         recent = "".join(f'<a class="who" href="/transfer?to={tid}"><span class="who__av" style="--c:{color_of(str(tid))}">'
@@ -1274,15 +1275,15 @@ def transfer_page(ctx: dict, user, info: dict, money, error: str = "", to: str =
   <form class="xfer" action="/transfer/confirm" method="get" novalidate>
     <label class="field"><span>آيدي المستلم</span>
       <input name="to" value="{esc(to)}" inputmode="numeric" dir="ltr" maxlength="15" autocomplete="off" placeholder="مثال: 1652300694"></label>
-    <p class="hint">{icon("user")}<span>يلقاه صاحبك في «حسابي» تحت رصيده، أو في «حسابي» في البوت.</span></p>
+    <p class="hint">{icon("user")}<span>يلقاه صاحبك في «حسابي» تحت رصيده، أو في «حسابي» في البوت</span></p>
     {recent}
     <label class="field"><span>المبلغ</span>
       <input name="amount" value="{esc(amount)}" inputmode="decimal" dir="ltr" maxlength="10" autocomplete="off" placeholder="مثال: 20"></label>
     {f'<div class="chips chips--fill">{chips}</div>' if chips else ""}
-    <p class="hint">{icon("alert")}<span>من <bdi>{esc(money(info["min"]))}</bdi> إلى <bdi>{esc(money(info["max"]))}</bdi> للتحويل الواحد، وباقي لك اليوم {info["left"]} من {info["per_day"]} تحويلات.</span></p>
+    <p class="hint">{icon("alert")}<span>من <bdi>{esc(money(info["min"]))}</bdi> إلى <bdi>{esc(money(info["max"]))}</bdi> للتحويل الواحد، وباقي لك اليوم {info["left"]} من {info["per_day"]} تحويلات</span></p>
     {err}
     <button class="btn btn--primary btn--block" type="submit">متابعة</button>
-    <p class="muted xfer__note">يوصل لصاحبك بعد موافقة المتجر، وإذا ما وافق يرجع المبلغ لمحفظتك.</p>
+    <p class="muted xfer__note">يوصل لصاحبك بعد موافقة المتجر، وإذا ما وافق يرجع المبلغ لمحفظتك</p>
   </form>"""
     body = f"""
 <div class="wrap page narrow rise">
@@ -1312,7 +1313,7 @@ def transfer_confirm(ctx: dict, c: dict, money) -> str:
     <div class="rcpt__row"><span>المبلغ</span><b class="num">{esc(money(c["amount"]))}</b></div>
     <div class="rcpt__row"><span>رصيدك بعد التحويل</span><b class="num">{esc(money(c["after"]))}</b></div>
   </section>
-  <p class="hint xfer__warn">{icon("alert")}<span>تأكد من الآيدي. بعد التأكيد ما تقدر تلغي التحويل، ويوصل لصاحبك بعد موافقة المتجر.</span></p>
+  <p class="hint xfer__warn">{icon("alert")}<span>تأكد من الآيدي. بعد التأكيد ما تقدر تلغي التحويل، ويوصل لصاحبك بعد موافقة المتجر</span></p>
   <p class="form-error" data-error role="alert"></p>
   <div class="rcpt__actions">
     <button class="btn btn--primary btn--block" type="button" data-transfer data-to="{c["to"]}" data-amount="{esc(c["amount"])}"
@@ -1347,7 +1348,7 @@ def transfers_page(ctx: dict, rows: list[dict], which: str, money) -> str:
             f'<span class="mv__n"><b class="num">{_amt(sign, t.amount, money)}</b>'
             f'<small class="badge--{mood}">{esc(state)}</small></span></{tag}></li>')
     listing = (f'<ul class="mvs xfers" role="list">{"".join(items)}</ul>' if items else
-               f'<div class="empty">{icon("swap")}<p>ما فيه تحويلات{" هنا" if which else " للحين"}.</p></div>')
+               f'<div class="empty">{icon("swap")}<p>ما فيه تحويلات{" هنا" if which else " للحين"}</p></div>')
     body = f"""
 <div class="wrap page narrow rise">
   <div class="page__bar">{_back("/account", "رجوع لحسابي")}<h1 class="page__title">التحويلات</h1></div>
@@ -1387,9 +1388,9 @@ def ids_page(ctx: dict, data: dict) -> str:
         sections.append(f'<section class="menu"><h2 class="menu__h"><bdi>{esc(games.get(key, "لعبة غير متوفرة حالياً"))}</bdi></h2>'
                         f'<ul class="sids-list" role="list">{"".join(lis)}</ul></section>')
     if not games:
-        add = '<p class="muted">ما فيه ألعاب تنشحن بالآيدي في المتجر الحين.</p>'
+        add = '<p class="muted">ما فيه ألعاب تنشحن بالآيدي في المتجر الحين</p>'
     elif len(items) >= data["max"]:
-        add = f'<p class="hint">{icon("alert")}<span>وصلت الحد: {data["max"]} آيديات. احذف واحد عشان تضيف غيره.</span></p>'
+        add = f'<p class="hint">{icon("alert")}<span>وصلت الحد: {data["max"]} آيديات. احذف واحد عشان تضيف غيره</span></p>'
     else:
         if len(games) == 1:
             game = f'<input type="hidden" name="game" value="{esc(next(iter(games)))}">'
@@ -1404,8 +1405,8 @@ def ids_page(ctx: dict, data: dict) -> str:
       <p class="form-error" data-error role="alert"></p>
       <button class="btn btn--primary btn--block" type="submit">{icon("plus")}حفظ الآيدي</button></div>
   </form>"""
-    empty = (f'<div class="empty">{icon("gamepad")}<p>ما عندك آيديات محفوظة للحين. احفظ آيدي اللعب حقك وحقوق أهلك، '
-             f'وتختاره بضغطة وقت الشراء.</p></div>') if not items else ""
+    empty = (f'<div class="empty">{icon("gamepad")}<p>ما عندك آيديات محفوظة للحين. احفظ آيدي اللعب حقك وحق صاحبك، '
+             f'وتختاره بضغطة وقت الشراء</p></div>') if not items else ""
     body = f"""
 <div class="wrap page narrow rise">
   <div class="page__bar">{_back("/account", "رجوع لحسابي")}<h1 class="page__title">آيدياتي المحفوظة</h1></div>
@@ -1440,7 +1441,7 @@ def security_page(ctx: dict, data: dict) -> str:
         rows.append(f'<li class="mv"><span class="mv__ic">{icon("lock")}</span>'
                     f'<span class="mv__t"><b><bdi>{esc(s["device"] or "جهاز غير معروف")}</bdi></b>'
                     f'<small>دخل {esc(nice_when(s["at"]))}</small></span>{act}</li>')
-    devices = f'<ul class="mvs" role="list">{"".join(rows)}</ul>' if rows else '<p class="muted">ما فيه أجهزة داخلة.</p>'
+    devices = f'<ul class="mvs" role="list">{"".join(rows)}</ul>' if rows else '<p class="muted">ما فيه أجهزة داخلة</p>'
     last = sessions[0] if sessions else None
     dev = last["device"] if last else ""
     head = (f'<p>آخر دخول <bdi>{esc(nice_when(last["at"]))}</bdi>{" من <bdi>" + esc(dev) + "</bdi>" if dev else ""}</p>'
@@ -1454,7 +1455,7 @@ def security_page(ctx: dict, data: dict) -> str:
         acts.append(f'<li class="mv"><span class="mv__ic">{icon(ic)}</span><span class="mv__t"><b>{esc(text)}</b>'
                     f'<small><bdi>{esc(detail)}</bdi>{"، " if detail and a["at"] else ""}{esc(nice_when(a["at"]))}</small></span></li>')
     activity = (f'<ul class="mvs" role="list">{"".join(acts)}</ul>' if acts else
-                '<p class="muted">ما فيه نشاط مسجّل للحين.</p>')
+                '<p class="muted">ما فيه نشاط مسجّل للحين</p>')
     body = f"""
 <div class="wrap page narrow rise">
   <div class="page__bar">{_back("/account", "رجوع لحسابي")}<h1 class="page__title">الأمان</h1></div>
@@ -1469,10 +1470,10 @@ def security_page(ctx: dict, data: dict) -> str:
       {f'<button class="btn btn--block" type="button" data-signout="others">{icon("logout")}تسجيل الخروج من الأجهزة الثانية</button>' if others else ""}
       <button class="btn btn--block btn--quiet sid__del" type="button" data-signout="all">{icon("logout")}تسجيل الخروج من كل الأجهزة</button>
     </div>
-    <p class="hint">{icon("alert")}<span>لو شفت جهاز ما تعرفه، طلّعه وتواصل معنا. وكل دخول جديد يوصلك عنه تنبيه في البوت، فيه زر يطلّع كل الأجهزة.</span></p>
+    <p class="hint">{icon("alert")}<span>لو شفت جهاز ما تعرفه، طلّعه وتواصل معنا. وكل دخول جديد يوصلك عنه تنبيه في البوت، فيه زر يطلّع كل الأجهزة</span></p>
   </section>
   <section class="menu"><h2 class="menu__h">الخصوصية</h2>
-    <label class="switch-row"><span><b>إخفاء الرصيد</b><small>يتغطى رصيدك في الموقع على هذا الجهاز، وتضغط عليه عشان تشوفه.</small></span>
+    <label class="switch-row"><span><b>إخفاء الرصيد</b><small>يتغطى رصيدك في الموقع على هذا الجهاز، وتضغط عليه عشان تشوفه</small></span>
       <input type="checkbox" role="switch" data-hide-bal-switch></label>
   </section>
   <section class="menu"><h2 class="menu__h">سجل النشاط</h2>{activity}</section>
@@ -1481,25 +1482,26 @@ def security_page(ctx: dict, data: dict) -> str:
 
 
 FAQ = (
-    ("كم ياخذ الشحن؟", "الشحن فوري، وتقدر تتحقق منه من «طلباتي»."),
+    ("كم ياخذ الشحن؟", "الشحن فوري، وتقدر تتحقق منه من «طلباتي»"),
     ("كتبت الآيدي غلط، وش أسوي؟", "الشحن يروح للآيدي اللي تكتبه مباشرة، ولو كان غلط ما نقدر نرجعه ولا نحوّله. "
-                                  "عشان كذا انسخ الآيدي من ملفك داخل اللعبة، واحفظه في «آيدياتي المحفوظة»."),
-    ("وش طرق الدفع؟", "مدى أو Apple Pay أو من رصيد محفظتك."),
-    ("طلبي ما تنفذ؟", "إذا ما تنفذ الطلب يرجع المبلغ لمحفظتك، وتشوفه في «كشف الحساب»."),
-    ("كيف أتأكد إن الإيصال حقيقي؟", "من «تحقق من إيصال» تكتب رقم الإيصال ونقول لك إذا كان صادر منّا."),
-    ("كيف أحوّل رصيد لصاحبي؟", "من «حسابي» ← «تحويل رصيد»، يوصل لصاحبك بعد موافقة المتجر."),
+                                  "عشان كذا انسخ الآيدي من ملفك داخل اللعبة، واحفظه في «آيدياتي المحفوظة»"),
+    ("وش طرق الدفع؟", "مدى أو Apple Pay أو من رصيد محفظتك"),
+    ("طلبي ما تنفذ؟", "إذا ما تنفذ الطلب يرجع المبلغ لمحفظتك، وتشوفه في «كشف الحساب»"),
+    ("كيف أتأكد إن الإيصال حقيقي؟", "من «تحقق من إيصال» تكتب رقم الإيصال ونقول لك إذا كان صادر منّا"),
+    ("كيف أحوّل رصيد لصاحبي؟", "من «حسابي» ← «تحويل رصيد»، يوصل لصاحبك بعد موافقة المتجر"),
 )
 
 
 def support_page(ctx: dict) -> str:
     """«الدعم»: talk to the store, the store's own answers, and its policies."""
-    link = ctx.get("support") or ""
-    talk = (f'<a class="btn btn--tg btn--block" href="{esc(link)}" target="_blank" rel="noopener">{icon("send")}'
-            f'كلمنا في تيليجرام</a>') if link else ""
+    link, wa = ctx.get("support") or "", ctx.get("whatsapp") or ""
+    talk = "".join(
+        f'<a class="btn {cls}" href="{esc(href)}" target="_blank" rel="noopener">{icon(ic)}{label}</a>'
+        for href, cls, ic, label in ((link, "btn--tg", "send", "تيليجرام"), (wa, "btn--wa", "chat", "واتساب")) if href)
+    where = " أو ".join(name for href, name in ((link, "تيليجرام"), (wa, "واتساب")) if href)
     tiles = (("/v", "receipt", "تحقق من إيصال"), ("/orders", "box", "طلباتي"),
              ("/terms", "shield", "الشروط والأحكام"), ("/refund", "undo", "سياسة الاسترداد"))
     grid = "".join(f'<a class="help-tile" href="{h}">{icon(i)}<span>{t}</span></a>' for h, i, t in tiles)
-    steps = "".join(f'<li><b>{esc(t)}</b><span>{esc(n)}</span></li>' for t, n in HOWTO_STEPS)
     faq = "".join(f'<details class="faq"><summary>{esc(q)}{icon("chevron", "faq__go")}</summary><p>{esc(a)}</p></details>'
                   for q, a in FAQ)
     body = f"""
@@ -1508,10 +1510,9 @@ def support_page(ctx: dict) -> str:
   <section class="rcpt"><div class="rcpt__hero">
     <span class="rcpt__check">{icon("headset")}</span>
     <h2 class="sec-h">كيف نقدر نساعدك؟</h2>
-    <p>كلمنا في تيليجرام، ونرد عليك بأسرع وقت.</p>
-  </div><div class="help-talk">{talk}</div></section>
+    <p>{f"كلمنا في {where}، ونرد عليك بأسرع وقت" if where else "نرد عليك بأسرع وقت"}</p>
+  </div><div class="help-talk{" help-talk--two" if link and wa else ""}">{talk}</div></section>
   <div class="help-grid">{grid}</div>
-  <section class="menu"><h2 class="menu__h">خطوات الشحن</h2><ol class="help-steps">{steps}</ol></section>
   <section class="menu"><h2 class="menu__h">الأسئلة الشائعة</h2><div class="faqs">{faq}</div></section>
 </div>"""
     return shell(ctx, "الدعم", body, "account")
@@ -1575,7 +1576,7 @@ def wallet(ctx: dict, user, money, presets: list, low, high, enabled: bool, fail
     """Top up the wallet with a card (the bot sends customers here)."""
     if not enabled:
         form = ('<p class="muted">الدفع الإلكتروني متوقف حالياً. تقدر تشحن بطرق الدفع الأخرى '
-                'من «➕ شحن الرصيد» في البوت.</p>')
+                'من «➕ شحن الرصيد» في البوت</p>')
     else:
         packs = "".join(
             f'<label class="pack"><input type="radio" name="amount" value="{esc(p)}"{" checked" if i == 0 else ""}>'
@@ -1596,11 +1597,11 @@ def wallet(ctx: dict, user, money, presets: list, low, high, enabled: bool, fail
     body = f"""
 <div class="wrap page narrow rise">
   <h1 class="page__title">شحن الرصيد</h1>
-  {_failed_box(failed, money, "تقدر تحاول بنفس المبلغ أو تختار مبلغ ثاني.")}
+  {_failed_box(failed, money, "تقدر تحاول بنفس المبلغ أو تختار مبلغ ثاني")}
   <div class="wallet-card">
     <span class="wallet-card__label">{icon("wallet")}رصيدك الحالي</span>
     <b class="bal">{esc(money(user.balance))}</b>
-    <small>ينضاف لنفس محفظتك في البوت، وتشتري فيه من البوت أو الموقع.</small>
+    <small>ينضاف لنفس محفظتك في البوت، وتشتري فيه من البوت أو الموقع</small>
   </div>
   {form}
 </div>"""
@@ -1613,7 +1614,7 @@ def waiting(ctx: dict, topup_id: str) -> str:
   <div class="auth" data-wait="{esc(topup_id)}">
     <span class="auth__ic">{icon("bolt")}</span>
     <div><h1 data-wait-title>جاري تنفيذ طلبك</h1>
-    <p class="muted" data-wait-text>نتأكد من الدفع وننفذ طلبك. لحظات، ويوصلك إشعار في تيليجرام.</p></div>
+    <p class="muted" data-wait-text>نتأكد من الدفع وننفذ طلبك. لحظات، ويوصلك إشعار في تيليجرام</p></div>
     <div class="skeleton" style="height:8px"></div>
     <a class="btn btn--block" href="/orders">طلباتي</a>
   </div>

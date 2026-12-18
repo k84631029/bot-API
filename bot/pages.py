@@ -38,7 +38,7 @@ def clean_name(raw: str) -> tuple[str, str]:
     """(name, "") or ("", error)."""
     name = " ".join((raw or "").split())
     if not 3 <= len(name) <= 60 or not _NAME_RE.match(name):
-        return "", "اكتب اسمك الكامل بالحروف (3 إلى 60 حرف)."
+        return "", "اكتب اسمك الكامل بالحروف (3 إلى 60 حرف)"
     return name, ""
 
 
@@ -79,18 +79,18 @@ def clean_mobile(country: str, raw: str) -> tuple[str, str]:
     The leading 0 people write at home (05…, 010…) is dropped."""
     c = _COUNTRY.get(country or "")
     if c is None:
-        return "", "اختر رمز الدولة."
+        return "", "اختر رمز الدولة"
     _, _, name, dial, low, high, starts = c
     number = re.sub(r"[\s\-()]", "", (raw or "").translate(_AR_DIGITS))
     if number.startswith("+") or number.startswith("00"):
         number = number.lstrip("+")
         number = number[2:] if number.startswith("00") else number
         if not number.startswith(dial):
-            return "", f"الرقم ما يطابق رمز الدولة (+{dial})."
+            return "", f"الرقم ما يطابق رمز الدولة (+{dial})"
         number = number[len(dial):]
     number = number.lstrip("0")
     if not number.isdigit() or not low <= len(number) <= high or number[0] not in starts:
-        return "", f"اكتب رقم جوال صحيح من {name} (+{dial})."
+        return "", f"اكتب رقم جوال صحيح من {name} (+{dial})"
     return f"+{dial}{number}", ""
 
 
@@ -126,7 +126,7 @@ def clean_phone(raw: str) -> tuple[str, str]:
         return "+" + phone.lstrip("+"), ""
     if re.fullmatch(r"\+[1-9]\d{7,14}", phone) and not phone.startswith("+966"):
         return phone, ""
-    return "", "اكتب رقم جوال صحيح، مثل 05xxxxxxxx (أو رقمك الدولي مع + ورمز الدولة)."
+    return "", "اكتب رقم جوال صحيح، مثل 05xxxxxxxx (أو رقمك الدولي مع + ورمز الدولة)"
 
 
 # -- layout -------------------------------------------------------------------
@@ -239,8 +239,8 @@ def invoice_page(*, topup_id: str, amount: Decimal, seconds_left: int, store: st
             + (f'<small>{_labelled(li["subtitle"])}</small>' if li.get("subtitle") else "")
             + f'</div><span>{esc(li["amount"])}</span></div>' for li in lines) + "</div>"
     kind = "الدفع للطلب" if lines else "شحن محفظة"
-    after = ("بعد الدفع يتنفذ طلبك تلقائياً ويوصلك إشعار في تيليجرام." if lines
-             else "بعد الدفع ينشحن رصيدك تلقائياً ويوصلك إشعار في تيليجرام.")
+    after = ("بعد الدفع يتنفذ طلبك تلقائياً ويوصلك إشعار في تيليجرام" if lines
+             else "بعد الدفع ينشحن رصيدك تلقائياً ويوصلك إشعار في تيليجرام")
     body = f"""
 <h1>{esc(item)}</h1>
 <div class="muted">{kind}</div>
@@ -295,13 +295,13 @@ def message_page(*, icon: str, title: str, text: str, bot_username: str, store: 
 
 def paid_page(amount: Decimal, bot_username: str, store: str = "") -> str:
     return message_page(icon="✅", title="تم شحن محفظتك",
-                        text=f"انضاف {amount.quantize(CENT)} ر.س لرصيدك، ووصلك إشعار في البوت.",
+                        text=f"انضاف {amount.quantize(CENT)} ر.س لرصيدك، ووصلك إشعار في البوت",
                         bot_username=bot_username, store=store)
 
 
 def expired_page(bot_username: str, store: str = "") -> str:
     return message_page(icon="⌛", title="انتهت صلاحية الفاتورة",
-                        text="ما انخصم منك شي. سوّ فاتورة جديدة من صفحة شحن الرصيد في الموقع.",
+                        text="ما انخصم منك شي. سوّ فاتورة جديدة من صفحة شحن الرصيد في الموقع",
                         bot_username=bot_username, store=store)
 
 
@@ -309,7 +309,7 @@ def failed_page(topup_id: str, can_retry: bool, bot_username: str, store: str = 
     retry = (f'<a class="btn alt" href="/p/{esc(topup_id)}">المحاولة مرة ثانية</a>'
              if can_retry else "")
     return message_page(icon="❌", title="لم تكتمل عملية الدفع",
-                        text="ما انخصم شي من بطاقتك. تقدر تحاول مرة ثانية بنفس الفاتورة.",
+                        text="ما انخصم شي من بطاقتك. تقدر تحاول مرة ثانية بنفس الفاتورة",
                         bot_username=bot_username, store=store, extra=retry)
 
 
@@ -318,7 +318,7 @@ def waiting_page(topup_id: str, bot_username: str, store: str = "") -> str:
     body = f"""
 <div class="spin" id="spin"></div>
 <h1 class="center" id="t">⏳ جاري التأكيد...</h1>
-<p class="center muted" id="m" style="line-height:1.8">نتأكد من عملية الدفع، لحظات بس.</p>
+<p class="center muted" id="m" style="line-height:1.8">نتأكد من عملية الدفع، لحظات بس</p>
 {_back(bot_username)}
 <script>
 (function(){{
@@ -327,9 +327,9 @@ def waiting_page(topup_id: str, bot_username: str, store: str = "") -> str:
     n++;
     fetch("/p/{esc(topup_id)}/state",{{cache:"no-store"}}).then(function(r){{return r.json();}}).then(function(d){{
       if(d.status==="paid"){{sp.style.display="none";t.textContent="✅ تم شحن محفظتك";
-        m.textContent="انضاف "+d.amount+" ر.س لرصيدك، ووصلك إشعار في البوت.";return;}}
+        m.textContent="انضاف "+d.amount+" ر.س لرصيدك، ووصلك إشعار في البوت";return;}}
       if(n<40){{setTimeout(check,3000);}}else{{sp.style.display="none";t.textContent="⏳ التأكيد متأخر شوي";
-        m.textContent="إذا تمت عملية الدفع ينشحن رصيدك تلقائياً ويوصلك إشعار في البوت.";}}
+        m.textContent="إذا تمت عملية الدفع ينشحن رصيدك تلقائياً ويوصلك إشعار في البوت";}}
     }}).catch(function(){{if(n<40)setTimeout(check,3000);}});
   }}
   check();

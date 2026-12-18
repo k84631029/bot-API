@@ -798,7 +798,7 @@ async def test_the_pubg_page_walks_through_an_order_with_its_real_packs(env):
     pubg = (await site.get(f"/c/{category_key('PUBG Global ID UC')}")).body.decode()
     assert "data-h3d data-search-hide" in pubg and pubg.index("data-h3d") > pubg.index('class="buybar"')
     assert "/s/phone3d.js?v=" in pubg and pubg.count("data-h3d ") == 1 and "كذا يوصلك الشحن" in pubg
-    assert "الشحن يتم على نفس الآيدي، لا تخطئ فيه." in pubg  # the plain list, for no WebGL
+    assert "الشحن يتم على نفس الآيدي، لا تخطئ فيه" in pubg  # the plain list, for no WebGL
     cfg = json.loads(html.unescape(pubg.split('data-cfg="', 1)[1].split('"', 1)[0]))
     assert cfg["packs"][cfg["pick"]]["name"] == "UC 60" and cfg["count"] == "60" and cfg["unit"] == "شدة"
     assert cfg["field"] == "ايدي الشحن" and cfg["packs"][0]["price"]

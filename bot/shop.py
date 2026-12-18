@@ -55,7 +55,7 @@ STATEMENT_DAYS = {"7": 7, "30": 30, "90": 90}
 TRANSFER_TYPES = frozenset({"transfer_out", "transfer_in", "transfer_refund"})
 TRANSFERS_SHOWN = 100     # «التحويلات»: the newest sent and received
 SAVED_IDS = "saved_ids"   # user hash -> the customer's saved player IDs (encrypted)
-MAX_SAVED_IDS = 10
+MAX_SAVED_IDS = 3
 ACTIVITY = "web_activity" # user hash -> the account's last sign-ins, sign-outs and transfers (encrypted)
 ACTIVITY_KEPT = 30
 SIGN_OUT_DATA = "w:out"   # the button under «تم تسجيل الدخول» in the bot: sign out everywhere
@@ -332,8 +332,8 @@ class ShopService:
         ok = await self._send(telegram_id,
                               f"🔐 <b>كود الدخول لموقع {self.store_name}</b>\n\n"
                               f"<code>{code}</code>\n\n"
-                              f"صالح {minutes} دقائق. لا تعطيه لأي أحد.\n"
-                              "إذا ما طلبت الدخول تجاهل هذه الرسالة.")
+                              f"صالح {minutes} دقائق. لا تعطيه لأي أحد\n"
+                              "إذا ما طلبت الدخول تجاهل هذه الرسالة")
         if not ok:
             await self.repo.store.delete(CODES, uhash)
             return "unreachable", 0
@@ -375,18 +375,18 @@ class ShopService:
 
         result = await self.repo.store.run_transaction(fn)
         errors = {
-            "expired": "الكود انتهى أو غير موجود. اطلب كود جديد.",
-            "banned": "هذا الحساب موقوف.",
-            "too_many": "محاولات كثيرة. اطلب كود جديد.",
-            "wrong": "الكود غير صحيح.",
+            "expired": "الكود انتهى أو غير موجود. اطلب كود جديد",
+            "banned": "هذا الحساب موقوف",
+            "too_many": "محاولات كثيرة. اطلب كود جديد",
+            "wrong": "الكود غير صحيح",
         }
         if result != "ok":
             return None, errors[result]
         await self.repo.log_user(telegram_id, "web_login")
         await self.note(uhash, "login", device)
         await self._send(telegram_id, f"✅ تم تسجيل الدخول لموقع {self.store_name}"
-                                      f"{f' من {_esc(device)}' if device else ''}.\n"
-                                      "إذا ما كنت أنت، اضغط الزر تحت وتواصل مع الدعم.", self._signed_in_markup())
+                                      f"{f' من {_esc(device)}' if device else ''}\n"
+                                      "إذا ما كنت أنت، اضغط الزر تحت وتواصل مع الدعم", self._signed_in_markup())
         return token, ""
 
     async def session_for(self, telegram_id: int, username: str, name: str,
@@ -395,7 +395,7 @@ class ShopService:
         New people get an account, like /start in the bot."""
         user, _ = await self.repo.ensure_user(telegram_id, username or None, name or None)
         if user.banned:
-            return None, "هذا الحساب موقوف."
+            return None, "هذا الحساب موقوف"
         token = secrets.token_urlsafe(32)
         now = utcnow()
         await self.repo.store.set(SESSIONS, self.repo.crypto.tag("websession", token), {
@@ -405,8 +405,8 @@ class ShopService:
         await self.note(user.hash, "login_tg", device)
         if notify:  # a tap on the bot's own store button needs no "was this you?"
             await self._send(telegram_id, f"✅ تم تسجيل الدخول لموقع {self.store_name} عبر تيليجرام"
-                                          f"{f' من {_esc(device)}' if device else ''}.\n"
-                                          "إذا ما كنت أنت، اضغط الزر تحت وتواصل مع الدعم.", self._signed_in_markup())
+                                          f"{f' من {_esc(device)}' if device else ''}\n"
+                                          "إذا ما كنت أنت، اضغط الزر تحت وتواصل مع الدعم", self._signed_in_markup())
         return token, ""
 
     async def session_user(self, token: str | None) -> User | None:
@@ -488,7 +488,7 @@ class ShopService:
         current = self.session_id(token)
         if which == "one":
             if not session_id or session_id == current:
-                raise ShopError("اختر جهاز ثاني.")
+                raise ShopError("اختر جهاز ثاني")
             n = await self.end_sessions(user.hash, only=session_id)
             if n:
                 await self.note(user.hash, "logout_one")
@@ -500,7 +500,7 @@ class ShopService:
             await self.note(user.hash, "logout_all", str(n))
             return {"ok": True, "count": n, "url": "/"}
         else:
-            raise ShopError("طلب غير صالح.")
+            raise ShopError("طلب غير صالح")
         return {"ok": True, "count": n}
 
     # -- cart ------------------------------------------------------------------------
@@ -525,20 +525,20 @@ class ShopService:
     @staticmethod
     def _clean_items(raw) -> list[dict]:
         if not isinstance(raw, list) or not raw:
-            raise ShopError("السلة فاضية.")
+            raise ShopError("السلة فاضية")
         if len(raw) > MAX_ITEMS:
-            raise ShopError(f"أقصى عدد في السلة {MAX_ITEMS} منتجات.")
+            raise ShopError(f"أقصى عدد في السلة {MAX_ITEMS} منتجات")
         items = []
         for item in raw:
             if not isinstance(item, dict):
-                raise ShopError("السلة فيها بيانات غير صالحة.")
+                raise ShopError("السلة فيها بيانات غير صالحة")
             try:
                 pid, qty = int(item.get("pid")), int(item.get("qty", 1))
             except (TypeError, ValueError):
-                raise ShopError("السلة فيها بيانات غير صالحة.") from None
+                raise ShopError("السلة فيها بيانات غير صالحة") from None
             values = item.get("values") or []
             if not isinstance(values, list):
-                raise ShopError("السلة فيها بيانات غير صالحة.")
+                raise ShopError("السلة فيها بيانات غير صالحة")
             items.append({"pid": pid, "qty": qty,
                           "values": [" ".join(str(v).split()) for v in values][:5]})
         return items
@@ -561,7 +561,7 @@ class ShopService:
                 p = (await self.catalog.fresh_product(item["pid"]) if fresh
                      else await self.catalog.product(item["pid"]))
             except (G4SError, G4SUnavailable):
-                raise ShopError("الخدمة غير متاحة الحين، جرّب بعد شوي.") from None
+                raise ShopError("الخدمة غير متاحة الحين، جرّب بعد شوي") from None
             if p is None or not p.available or await self.runtime.losing(p):
                 fail("المنتج غير متوفر حالياً")
                 continue
@@ -628,42 +628,42 @@ class ShopService:
         what the wallet does not cover, then the cart is placed from the wallet).
         Returns {"state": "done"|"pay"|"price_changed", ...}; raises ShopError."""
         if await self.runtime.maintenance() and not self.is_owner(user.telegram_id):
-            raise ShopError("المتجر تحت الصيانة حالياً، نرجع قريب.")
+            raise ShopError("المتجر تحت الصيانة حالياً، نرجع قريب")
         if not await self.runtime.store_open() and not self.is_owner(user.telegram_id):
-            raise ShopError("المتجر مغلق حالياً. تقدر تطلب من البوت.")
+            raise ShopError("المتجر مغلق حالياً. تقدر تطلب من البوت")
         if not re.fullmatch(r"[0-9a-f-]{36}", checkout_id or ""):
-            raise ShopError("طلب غير صالح، حدّث الصفحة وحاول مرة ثانية.")
+            raise ShopError("طلب غير صالح، حدّث الصفحة وحاول مرة ثانية")
         if not self.is_owner(user.telegram_id) and not self.checkout_limiter.allow(user.telegram_id):
-            raise ShopError("طلبات كثيرة، انتظر دقيقة.")
+            raise ShopError("طلبات كثيرة، انتظر دقيقة")
         quote = await self.quote(raw_items, fresh=True)
         if quote.errors or not quote.lines:
             return {"state": "price_changed", "quote": self.quote_json(quote, user),
-                    "message": "في منتجات تحتاج مراجعة."}
+                    "message": "في منتجات تحتاج مراجعة"}
         try:
             expected = to_decimal(expected_total)
         except Exception:
             expected = None
         if expected != quote.total:
             return {"state": "price_changed", "quote": self.quote_json(quote, user),
-                    "message": "الأسعار تغيّرت، راجع الإجمالي الجديد."}
+                    "message": "الأسعار تغيّرت، راجع الإجمالي الجديد"}
 
         fresh_user = await self.repo.get_user_by_hash(user.hash) or user
         if method == "wallet":
             if fresh_user.balance < quote.total:
-                raise ShopError("رصيدك ما يكفي، اختر الدفع بالبطاقة.")
+                raise ShopError("رصيدك ما يكفي، اختر الدفع بالبطاقة")
             number = await self.receipts.number_for("checkout", checkout_id, fresh_user.hash)
             results = await self.place(fresh_user.telegram_id, checkout_id, quote, number)
             await self._receipt(fresh_user, checkout_id, quote, "wallet", number=number)
             return {"state": "done", "results": results, "receipt": f"/receipt/{checkout_id}"}
         if method != "card":
-            raise ShopError("اختر طريقة الدفع.")
+            raise ShopError("اختر طريقة الدفع")
         if not await self.payments.enabled():
-            raise ShopError("الدفع الإلكتروني غير متاح الحين. اشحن رصيدك من البوت أو تواصل مع الدعم.")
+            raise ShopError("الدفع الإلكتروني غير متاح الحين. اشحن رصيدك من البوت أو تواصل مع الدعم")
         _, high = await self.payments.limits()
         amount = card_share(quote.total, fresh_user.balance)
         if amount > high:
             raise ShopError(f"المبلغ المطلوب {self.money(amount)} أكبر من حد الدفع الواحد "
-                            f"({self.money(high)}). قلّل السلة أو اشحن رصيدك على دفعات.")
+                            f"({self.money(high)}). قلّل السلة أو اشحن رصيدك على دفعات")
         topup = await self.payments.create_invoice(fresh_user.telegram_id, amount)
         number = await self.receipts.number_for("checkout", checkout_id, fresh_user.hash)
         cart = [{"pid": line.product.id, "qty": line.qty, "values": line.values,
@@ -699,20 +699,20 @@ class ShopService:
                 await self.repo.store.merge(ORDERS, order_uuid, {"checkout_id": checkout_id})
                 results.append(self._result(res.order))
             except InsufficientFunds:
-                stop_reason = "رصيدك ما كفّى لباقي السلة."
+                stop_reason = "رصيدك ما كفّى لباقي السلة"
                 results.append({"name": line.name, "status": "skipped", "message": stop_reason})
             except PriceChanged as exc:
                 results.append({"name": line.name, "status": "skipped",
-                                "message": f"السعر تغيّر إلى {self.money(exc.new_total)}، أضفه من جديد."})
+                                "message": f"السعر تغيّر إلى {self.money(exc.new_total)}، أضفه من جديد"})
             except PlayerBlocked:
                 results.append({"name": line.name, "status": "skipped",
-                                "message": "هذا الآيدي محظور ولا يمكن الشحن له."})
+                                "message": "هذا الآيدي محظور ولا يمكن الشحن له"})
                 await self.orders.alert_owner(f"⚠️ عميل من الموقع حاول يشحن لآيدي محظور\n"
                                               f"العميل: {telegram_id}\nالمنتج: {line.name}")
             except OrderRejectedBeforeDebit as exc:
                 results.append({"name": line.name, "status": "skipped", "message": str(exc)})
             except (UserBanned, UserNotFound):
-                stop_reason = "الحساب غير متاح."
+                stop_reason = "الحساب غير متاح"
                 results.append({"name": line.name, "status": "skipped", "message": stop_reason})
         await self.repo.log_user(telegram_id, "web_checkout",
                                  f"{checkout_id} {len(quote.lines)} lines")
@@ -767,7 +767,7 @@ class ShopService:
             icon = icons.get(r["status"], "⏳")
             extra = f" — {r['message']}" if r.get("message") else ""
             lines.append(f"{icon} {_esc(r['name'])}{_esc(extra)}")
-        lines.append("\nتابع حالة طلباتك من «📦 طلباتي» هنا أو من صفحة طلباتي في الموقع.")
+        lines.append("\nتابع حالة طلباتك من «📦 طلباتي» هنا أو من صفحة طلباتي في الموقع")
         return "\n".join(lines)
 
     async def checkout_state(self, topup_id: str, user: User) -> str | None:
@@ -957,31 +957,31 @@ class ShopService:
     async def transfer_check(self, user: User, raw_to, raw_amount) -> dict:
         """Everything about a transfer before it is confirmed. Raises ShopError with the reason."""
         if not await self.runtime.transfers_enabled():
-            raise ShopError("التحويل بين العملاء متوقف حالياً.")
+            raise ShopError("التحويل بين العملاء متوقف حالياً")
         to_id = clean_tg(str(raw_to or "")[:20])
         if to_id is None:
-            raise ShopError("اكتب آيدي صحيح بالأرقام.")
+            raise ShopError("اكتب آيدي صحيح بالأرقام")
         if to_id == user.telegram_id:
-            raise ShopError("ما تقدر تحوّل لنفسك.")
+            raise ShopError("ما تقدر تحوّل لنفسك")
         target = await self.repo.get_user(to_id)
         if target is None:
-            raise ShopError("هذا الآيدي غير مسجّل عندنا. تأكد منه.")
+            raise ShopError("هذا الآيدي غير مسجّل عندنا. تأكد منه")
         if target.banned:
-            raise ShopError("ما تقدر تحوّل لهذا الحساب.")
+            raise ShopError("ما تقدر تحوّل لهذا الحساب")
         try:
             amount = parse_user_amount(str(raw_amount or "")[:12])
         except InvalidAmount:
-            raise ShopError("اكتب مبلغ صحيح بالأرقام.") from None
+            raise ShopError("اكتب مبلغ صحيح بالأرقام") from None
         cfg = self.settings
         if amount < cfg.transfer_min:
-            raise ShopError(f"أقل مبلغ للتحويل {self.money(cfg.transfer_min)}.")
+            raise ShopError(f"أقل مبلغ للتحويل {self.money(cfg.transfer_min)}")
         if amount > cfg.transfer_max:
-            raise ShopError(f"أعلى مبلغ للتحويل {self.money(cfg.transfer_max)}.")
+            raise ShopError(f"أعلى مبلغ للتحويل {self.money(cfg.transfer_max)}")
         fresh = await self.repo.get_user_by_hash(user.hash) or user
         if fresh.balance < amount:
-            raise ShopError(f"رصيدك ما يكفي. رصيدك {self.money(fresh.balance)}.")
+            raise ShopError(f"رصيدك ما يكفي. رصيدك {self.money(fresh.balance)}")
         if await self.repo.transfers_today(user.telegram_id, riyadh_day()) >= cfg.transfers_per_day:
-            raise ShopError(f"وصلت حد التحويلات اليومي ({cfg.transfers_per_day}). جرّب بكرة.")
+            raise ShopError(f"وصلت حد التحويلات اليومي ({cfg.transfers_per_day}). جرّب بكرة")
         return {"to": to_id, "name": hide_name(target.first_name or ""), "full_name": target.first_name or str(to_id),
                 "amount": amount, "after": fresh.balance - amount, "tid": uuid.uuid4().hex}
 
@@ -990,23 +990,23 @@ class ShopService:
         Returns {"url": its movement}. A second tap on the same confirmation sends nothing more."""
         tid = str(raw_tid or "")
         if not re.fullmatch(r"[0-9a-f]{32}", tid):
-            raise ShopError("انتهت صلاحية التحويل، ابدأ من جديد.")
+            raise ShopError("انتهت صلاحية التحويل، ابدأ من جديد")
         done = {"url": f"/statement/xfer_out_{tid}"}
         existing = await self.repo.get_transfer(tid)
         if existing is not None:
             if existing.from_hash != user.hash:
-                raise ShopError("انتهت صلاحية التحويل، ابدأ من جديد.")
+                raise ShopError("انتهت صلاحية التحويل، ابدأ من جديد")
             return done
         check = await self.transfer_check(user, raw_to, raw_amount)
         try:
             transfer, _, created = await self.repo.create_transfer(
                 tid, user.telegram_id, check["to"], check["amount"], riyadh_day(), self.settings.transfers_per_day)
         except InsufficientFunds as exc:
-            raise ShopError(f"رصيدك ما يكفي. رصيدك {self.money(exc.balance)}.") from None
+            raise ShopError(f"رصيدك ما يكفي. رصيدك {self.money(exc.balance)}") from None
         except TransferLimit:
-            raise ShopError(f"وصلت حد التحويلات اليومي ({self.settings.transfers_per_day}). جرّب بكرة.") from None
+            raise ShopError(f"وصلت حد التحويلات اليومي ({self.settings.transfers_per_day}). جرّب بكرة") from None
         except (TransferNotAllowed, UserBanned, UserNotFound):
-            raise ShopError("ما تقدر تحوّل لهذا الحساب.") from None
+            raise ShopError("ما تقدر تحوّل لهذا الحساب") from None
         if not created:
             return done
         sender = user.first_name or str(user.telegram_id)
@@ -1015,7 +1015,7 @@ class ShopService:
         await self.note(user.hash, "transfer", f"{self.money(check['amount'])} إلى {check['name']}")
         await self._send(check["to"], f"💰 وصلك تحويل!\nالمبلغ محجوز لدى البوت\n⏳ بانتظار موافقة المالك\n\n"
                                       f"من: {_esc(sender)}\nالمبلغ: {self.money(check['amount'])}\n"
-                                      "يوصل لمحفظتك أول ما يوافق المالك.")
+                                      "يوصل لمحفظتك أول ما يوافق المالك")
         try:
             from .handlers.owner import send_transfer_alert
 
@@ -1092,7 +1092,7 @@ class ShopService:
             games = await self.id_games()
             game = str(data.get("game") or "")[:20]
             if game not in games:
-                raise ShopError("اختر اللعبة.")
+                raise ShopError("اختر اللعبة")
             value = "".join(ch for ch in str(data.get("value") or "").translate(_AR_DIGITS) if ch.isdigit())[:20]
             if not PLAYER_ID.fullmatch(value):
                 raise ShopError("ادخل الايدي بشكل صحيح")
@@ -1104,7 +1104,7 @@ class ShopService:
                 extra["n"] = ""
             extra.update(g=game, v=value)
         elif op not in ("rename", "default", "del"):
-            raise ShopError("طلب غير صالح.")
+            raise ShopError("طلب غير صالح")
 
         async def fn(tx: Tx):
             items = self._ids_of(user.hash, await tx.get(SAVED_IDS, user.hash))
@@ -1136,8 +1136,8 @@ class ShopService:
             return "ok"
 
         result = await self.repo.store.run_transaction(fn)
-        errors = {"dup": "هذا الآيدي محفوظ من قبل.", "full": f"وصلت الحد: {MAX_SAVED_IDS} آيديات. احذف واحد أول.",
-                  "missing": "ما لقينا هذا الآيدي، حدّث الصفحة."}
+        errors = {"dup": "هذا الآيدي محفوظ من قبل", "full": f"وصلت الحد: {MAX_SAVED_IDS} آيديات. احذف واحد أول",
+                  "missing": "ما لقينا هذا الآيدي، حدّث الصفحة"}
         if result != "ok":
             raise ShopError(errors[result])
         return {"ok": True}
@@ -1265,21 +1265,21 @@ class ShopService:
         """An invoice to top up the wallet; returns {"url": payment page}. Raises ShopError."""
         owner = self.is_owner(user.telegram_id)
         if await self.runtime.maintenance() and not owner:
-            raise ShopError("المتجر تحت الصيانة حالياً، نرجع قريب.")
+            raise ShopError("المتجر تحت الصيانة حالياً، نرجع قريب")
         if not await self.payments.enabled():
-            raise ShopError("الدفع الإلكتروني غير متاح الحين. تواصل مع الدعم.")
+            raise ShopError("الدفع الإلكتروني غير متاح الحين. تواصل مع الدعم")
         try:
             amount = parse_user_amount(str(raw_amount or "")[:12])
         except InvalidAmount:
-            raise ShopError("اكتب مبلغ صحيح بالأرقام.") from None
+            raise ShopError("اكتب مبلغ صحيح بالأرقام") from None
         low, high = await self.payments.limits()
         if not low <= amount <= high:
-            raise ShopError(f"المبلغ لازم يكون من {self.money(low)} إلى {self.money(high)}.")
+            raise ShopError(f"المبلغ لازم يكون من {self.money(low)} إلى {self.money(high)}")
         fresh = await self.repo.get_user_by_hash(user.hash) or user
         if fresh.banned:
-            raise ShopError("هذا الحساب موقوف.")
+            raise ShopError("هذا الحساب موقوف")
         if not owner and not self.checkout_limiter.allow(user.telegram_id):
-            raise ShopError("فواتير كثيرة، انتظر دقيقة.")
+            raise ShopError("فواتير كثيرة، انتظر دقيقة")
         topup = await self.payments.create_invoice(fresh.telegram_id, amount)
         await self.receipts.number_for("topup", topup.id, fresh.hash)
         await self.repo.log_user(fresh.telegram_id, "web_topup", f"{topup.id} {amount}")
