@@ -156,7 +156,10 @@ class ShopService:
         """Same rule as the bot: shown by the owner and not selling below cost."""
         visible = await self.runtime.visible_products()
         if await self.runtime.fixed_prices():
-            visible -= await self.runtime.losing_ids(await self.catalog.all_products())
+            try:
+                visible -= await self.runtime.losing_ids(await self.catalog.all_products())
+            except (G4SError, G4SUnavailable):
+                pass  # no list from the provider yet: none of its packs show anyway; the owner's still do
         if self.catalog.own is not None:  # the owner's own products, while switched on
             visible |= await self.catalog.own.active_ids()
         return visible

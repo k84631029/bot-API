@@ -233,6 +233,45 @@ async def test_closed_store_refuses_checkout(env):
     assert any(c["image"] == "/img/abc" for c in await env.shop.categories())
 
 
+async def test_fixed_prices_dont_close_the_store_while_the_provider_is_down(monkeypatch):
+    """With fixed prices the store checks the provider's list for packs sold below cost.
+    Right after a restart, with the provider refusing, there is no list: the store stays
+    open with the owner's own products instead of «الخدمة غير متاحة»."""
+    from bot.g4s import G4SUnavailable
+    env = Env()
+    await env.repo.update_settings(product_prices={"18": "1.00"})
+    env.runtime.invalidate()
+
+    async def refuse(ids=None):
+        raise G4SUnavailable("Non-JSON response (HTTP 403)")
+
+    class Own:
+        async def active_ids(self):
+            return frozenset({900_000_001})
+
+    monkeypatch.setattr(env.catalog.api, "products", refuse)
+    monkeypatch.setattr(env.catalog, "own", Own())
+    assert await env.shop.visible_ids() == frozenset({900_000_001})
+
+
+async def test_the_provider_s_refusal_page_is_named_in_the_log():
+    """A refusal that is not the API (a firewall, Cloudflare) says what it is in the log."""
+    import httpx
+
+    from bot.g4s import G4SClient, G4SUnavailable
+
+    def answer(request):
+        return httpx.Response(403, headers={"server": "cloudflare", "cf-ray": "x", "content-type": "text/html"},
+                              text="<html><head><title>Attention Required! | Cloudflare</title></head><body>blocked</body></html>")
+
+    api = G4SClient("token", transport=httpx.MockTransport(answer))
+    with pytest.raises(G4SUnavailable) as caught:
+        await api.products()
+    assert str(caught.value) == "Non-JSON response (HTTP 403): server=cloudflare cf-ray, page='Attention Required! | Cloudflare'"
+    assert "token" not in str(caught.value)
+    await api.aclose()
+
+
 async def test_the_store_stays_open_when_the_provider_is_down(monkeypatch, caplog):
     """The provider fails: customers keep the last list (or, with none yet, the owner's
     own products); the owner's manager still says the provider is down."""

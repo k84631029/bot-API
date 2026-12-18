@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import logging
+import re
 from dataclasses import dataclass
 from decimal import Decimal
 from typing import Any
@@ -143,6 +144,18 @@ def _parse_order(data: dict) -> OrderResult:
     )
 
 
+def _what_page(resp: httpx.Response) -> str:
+    """For the log: what answered instead of the API (a firewall, Cloudflare, a web server),
+    from the page's title or first words and the server header. Nothing of ours is in it."""
+    text = resp.text[:4000]
+    title = re.search(r"<title[^>]*>(.*?)</title>", text, re.I | re.S)
+    words = re.sub(r"<[^>]+>|\s+", " ", title.group(1) if title else text).strip()[:120]
+    server = resp.headers.get("server", "")[:40]
+    cf = " cf-ray" if "cf-ray" in resp.headers else ""
+    parts = [p for p in (f"server={server}{cf}" if server or cf else "", f"page={words!r}" if words else "") if p]
+    return ": " + ", ".join(parts) if parts else ""
+
+
 class G4SClient:
     def __init__(self, api_token: str, base_url: str = "https://api.game4station.com",
                  proxy: str | None = None, timeout: float = 30.0,
@@ -168,7 +181,7 @@ class G4SClient:
         try:
             body = resp.json()
         except ValueError as exc:
-            raise G4SUnavailable(f"Non-JSON response (HTTP {resp.status_code})") from exc
+            raise G4SUnavailable(f"Non-JSON response (HTTP {resp.status_code}){_what_page(resp)}") from exc
         if isinstance(body, dict) and str(body.get("status", "")).upper() == "ERROR":
             code = body.get("code")
             try:
