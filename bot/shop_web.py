@@ -320,6 +320,28 @@ class AccountPage(_Shop):
         self.html(P.account(self.ctx(), self.user, self.shop.money))
 
 
+class StatementPage(_Shop):
+    """«كشف الحساب»: the wallet's movements, filtered by kind, period or a search."""
+    async def get(self) -> None:
+        if self.limited("pages") or self.need_login():
+            return
+        arg = self.get_query_argument
+        data = await self.shop.statement(self.user, arg("t", "")[:10], arg("p", "")[:10], arg("q", "")[:80],
+                                         arg("n", "")[:6] or 0)
+        self.html(P.statement(self.ctx(), data, self.shop.money))
+
+
+class MovementPage(_Shop):
+    """One movement of the wallet; only its owner sees it."""
+    async def get(self, entry_id: str) -> None:
+        if self.limited("pages") or self.need_login():
+            return
+        found = await self.shop.movement(self.user, entry_id)
+        if found is None:
+            return self.redirect("/statement")
+        self.html(P.movement(self.ctx(), found, self.shop.money))
+
+
 class WalletPage(_Shop):
     async def get(self) -> None:
         if self.limited("pages") or self.need_login():
@@ -544,6 +566,8 @@ def shop_routes(shop: ShopService) -> list:
         (r"/login/?", LoginPage, kw),
         (r"/orders/?", OrdersPage, kw),
         (r"/account/?", AccountPage, kw),
+        (r"/statement/?", StatementPage, kw),
+        (r"/statement/([A-Za-z0-9_-]{1,80})", MovementPage, kw),
         (r"/wallet/?", WalletPage, kw),
         (r"/receipt/([0-9a-f-]{36})", ReceiptPage, kw),
         (r"/order/([0-9a-f-]{36})", OrderPage, kw),

@@ -9,7 +9,7 @@ import html
 import json
 import re
 from datetime import datetime, timedelta, timezone
-from urllib.parse import quote
+from urllib.parse import quote, urlencode
 
 from .own import is_own_id
 from .shop_assets import APP_CSS, APP_JS, PHONE3D_JS
@@ -84,6 +84,11 @@ _ICONS = {
     "clock": '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
     "alert": '<path d="M12 9v4M12 17h.01"/><path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/>',
     "receipt": '<path d="M5 21V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v16l-3-2-2 2-2-2-2 2-2-2-3 2"/><path d="M9 8h6M9 12h6"/>',
+    "down": '<path d="M12 5v14M6 13l6 6 6-6"/>',
+    "up": '<path d="M12 19V5M6 11l6-6 6 6"/>',
+    "swap": '<path d="M7 4L3 8l4 4M3 8h14M17 20l4-4-4-4M21 16H7"/>',
+    "undo": '<path d="M9 14L4 9l5-5"/><path d="M4 9h10a6 6 0 0 1 0 12h-3"/>',
+    "minus": '<path d="M5 12h14"/>',
 }
 
 
@@ -1080,25 +1085,207 @@ def verify_page(ctx: dict, number: str, who: tuple[str, int] | None, result: dic
     return shell(ctx, "تحقق من إيصال", body, "")
 
 
+def _menu(groups) -> str:
+    """Grouped links, each a row: an icon, what it is, a hint, and an arrow."""
+    out = []
+    for title, items in groups:
+        rows = []
+        for href, ic, name, hint in items:
+            away = ' target="_blank" rel="noopener"' if href.startswith("https://") else ""
+            rows.append(f'<li><a class="menu__item" href="{esc(href)}"{away}><span class="menu__ic">{icon(ic)}</span>'
+                        f'<span class="menu__t"><b>{esc(name)}</b><small>{esc(hint)}</small></span>'
+                        f'{icon("chevron", "flip menu__go")}</a></li>')
+        out.append(f'<section class="menu"><h2 class="menu__h">{esc(title)}</h2>'
+                   f'<ul class="menu__list" role="list">{"".join(rows)}</ul></section>')
+    return "".join(out)
+
+
 def account(ctx: dict, user, money) -> str:
-    topup = f'<a class="btn btn--primary btn--sm" href="/wallet">{icon("plus")}اشحن رصيدك</a>'
+    bot = ctx.get("bot_username") or ""
+    help_items = [("/v", "check", "تحقق من إيصال", "تأكد إن الإيصال صادر منّا")]
+    if bot:
+        help_items.append((f"https://t.me/{bot}", "send", "تواصل معنا", "في تيليجرام"))
+    groups = [
+        ("المحفظة", [("/statement", "receipt", "كشف الحساب", "كل حركات محفظتك، الداخل والطالع")]),
+        ("الشحن", [("/orders", "box", "طلباتي", "حالة طلباتك وأكوادك")]),
+        ("المساعدة", help_items),
+    ]
     body = f"""
 <div class="wrap page narrow rise">
   <h1 class="page__title">حسابي</h1>
-  <div class="acct">
-    <div class="wallet-card">
-      <span class="wallet-card__label">{icon("wallet")}رصيد المحفظة</span>
-      <b>{esc(money(user.balance))}</b>
-      <small><bdi>{esc(user.first_name or "")}</bdi> <bdi dir="ltr">#{user.telegram_id}</bdi></small>
-      {topup}
-    </div>
+  <div class="wallet-card">
+    <span class="wallet-card__label">{icon("wallet")}رصيد المحفظة</span>
+    <b>{esc(money(user.balance))}</b>
+    <small><bdi>{esc(user.first_name or "")}</bdi> <bdi dir="ltr">#{user.telegram_id}</bdi></small>
+    <div class="wallet-card__acts"><a class="btn btn--primary btn--sm" href="/wallet">{icon("plus")}شحن رصيد</a></div>
   </div>
-  <div class="acct-links">
-    <a class="btn btn--block" href="/orders">{icon("box")}طلباتي</a>
-    <button class="btn btn--block btn--quiet" type="button" data-logout>{icon("logout")}تسجيل الخروج</button>
-  </div>
+  {_menu(groups)}
+  <button class="btn btn--block btn--quiet acct-out" type="button" data-logout>{icon("logout")}تسجيل الخروج</button>
 </div>"""
     return shell(ctx, "حسابي", body, "account")
+
+
+# -- «كشف الحساب» ------------------------------------------------------------------------
+STATEMENT_CHIPS = (("", "الكل"), ("in", "شحن"), ("buy", "شراء"), ("back", "استرجاع"), ("xfer", "تحويل"))
+STATEMENT_PERIODS = (("", "كل الوقت"), ("7", "آخر 7 أيام"), ("30", "آخر 30 يوم"), ("90", "آخر 90 يوم"))
+MOVES = {  # type: (what it is, icon)
+    "topup": ("شحن المحفظة", "card"), "card_pay": ("دفع بالبطاقة", "card"),
+    "owner_credit": ("إضافة رصيد", "plus"), "owner_debit": ("خصم من الرصيد", "minus"),
+    "code_redeem": ("شحن بكود", "ticket"), "order": ("شراء", "bag"), "refund": ("استرجاع", "undo"),
+    "transfer_out": ("تحويل مرسل", "swap"), "transfer_in": ("تحويل وارد", "swap"),
+    "transfer_refund": ("رجع لك تحويل", "undo"),
+}
+
+
+def _move(e) -> tuple[str, str, str]:
+    """(title, the line under it, icon) of a wallet movement."""
+    title, ic = MOVES.get(e.type, ("حركة", "wallet"))
+    note = (e.note or "").strip()
+    sub = {"topup": "بالبطاقة", "card_pay": "لطلب من الموقع", "transfer_out": f"إلى {note}",
+           "transfer_in": f"من {note}", "transfer_refund": f"ما وصل {note}"}.get(e.type)
+    if sub is None:
+        sub = note or "من المتجر"
+    return title, sub, ic
+
+
+def _amt(sign: str, value, money) -> str:
+    """A signed amount, the sign kept on the number's left like a bank statement (HTML)."""
+    num, _, sym = money(value).partition(" ")
+    return f'<bdi dir="ltr">{sign}{esc(num)}</bdi>' + (f" {esc(sym)}" if sym else "")
+
+
+def _signed(e, money) -> str:
+    return _amt("+" if e.amount > 0 else "−", abs(e.amount), money)
+
+
+def _clock(dt) -> str:
+    t = dt.astimezone(RIYADH)
+    return f"{t.hour % 12 or 12}:{t.minute:02d} {'ص' if t.hour < 12 else 'م'}"
+
+
+def _day(dt, today) -> str:
+    d = dt.astimezone(RIYADH).date()
+    gap = (d - today).days
+    if gap in (0, -1):
+        return ("أمس", "اليوم")[gap + 1]
+    return f"{d.day} {_MONTHS[d.month - 1]}" + ("" if d.year == today.year else f" {d.year}")
+
+
+def _stmt_url(kind: str = "", period: str = "", query: str = "", n: int = 0) -> str:
+    params = [(k, v) for k, v in (("t", kind), ("p", period), ("q", query), ("n", str(n) if n else "")) if v]
+    return "/statement" + ("?" + urlencode(params) if params else "")
+
+
+def _back(href: str, label: str) -> str:
+    return f'<a class="back" href="{esc(href)}" aria-label="{esc(label)}">{icon("chevron")}</a>'
+
+
+def statement(ctx: dict, data: dict, money) -> str:
+    kind, period, query = data["kind"], data["period"], data["query"]
+    on = ' aria-current="true"'
+    chips = "".join(f'<a class="chip" href="{esc(_stmt_url(k, period, query))}"{on if k == kind else ""}>{label}</a>'
+                    for k, label in STATEMENT_CHIPS)
+    periods = "".join(f'<a class="chip" href="{esc(_stmt_url(kind, p, query))}"{on if p == period else ""}>{label}</a>'
+                      for p, label in STATEMENT_PERIODS)
+    hidden = "".join(f'<input type="hidden" name="{n}" value="{esc(v)}">' for n, v in (("t", kind), ("p", period)) if v)
+    today = datetime.now(timezone.utc).astimezone(RIYADH).date()
+    days: list[tuple[str, list[str]]] = []
+    for e in data["entries"]:
+        title, sub, ic = _move(e)
+        day = _day(e.created_at, today) if e.created_at else ""
+        if not days or days[-1][0] != day:
+            days.append((day, []))
+        clock = f"، {_clock(e.created_at)}" if e.created_at else ""
+        days[-1][1].append(
+            f'<li><a class="mv{" mv--in" if e.amount > 0 else ""}" href="/statement/{esc(e.id)}">'
+            f'<span class="mv__ic">{icon(ic)}</span>'
+            f'<span class="mv__t"><b>{esc(title)}</b><small><bdi>{esc(sub)}</bdi>{clock}</small></span>'
+            f'<span class="mv__n"><b class="num">{_signed(e, money)}</b>'
+            f'<small>الرصيد {esc(money(e.balance_after))}</small></span></a></li>')
+    if days:
+        listing = "".join(f'<section class="stmt__day"><h2 class="stmt__date">{esc(d)}</h2>'
+                          f'<ul class="mvs" role="list">{"".join(rows)}</ul></section>' for d, rows in days)
+    elif kind or period or query:
+        listing = (f'<div class="empty">{icon("search")}<p>ما لقينا حركات بهالبحث.</p>'
+                   f'<a class="btn btn--sm" href="/statement">عرض كل الحركات</a></div>')
+    else:
+        listing = (f'<div class="empty">{icon("receipt")}<p>ما فيه حركات على محفظتك للحين.</p>'
+                   f'<a class="btn btn--primary btn--sm" href="/wallet">{icon("plus")}شحن رصيد</a></div>')
+    summary = (f'<div class="stmt__sum"><div class="sumbox sumbox--in"><span>{icon("down")}دخل محفظتك</span>'
+               f'<b class="num">{_amt("+", data["total_in"], money)}</b></div>'
+               f'<div class="sumbox"><span>{icon("up")}طلع منها</span>'
+               f'<b class="num">{_amt("−", data["total_out"], money)}</b></div></div>') if days else ""
+    more = (f'<a class="btn btn--block stmt__more" href="{esc(_stmt_url(kind, period, query, data["next"]))}">'
+            f'تحميل المزيد</a>' if data["more"] else "")
+    body = f"""
+<div class="wrap page stmt rise">
+  <div class="page__bar">{_back("/account", "رجوع لحسابي")}<h1 class="page__title">كشف الحساب</h1></div>
+  <form class="stmt__find" action="/statement" method="get" role="search">
+    <label class="search">{icon("search")}<span class="sr">ابحث في الحركات</span>
+      <input type="search" name="q" value="{esc(query)}" maxlength="40" autocomplete="off" enterkeyhint="search"
+             placeholder="رقم الإيصال أو الآيدي أو اسم المنتج"></label>{hidden}
+  </form>
+  <nav class="chips" aria-label="نوع الحركة">{chips}</nav>
+  <nav class="chips chips--sm" aria-label="الفترة">{periods}</nav>
+  {summary}
+  {listing}
+  {more}
+</div>"""
+    return shell(ctx, "كشف الحساب", body, "account")
+
+
+TRANSFER_STATES = {"pending": ("بانتظار موافقة المتجر", "wait"), "approved": ("وصل", "ok"),
+                   "rejected": ("ما تم، ورجع المبلغ لمحفظتك", "bad")}
+
+
+def movement(ctx: dict, m: dict, money) -> str:
+    """One wallet movement: what it was, when, how much, and what it was for."""
+    e, order, t = m["entry"], m["order"], m["transfer"]
+    title, sub, ic = _move(e)
+    def plain(text: str) -> str:
+        return f"<b><bdi>{esc(text)}</bdi></b>"
+
+    rows = [("نوع العملية", plain(title))]
+    if e.created_at:
+        rows.append(("التاريخ والوقت", plain(nice_when(e.created_at))))
+    if order is not None:
+        rows.append(("المنتج", plain(order.product_name)))
+    elif e.type in ("transfer_out", "transfer_refund", "transfer_in"):
+        rows.append(("من" if e.type == "transfer_in" else "إلى", plain(e.note)))
+    elif e.note and e.type in ("owner_credit", "owner_debit", "code_redeem"):
+        rows.append(("ملاحظة", plain(e.note)))
+    if t is not None and e.type == "transfer_out":
+        state, mood = TRANSFER_STATES.get(t.status, (t.status, "wait"))
+        rows.append(("الحالة", f'<b class="badge--{mood}">{esc(state)}</b>'))
+    if m["number"]:
+        n = m["number"]
+        shown = " ".join(n[i:i + 4] for i in range(0, len(n), 4))
+        rows.append(("رقم الإيصال", f'<b class="mv-no"><bdi dir="ltr" class="num">{esc(shown)}</bdi>{_copy(n)}</b>'))
+    if m["method"]:
+        how = (icon("card") + "بطاقة") if m["method"] == "card" else (icon("wallet") + "المحفظة")
+        rows.append(("طريقة الدفع", f'<b class="rcpt__method">{how}</b>'))
+    rows.append(("الرصيد بعد العملية", f'<b class="num">{esc(money(e.balance_after))}</b>'))
+    table = "".join(f'<div class="rcpt__row"><span>{k}</span>{v}</div>' for k, v in rows)
+    acts = []
+    if order is not None:
+        acts.append(f'<a class="btn btn--primary btn--block" href="/order/{esc(order.uuid)}">{icon("box")}عرض الطلب</a>')
+    elif e.type == "topup" and re.fullmatch(r"[0-9a-f]{32}", e.ref or ""):
+        acts.append(f'<a class="btn btn--primary btn--block" href="/topup/{esc(e.ref)}">{icon("receipt")}عرض الإيصال</a>')
+    acts.append('<a class="btn btn--block" href="/statement">كشف الحساب</a>')
+    body = f"""
+<div class="wrap page narrow rise">
+  <div class="page__bar">{_back("/statement", "رجوع لكشف الحساب")}<h1 class="page__title">تفاصيل الحركة</h1></div>
+  <section class="rcpt">
+    <div class="rcpt__hero{" rcpt__hero--ok" if e.amount > 0 else ""}">
+      <span class="rcpt__check">{icon(ic)}</span>
+      <h2 class="mv__big num">{_signed(e, money)}</h2>
+      <p><bdi>{esc(sub)}</bdi></p>
+    </div>
+  </section>
+  <section class="rcpt rcpt--sum">{table}</section>
+  <div class="rcpt__actions">{"".join(acts)}</div>
+</div>"""
+    return shell(ctx, "تفاصيل الحركة", body, "account")
 
 
 def wallet(ctx: dict, user, money, presets: list, low, high, enabled: bool, failed: dict | None = None) -> str:

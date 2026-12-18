@@ -364,19 +364,23 @@ class Repo:
     async def ledger_by_hash(self, uhash: str, limit: int = 10) -> list[LedgerEntry]:
         rows = await self.store.query(LEDGER, [("user_hash", "==", uhash)],
                                       order_by="created_at", descending=True, limit=limit)
-        return [
-            LedgerEntry(
-                id=i,
-                type=d["type"],
-                amount=to_decimal(self._dec(LEDGER, i, "amount", d.get("amount_enc"), "0")),
-                balance_after=to_decimal(self._dec(LEDGER, i, "balance_after",
-                                                   d.get("balance_after_enc"), "0")),
-                ref=d.get("ref"),
-                note=self._dec(LEDGER, i, "note", d.get("note_enc")),
-                created_at=d.get("created_at"),
-            )
-            for i, d in rows
-        ]
+        return [self._ledger_entry(i, d) for i, d in rows]
+
+    def _ledger_entry(self, i: str, d: dict) -> LedgerEntry:
+        return LedgerEntry(
+            id=i,
+            type=d["type"],
+            amount=to_decimal(self._dec(LEDGER, i, "amount", d.get("amount_enc"), "0")),
+            balance_after=to_decimal(self._dec(LEDGER, i, "balance_after", d.get("balance_after_enc"), "0")),
+            ref=d.get("ref"),
+            note=self._dec(LEDGER, i, "note", d.get("note_enc")),
+            created_at=d.get("created_at"),
+        )
+
+    async def ledger_entry(self, entry_id: str) -> tuple[str, LedgerEntry] | None:
+        """One wallet movement and the hash of the customer it belongs to."""
+        d = await self.store.get(LEDGER, entry_id)
+        return (d.get("user_hash", ""), self._ledger_entry(entry_id, d)) if d else None
 
     # -- orders --------------------------------------------------------------
     def _order(self, ouuid: str, d: dict) -> Order:

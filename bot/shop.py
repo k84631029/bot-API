@@ -41,6 +41,16 @@ CODES, SESSIONS, CHECKOUTS = "web_codes", "web_sessions", "web_checkouts"
 RECEIPTS = "web_receipts"  # checkout id -> what was bought and how it was paid
 ORDERS_PAGE = 10          # «طلباتي»: shown at first, and added by each «تحميل المزيد»
 MAX_ORDERS_SHOWN = 500
+STATEMENT_PAGE = 20       # «كشف الحساب»: movements shown at first, and added by each «تحميل المزيد»
+STATEMENT_MAX = 500       # the newest movements looked at (filters, totals and search work on these)
+STATEMENT_KINDS = {       # the chips of «كشف الحساب» and the movements each one shows
+    "in": frozenset({"topup", "card_pay", "owner_credit", "code_redeem"}),
+    "buy": frozenset({"order"}),
+    "back": frozenset({"refund", "transfer_refund"}),
+    "xfer": frozenset({"transfer_out", "transfer_in"}),
+}
+STATEMENT_DAYS = {"7": 7, "30": 30, "90": 90}
+TRANSFER_TYPES = frozenset({"transfer_out", "transfer_in", "transfer_refund"})
 CODE_TTL = timedelta(minutes=5)
 CODE_ATTEMPTS = 5
 CODE_RESEND_SECONDS = 60
@@ -725,6 +735,77 @@ class ShopService:
                     break
         # No receipt: ordered in the bot (always from the wallet).
         return order, (receipt or {}).get("method", "wallet")
+
+    # -- «كشف الحساب»: every movement of the wallet ------------------------------------
+    async def statement(self, user: User, kind: str = "", period: str = "", query: str = "",
+                        count=STATEMENT_PAGE) -> dict:
+        """The customer's wallet movements, newest first, filtered, with what came in and went out."""
+        entries = await self.repo.ledger_by_hash(user.hash, limit=STATEMENT_MAX)
+        kind = kind if kind in STATEMENT_KINDS else ""
+        period = period if period in STATEMENT_DAYS else ""
+        if kind:
+            entries = [e for e in entries if e.type in STATEMENT_KINDS[kind]]
+        if period:
+            since = utcnow() - timedelta(days=STATEMENT_DAYS[period])
+            entries = [e for e in entries if e.created_at and e.created_at >= since]
+        query = " ".join(str(query or "").split())[:40]
+        if query:
+            entries = await self._find_movements(user, entries, query)
+        try:
+            count = int(count)
+        except (TypeError, ValueError):
+            count = STATEMENT_PAGE
+        count = max(STATEMENT_PAGE, min(count, STATEMENT_MAX))
+        return {"entries": entries[:count], "more": len(entries) > count, "next": count + STATEMENT_PAGE,
+                "total_in": sum((e.amount for e in entries if e.amount > 0), ZERO),
+                "total_out": -sum((e.amount for e in entries if e.amount < 0), ZERO),
+                "kind": kind, "period": period, "query": query}
+
+    async def _find_movements(self, user: User, entries: list, query: str) -> list:
+        """The movements of a receipt number, of a player ID, or whose product or person has the words."""
+        words = query.translate(_AR_DIGITS).lower()
+        digits = "".join(ch for ch in words if ch.isdigit())
+        number = clean_receipt_number(query)
+        refs: set[str] = set()
+        if number:
+            found = await self.receipts.find(number)
+            if found and found.get("user_hash") == user.hash and found.get("ref"):
+                refs.add(str(found["ref"]))
+        orders = {o.uuid: o for o in await self.repo.latest_orders_by_hash(user.hash, limit=STATEMENT_MAX)}
+
+        def ids(o: Order) -> set[str]:
+            return {"".join(ch for ch in str(v).translate(_AR_DIGITS) if ch.isdigit()) for v in o.params.values()}
+
+        out = []
+        for e in entries:
+            hit = words in (e.note or "").lower() or (e.ref or "") in refs
+            o = orders.get(e.ref or "")
+            if not hit and o is not None:
+                hit = (bool(number) and o.receipt_no == number) or (len(digits) >= 5 and digits in ids(o))
+            if hit:
+                out.append(e)
+        return out
+
+    async def movement(self, user: User, entry_id: str) -> dict | None:
+        """One of the customer's wallet movements, with what it was for."""
+        if not re.fullmatch(r"[A-Za-z0-9_-]{1,80}", entry_id or ""):
+            return None
+        got = await self.repo.ledger_entry(entry_id)
+        if got is None or got[0] != user.hash:
+            return None
+        e = got[1]
+        out = {"entry": e, "order": None, "method": "", "number": "", "transfer": None}
+        if e.type in ("order", "refund") and e.ref:
+            found = await self.my_order(e.ref, user)
+            if found is not None:
+                out["order"], out["method"] = found
+                out["number"] = found[0].receipt_no
+        elif e.type in ("topup", "card_pay") and e.ref:
+            out["method"] = "card"
+            out["number"] = await self.receipts.number_of("topup", e.ref)
+        elif e.type in TRANSFER_TYPES and e.ref:
+            out["transfer"] = await self.repo.get_transfer(e.ref)
+        return out
 
     # -- receipts: what the customer sees after paying ---------------------------------
     async def _receipt(self, user: User, checkout_id: str, quote: Quote, method: str,
