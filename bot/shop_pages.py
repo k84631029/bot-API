@@ -322,12 +322,6 @@ def _search(placeholder: str) -> str:
             f'<input type="search" placeholder="{placeholder}" data-search-input autocomplete="off" enterkeyhint="search"></label>')
 
 
-def _gicon(cat: dict) -> str:
-    """A game in the index at the top of the home page: its icon and name."""
-    return (f'<li><a class="gicon" href="/c/{cat["key"]}" data-search="{esc(cat["name"])}">'
-            f'{app_icon(cat)}<span dir="auto">{esc(cat["name"])}</span></a></li>')
-
-
 def _ticket(p: dict, money, mode: str = "auto") -> str:
     """A pack as a small ticket that opens it on the game's page, picked."""
     amount, unit = pack_face(p, mode)
@@ -444,7 +438,7 @@ def home(ctx: dict, cats: list[dict], money) -> str:
 <div class="wrap home rise">
   {hero}
   <section class="sec">{_head("الألعاب", "/games")}
-    <ul class="gicons" role="list" data-searchable>{"".join(_gicon(c) for c in cats)}</ul></section>
+    <ul class="tiles tiles--home" role="list" data-searchable>{"".join(_tile(c) for c in cats)}</ul></section>
   <section class="sec">{_head("الباقات والأسعار")}
     <ul class="shelves" role="list" data-searchable>{"".join(_shelf(c, money) for c in cats)}</ul></section>
   {_NO_MATCH}

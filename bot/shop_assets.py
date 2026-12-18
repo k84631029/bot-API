@@ -170,14 +170,6 @@ p{margin:0}
 .page>.search{margin-bottom:20px}
 .games-list{margin-top:0}
 /* the games index: app icons, four to a row */
-.gicons{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:16px 8px;list-style:none;margin:0;padding:0}
-.gicon{display:grid;justify-items:center;gap:8px;padding:4px 2px;border-radius:16px;text-align:center}
-.gicon>span:last-child{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;
-  font:600 13px/18px var(--f-text);color:var(--ink-2);transition:color .15s}
-.gicon .app-ic{transition:transform .2s var(--ease),box-shadow .2s}
-.gicon:hover .app-ic{transform:translateY(-2px);box-shadow:inset 0 0 0 1px rgba(255,255,255,.14),0 10px 18px -8px rgba(0,0,0,.8)}
-.gicon:hover>span:last-child{color:var(--primary)}
-.gicon:active .app-ic{transform:scale(.95)}
 /* a game and its packs: the packs are small tickets in a row that scrolls sideways */
 .shelves{list-style:none;margin:0;padding:0}
 /* a line between games, also while a search hides some */
@@ -811,6 +803,7 @@ p{margin:0}
   .page{padding-top:28px;padding-bottom:64px}
   .page__title{font-size:34px;line-height:46px;margin-bottom:24px}
   .tiles{grid-template-columns:repeat(6,minmax(0,1fr));gap:18px}
+  .tiles--home{grid-template-columns:repeat(4,minmax(0,1fr));gap:20px}  /* the home page: 4 big cards a row */
   .page>.search{max-width:560px}
   .sheet{align-items:center;padding:24px}
   .sheet__panel{border-radius:24px;max-height:min(80vh,680px);opacity:0;transform:translateY(16px);
@@ -836,8 +829,6 @@ p{margin:0}
   .hero__coins i:last-child .ic{width:50px;height:50px}
   .hero__facts{grid-column:1/-1;justify-content:flex-start;gap:10px 36px;margin-top:32px;padding:18px 0 20px}
   .hero__facts li{font-size:14px}
-  .gicons{grid-template-columns:repeat(auto-fill,minmax(104px,1fr));gap:22px 12px}
-  .gicons .app-ic{width:76px;height:76px}
   .shelves{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 40px}
   .shelves>li:not([hidden])~li{margin-top:0;padding-top:0;border-top:0}
   .shelves>li{padding:22px 0;border-bottom:1px solid var(--line)}
