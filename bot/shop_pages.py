@@ -1100,16 +1100,18 @@ def _menu(groups) -> str:
     return "".join(out)
 
 
-def account(ctx: dict, user, money) -> str:
+def account(ctx: dict, user, money, transfers_on: bool = False) -> str:
     bot = ctx.get("bot_username") or ""
     help_items = [("/v", "check", "تحقق من إيصال", "تأكد إن الإيصال صادر منّا")]
     if bot:
         help_items.append((f"https://t.me/{bot}", "send", "تواصل معنا", "في تيليجرام"))
     groups = [
-        ("المحفظة", [("/statement", "receipt", "كشف الحساب", "كل حركات محفظتك، الداخل والطالع")]),
+        ("المحفظة", [("/statement", "receipt", "كشف الحساب", "كل حركات محفظتك، الداخل والطالع"),
+                     ("/transfers", "swap", "التحويلات", "اللي أرسلتها واللي وصلتك")]),
         ("الشحن", [("/orders", "box", "طلباتي", "حالة طلباتك وأكوادك")]),
         ("المساعدة", help_items),
     ]
+    xfer = (f'<a class="btn btn--sm btn--ghost" href="/transfer">{icon("swap")}تحويل رصيد</a>' if transfers_on else "")
     body = f"""
 <div class="wrap page narrow rise">
   <h1 class="page__title">حسابي</h1>
@@ -1117,7 +1119,7 @@ def account(ctx: dict, user, money) -> str:
     <span class="wallet-card__label">{icon("wallet")}رصيد المحفظة</span>
     <b>{esc(money(user.balance))}</b>
     <small><bdi>{esc(user.first_name or "")}</bdi> <bdi dir="ltr">#{user.telegram_id}</bdi></small>
-    <div class="wallet-card__acts"><a class="btn btn--primary btn--sm" href="/wallet">{icon("plus")}شحن رصيد</a></div>
+    <div class="wallet-card__acts"><a class="btn btn--primary btn--sm" href="/wallet">{icon("plus")}شحن رصيد</a>{xfer}</div>
   </div>
   {_menu(groups)}
   <button class="btn btn--block btn--quiet acct-out" type="button" data-logout>{icon("logout")}تسجيل الخروج</button>
@@ -1232,6 +1234,113 @@ def statement(ctx: dict, data: dict, money) -> str:
   {more}
 </div>"""
     return shell(ctx, "كشف الحساب", body, "account")
+
+
+def _xfer_tabs(current: str) -> str:
+    on = ' aria-current="page"'
+    return (f'<nav class="seg" aria-label="التحويل"><a href="/transfer"{on if current == "send" else ""}>تحويل رصيد</a>'
+            f'<a href="/transfers"{on if current == "list" else ""}>سجل التحويلات</a></nav>')
+
+
+def transfer_page(ctx: dict, user, info: dict, money, error: str = "", to: str = "", amount: str = "") -> str:
+    """Send part of the wallet to another customer: who (by Telegram ID) and how much."""
+    if not info["on"]:
+        form = (f'<div class="empty">{icon("swap")}<p>التحويل بين العملاء متوقف حالياً.</p>'
+                f'<a class="btn btn--sm" href="/transfers">سجل التحويلات</a></div>')
+    else:
+        recent = "".join(f'<a class="who" href="/transfer?to={tid}"><span class="who__av" style="--c:{color_of(str(tid))}">'
+                         f'{esc(initials(name))}</span><bdi>{esc(name)}</bdi></a>' for tid, name in info["recent"])
+        recent = (f'<div class="who-row"><span class="who-row__h">حوّلت لهم قبل</span>'
+                  f'<div class="who-row__list">{recent}</div></div>') if recent else ""
+        presets = [v for v in (5, 10, 20, 50, 100) if info["min"] <= v <= info["max"]]
+        chips = "".join(f'<button class="chip" type="button" data-fill="amount" data-value="{v}">{v}</button>' for v in presets)
+        err = f'<p class="form-error" role="alert">{icon("alert")}{esc(error)}</p>' if error else ""
+        form = f"""
+  <form class="xfer" action="/transfer/confirm" method="get" novalidate>
+    <label class="field"><span>آيدي المستلم</span>
+      <input name="to" value="{esc(to)}" inputmode="numeric" dir="ltr" maxlength="15" autocomplete="off" placeholder="مثال: 1652300694"></label>
+    <p class="hint">{icon("user")}<span>يلقاه صاحبك في «حسابي» تحت رصيده، أو في «حسابي» في البوت.</span></p>
+    {recent}
+    <label class="field"><span>المبلغ</span>
+      <input name="amount" value="{esc(amount)}" inputmode="decimal" dir="ltr" maxlength="10" autocomplete="off" placeholder="مثال: 20"></label>
+    {f'<div class="chips chips--fill">{chips}</div>' if chips else ""}
+    <p class="hint">{icon("alert")}<span>من <bdi>{esc(money(info["min"]))}</bdi> إلى <bdi>{esc(money(info["max"]))}</bdi> للتحويل الواحد، وباقي لك اليوم {info["left"]} من {info["per_day"]} تحويلات.</span></p>
+    {err}
+    <button class="btn btn--primary btn--block" type="submit">متابعة</button>
+    <p class="muted xfer__note">يوصل لصاحبك بعد موافقة المتجر، وإذا ما وافق يرجع المبلغ لمحفظتك.</p>
+  </form>"""
+    body = f"""
+<div class="wrap page narrow rise">
+  <div class="page__bar">{_back("/account", "رجوع لحسابي")}<h1 class="page__title">تحويل رصيد</h1></div>
+  {_xfer_tabs("send")}
+  <div class="xfer-bal"><span>{icon("wallet")}رصيدك</span><b class="num">{esc(money(user.balance))}</b></div>
+  {form}
+</div>"""
+    return shell(ctx, "تحويل رصيد", body, "account")
+
+
+def transfer_confirm(ctx: dict, c: dict, money) -> str:
+    """The last look before the money leaves: who, how much, the balance after."""
+    back = f'/transfer?{urlencode({"to": c["to"], "amount": str(c["amount"])})}'
+    body = f"""
+<div class="wrap page narrow rise">
+  <div class="page__bar">{_back(back, "رجوع للتعديل")}<h1 class="page__title">تأكيد التحويل</h1></div>
+  <section class="rcpt">
+    <div class="rcpt__hero">
+      <span class="rcpt__check">{icon("swap")}</span>
+      <h2 class="mv__big num">{_amt("", c["amount"], money)}</h2>
+      <p>إلى <bdi>{esc(c["name"])}</bdi></p>
+    </div>
+  </section>
+  <section class="rcpt rcpt--sum">
+    <div class="rcpt__row"><span>المستلم</span><b><bdi>{esc(c["name"])}</bdi> <bdi dir="ltr" class="num">#{c["to"]}</bdi></b></div>
+    <div class="rcpt__row"><span>المبلغ</span><b class="num">{esc(money(c["amount"]))}</b></div>
+    <div class="rcpt__row"><span>رصيدك بعد التحويل</span><b class="num">{esc(money(c["after"]))}</b></div>
+  </section>
+  <p class="hint xfer__warn">{icon("alert")}<span>تأكد من الآيدي. بعد التأكيد ما تقدر تلغي التحويل، ويوصل لصاحبك بعد موافقة المتجر.</span></p>
+  <p class="form-error" data-error role="alert"></p>
+  <div class="rcpt__actions">
+    <button class="btn btn--primary btn--block" type="button" data-transfer data-to="{c["to"]}" data-amount="{esc(c["amount"])}"
+            data-tid="{esc(c["tid"])}">{icon("check")}تأكيد التحويل</button>
+    <a class="btn btn--block" href="{esc(back)}">تعديل</a>
+  </div>
+</div>"""
+    return shell(ctx, "تأكيد التحويل", body, "account")
+
+
+TRANSFER_TABS = (("", "الكل"), ("out", "المرسلة"), ("in", "المستلمة"))
+
+
+def transfers_page(ctx: dict, rows: list[dict], which: str, money) -> str:
+    """«سجل التحويلات»: what the customer sent and received, with where each one stands."""
+    on = ' aria-current="true"'
+    tabs = "".join(f'<a class="chip" href="/transfers{"?f=" + k if k else ""}"{on if k == which else ""}>{label}</a>'
+                   for k, label in TRANSFER_TABS)
+    states = {"pending": ("بانتظار موافقة المتجر", "wait"), "approved": ("وصل", "ok"), "rejected": ("ما تم", "bad")}
+    items = []
+    for r in rows:
+        t, sent = r["transfer"], r["way"] == "out"
+        state, mood = states.get(t.status, (t.status, "wait"))
+        sign = "−" if sent else "+"
+        tag = "a" if r["link"] else "div"
+        href = f' href="{esc(r["link"])}"' if r["link"] else ""
+        items.append(
+            f'<li><{tag} class="mv{"" if sent else " mv--in"}{" mv--off" if t.status == "rejected" else ""}"{href}>'
+            f'<span class="mv__ic">{icon("swap")}</span>'
+            f'<span class="mv__t"><b>{"إلى" if sent else "من"} <bdi>{esc(r["name"])}</bdi></b>'
+            f'<small>{esc(nice_when(t.created_at))}</small></span>'
+            f'<span class="mv__n"><b class="num">{_amt(sign, t.amount, money)}</b>'
+            f'<small class="badge--{mood}">{esc(state)}</small></span></{tag}></li>')
+    listing = (f'<ul class="mvs xfers" role="list">{"".join(items)}</ul>' if items else
+               f'<div class="empty">{icon("swap")}<p>ما فيه تحويلات{" هنا" if which else " للحين"}.</p></div>')
+    body = f"""
+<div class="wrap page narrow rise">
+  <div class="page__bar">{_back("/account", "رجوع لحسابي")}<h1 class="page__title">التحويلات</h1></div>
+  {_xfer_tabs("list")}
+  <nav class="chips" aria-label="نوع التحويل">{tabs}</nav>
+  {listing}
+</div>"""
+    return shell(ctx, "التحويلات", body, "account")
 
 
 TRANSFER_STATES = {"pending": ("بانتظار موافقة المتجر", "wait"), "approved": ("وصل", "ok"),

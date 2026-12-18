@@ -1345,16 +1345,20 @@ def _decision_markup(transfer_id: str, prefix: str = "t") -> InlineKeyboardMarku
 async def notify_new_transfer(context: ContextTypes.DEFAULT_TYPE, transfer, from_id: int,
                               from_name: str, to_id: int, to_name: str) -> None:
     """Tell every owner about a new transfer, with approve / reject buttons."""
-    s = svc(context)
+    await send_transfer_alert(context.bot, svc(context), transfer, from_id, from_name, to_id, to_name)
+
+
+async def send_transfer_alert(bot, s, transfer, from_id: int, from_name: str, to_id: int, to_name: str,
+                              where: str = "") -> None:
+    """The owners' alert for a new transfer (from the bot or the website). `s`: money() and settings."""
     text = ("🔄 <b>طلب تحويل جديد</b>\n\n"
             f"من: {esc(from_name)} (<code>{from_id}</code>)\n"
             f"إلى: {esc(to_name)} (<code>{to_id}</code>)\n"
             f"المبلغ: <b>{s.money(transfer.amount)}</b>\n\n"
-            "المبلغ انخصم من المرسل ومحجوز لين تقرر.")
+            "المبلغ انخصم من المرسل ومحجوز لين تقرر." + where)
     for owner_id in s.settings.owner_ids:
         try:
-            await context.bot.send_message(owner_id, text, parse_mode="HTML",
-                                           reply_markup=_decision_markup(transfer.id))
+            await bot.send_message(owner_id, text, parse_mode="HTML", reply_markup=_decision_markup(transfer.id))
         except Exception as exc:
             log.warning("Could not alert owner %s about a transfer: %s", owner_id, exc)
 

@@ -695,6 +695,34 @@ p{margin:0}
 .menu__t small{color:var(--muted);font-size:13px;line-height:20px}
 .menu__go{width:18px;height:18px;color:var(--muted)}
 .acct-out{margin-top:22px}
+.wallet-card .btn--ghost{background:rgba(255,255,255,.07);border-color:rgba(230,163,116,.5);color:#FBF3E8;box-shadow:none}
+.wallet-card .btn--ghost:hover{background:rgba(255,255,255,.12);border-color:#E6A374}
+/* 🔄 transfers */
+.seg{display:grid;grid-template-columns:1fr 1fr;gap:4px;padding:4px;border-radius:var(--r-pill);background:var(--surface);border:1px solid var(--line)}
+.seg a{display:grid;place-items:center;height:42px;border-radius:var(--r-pill);font-size:15px;font-weight:600;color:var(--ink-2)}
+.seg a[aria-current=page]{background:var(--primary);color:var(--on-primary)}
+.xfer-bal{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-top:16px;padding:14px 16px;border-radius:16px;background:var(--sunk)}
+.xfer-bal span{display:flex;align-items:center;gap:6px;color:var(--muted);font-size:14px}
+.xfer-bal span .ic{width:18px;height:18px;color:var(--primary)}
+.xfer-bal b{font:700 20px/28px var(--f-num)}
+.xfer{display:grid;gap:12px;margin-top:20px}
+.xfer .hint{font-size:13px;line-height:20px}
+.xfer .hint .ic{width:16px;height:16px}
+.chips--fill{margin-top:0}
+.xfer__note{text-align:center;font-size:13px;line-height:20px}
+.xfer__warn{margin-top:16px}
+.who-row{display:grid;gap:8px}
+.who-row__h{font-size:13px;color:var(--muted)}
+.who-row__list{display:flex;gap:8px;overflow-x:auto;scrollbar-width:none;margin:0 -16px;padding:0 16px}
+.who-row__list::-webkit-scrollbar{display:none}
+.who{flex:none;display:inline-flex;align-items:center;gap:8px;height:44px;padding:0 14px 0 6px;border-radius:var(--r-pill);border:1px solid var(--line-2);background:var(--surface);font-size:14px;font-weight:600}
+.who:hover{border-color:var(--primary)}
+.who__av{display:grid;place-items:center;width:32px;height:32px;border-radius:50%;background:var(--c,#5B2B82);color:#fff;font-size:13px;font-weight:700}
+.xfers{margin-top:16px}
+.mv--off{opacity:.7}
+.mv__n .badge--ok{color:var(--ok)}
+.mv__n .badge--wait{color:var(--warn)}
+.mv__n .badge--bad{color:var(--bad)}
 /* a page with a way back: the arrow sits where the line starts (the right, in Arabic) */
 .page__bar{display:flex;align-items:center;gap:4px;margin-bottom:16px}
 .page__bar .page__title{margin:0}
@@ -1499,6 +1527,25 @@ APP_JS = r"""
   }
 
   // sign out
+  // 🔄 transfers: a preset amount fills the field; the confirm button sends it once
+  document.querySelectorAll("[data-fill]").forEach(function (b) {
+    b.addEventListener("click", function () {
+      var f = b.form && b.form.elements[b.getAttribute("data-fill")];
+      if (f) { f.value = b.getAttribute("data-value"); f.focus(); }
+    });
+  });
+  var xf = document.querySelector("[data-transfer]");
+  if (xf) xf.addEventListener("click", function () {
+    var err = document.querySelector("[data-error]");
+    xf.disabled = true; xf.classList.add("busy"); if (err) err.textContent = "";
+    api("/api/transfer", { to: xf.getAttribute("data-to"), amount: xf.getAttribute("data-amount"),
+                           tid: xf.getAttribute("data-tid") }).then(function (d) {
+      if (d._status === 401) { location.href = "/login?next=/transfer"; return; }
+      if (d.error) { xf.disabled = false; xf.classList.remove("busy"); if (err) err.textContent = d.error; return; }
+      location.href = d.url;
+    });
+  });
+
   var lo = document.querySelector("[data-logout]");
   if (lo) lo.addEventListener("click", function () { api("/api/logout", {}).then(function () { location.href = "/"; }); });
 

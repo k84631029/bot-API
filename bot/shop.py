@@ -29,8 +29,10 @@ from .orders import OrderRejectedBeforeDebit, OrderService, PlayerBlocked, Price
 from .payments import PaymentService
 from .ratelimit import RateLimiter
 from .receipts import clean_number as clean_receipt_number
+from .receipts import clean_tg
 from .receipts import fmt as fmt_receipt
-from .repo import LEDGER, ORDERS, TOPUP_ID_RE, InsufficientFunds, Order, Repo, User, UserBanned, UserNotFound, utcnow
+from .repo import (LEDGER, ORDERS, TOPUP_ID_RE, InsufficientFunds, Order, Repo, TransferLimit, TransferNotAllowed, User,
+                   UserBanned, UserNotFound, utcnow)
 from .own import is_own_id
 from .showcase import Showcase, ordered
 from .store import Tx
@@ -51,6 +53,18 @@ STATEMENT_KINDS = {       # the chips of «كشف الحساب» and the movemen
 }
 STATEMENT_DAYS = {"7": 7, "30": 30, "90": 90}
 TRANSFER_TYPES = frozenset({"transfer_out", "transfer_in", "transfer_refund"})
+TRANSFERS_SHOWN = 100     # «التحويلات»: the newest sent and received
+
+
+def riyadh_day() -> str:
+    """Today in Riyadh: the day the daily number of transfers counts for (as in the bot)."""
+    return (utcnow() + timedelta(hours=3)).date().isoformat()
+
+
+def hide_name(name: str) -> str:
+    """The start of a name, enough to recognise a friend, not enough to learn a stranger's name."""
+    name = " ".join(str(name or "").split())
+    return (name[:2] if len(name) > 2 else name[:1]) + "***"
 CODE_TTL = timedelta(minutes=5)
 CODE_ATTEMPTS = 5
 CODE_RESEND_SECONDS = 60
@@ -805,6 +819,113 @@ class ShopService:
             out["number"] = await self.receipts.number_of("topup", e.ref)
         elif e.type in TRANSFER_TYPES and e.ref:
             out["transfer"] = await self.repo.get_transfer(e.ref)
+        return out
+
+    # -- 🔄 transfers between customers (the amount is held until the owner decides) --------
+    async def transfer_info(self, user: User) -> dict:
+        """The transfer page: on or off, the limits, transfers left today, recent receivers."""
+        cfg = self.settings
+        sent, _ = await self.repo.transfers_of(user.hash)
+        sent.sort(key=lambda t: t.created_at or utcnow(), reverse=True)
+        recent, seen = [], set()
+        for t in sent:
+            if len(recent) == 4:
+                break
+            if t.to_hash in seen:
+                continue
+            seen.add(t.to_hash)
+            u = await self.repo.get_user_by_hash(t.to_hash)
+            if u is not None and not u.banned:
+                recent.append((u.telegram_id, u.first_name or str(u.telegram_id)))
+        used = await self.repo.transfers_today(user.telegram_id, riyadh_day())
+        return {"on": await self.runtime.transfers_enabled(), "min": cfg.transfer_min, "max": cfg.transfer_max,
+                "per_day": cfg.transfers_per_day, "left": max(0, cfg.transfers_per_day - used), "recent": recent}
+
+    async def transfer_check(self, user: User, raw_to, raw_amount) -> dict:
+        """Everything about a transfer before it is confirmed. Raises ShopError with the reason."""
+        if not await self.runtime.transfers_enabled():
+            raise ShopError("التحويل بين العملاء متوقف حالياً.")
+        to_id = clean_tg(str(raw_to or "")[:20])
+        if to_id is None:
+            raise ShopError("اكتب آيدي صحيح بالأرقام.")
+        if to_id == user.telegram_id:
+            raise ShopError("ما تقدر تحوّل لنفسك.")
+        target = await self.repo.get_user(to_id)
+        if target is None:
+            raise ShopError("هذا الآيدي غير مسجّل عندنا. تأكد منه.")
+        if target.banned:
+            raise ShopError("ما تقدر تحوّل لهذا الحساب.")
+        try:
+            amount = parse_user_amount(str(raw_amount or "")[:12])
+        except InvalidAmount:
+            raise ShopError("اكتب مبلغ صحيح بالأرقام.") from None
+        cfg = self.settings
+        if amount < cfg.transfer_min:
+            raise ShopError(f"أقل مبلغ للتحويل {self.money(cfg.transfer_min)}.")
+        if amount > cfg.transfer_max:
+            raise ShopError(f"أعلى مبلغ للتحويل {self.money(cfg.transfer_max)}.")
+        fresh = await self.repo.get_user_by_hash(user.hash) or user
+        if fresh.balance < amount:
+            raise ShopError(f"رصيدك ما يكفي. رصيدك {self.money(fresh.balance)}.")
+        if await self.repo.transfers_today(user.telegram_id, riyadh_day()) >= cfg.transfers_per_day:
+            raise ShopError(f"وصلت حد التحويلات اليومي ({cfg.transfers_per_day}). جرّب بكرة.")
+        return {"to": to_id, "name": hide_name(target.first_name or ""), "full_name": target.first_name or str(to_id),
+                "amount": amount, "after": fresh.balance - amount, "tid": uuid.uuid4().hex}
+
+    async def transfer(self, user: User, raw_to, raw_amount, raw_tid) -> dict:
+        """Send a checked transfer: the amount leaves the wallet and waits for the owner.
+        Returns {"url": its movement}. A second tap on the same confirmation sends nothing more."""
+        tid = str(raw_tid or "")
+        if not re.fullmatch(r"[0-9a-f]{32}", tid):
+            raise ShopError("انتهت صلاحية التحويل، ابدأ من جديد.")
+        done = {"url": f"/statement/xfer_out_{tid}"}
+        existing = await self.repo.get_transfer(tid)
+        if existing is not None:
+            if existing.from_hash != user.hash:
+                raise ShopError("انتهت صلاحية التحويل، ابدأ من جديد.")
+            return done
+        check = await self.transfer_check(user, raw_to, raw_amount)
+        try:
+            transfer, _, created = await self.repo.create_transfer(
+                tid, user.telegram_id, check["to"], check["amount"], riyadh_day(), self.settings.transfers_per_day)
+        except InsufficientFunds as exc:
+            raise ShopError(f"رصيدك ما يكفي. رصيدك {self.money(exc.balance)}.") from None
+        except TransferLimit:
+            raise ShopError(f"وصلت حد التحويلات اليومي ({self.settings.transfers_per_day}). جرّب بكرة.") from None
+        except (TransferNotAllowed, UserBanned, UserNotFound):
+            raise ShopError("ما تقدر تحوّل لهذا الحساب.") from None
+        if not created:
+            return done
+        sender = user.first_name or str(user.telegram_id)
+        await self.repo.log_user(user.telegram_id, "transfer_requested",
+                                 f"{tid} -> {check['to']} {check['amount']} web")
+        await self._send(check["to"], f"💰 وصلك تحويل!\nالمبلغ محجوز لدى البوت\n⏳ بانتظار موافقة المالك\n\n"
+                                      f"من: {_esc(sender)}\nالمبلغ: {self.money(check['amount'])}\n"
+                                      "يوصل لمحفظتك أول ما يوافق المالك.")
+        try:
+            from .handlers.owner import send_transfer_alert
+
+            await send_transfer_alert(self.app.bot, self, transfer, user.telegram_id, sender, check["to"],
+                                      check["full_name"], "\n🌐 من الموقع")
+        except Exception as exc:  # the transfer stands; the owner still finds it in the pending list
+            log.warning("Could not alert the owners about a website transfer: %s", exc)
+        return done
+
+    async def transfer_history(self, user: User, which: str = "") -> list[dict]:
+        """«التحويلات»: what the customer sent and received, newest first, with the other person's name."""
+        sent, got = await self.repo.transfers_of(user.hash)
+        rows = ([("out", t) for t in sent] if which != "in" else []) + ([("in", t) for t in got] if which != "out" else [])
+        rows.sort(key=lambda r: r[1].created_at or utcnow(), reverse=True)
+        names: dict[str, str] = {}
+        out = []
+        for way, t in rows[:TRANSFERS_SHOWN]:
+            other = t.to_hash if way == "out" else t.from_hash
+            if other not in names:
+                u = await self.repo.get_user_by_hash(other)
+                names[other] = (u.first_name or str(u.telegram_id)) if u else "—"
+            link = (f"/statement/xfer_out_{t.id}" if way == "out"
+                    else f"/statement/xfer_in_{t.id}" if t.status == "approved" else "")
+            out.append({"way": way, "transfer": t, "name": names[other], "link": link})
         return out
 
     # -- receipts: what the customer sees after paying ---------------------------------

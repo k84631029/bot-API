@@ -317,7 +317,7 @@ class AccountPage(_Shop):
     async def get(self) -> None:
         if self.limited("pages") or self.need_login():
             return
-        self.html(P.account(self.ctx(), self.user, self.shop.money))
+        self.html(P.account(self.ctx(), self.user, self.shop.money, await self.shop.runtime.transfers_enabled()))
 
 
 class StatementPage(_Shop):
@@ -340,6 +340,42 @@ class MovementPage(_Shop):
         if found is None:
             return self.redirect("/statement")
         self.html(P.movement(self.ctx(), found, self.shop.money))
+
+
+class TransferPage(_Shop):
+    """🔄 Send part of the wallet to another customer."""
+    async def get(self) -> None:
+        if self.limited("pages") or self.need_login():
+            return
+        info = await self.shop.transfer_info(self.user)
+        self.html(P.transfer_page(self.ctx(), self.user, info, self.shop.money,
+                                  to=self.get_query_argument("to", "")[:15],
+                                  amount=self.get_query_argument("amount", "")[:10]))
+
+
+class TransferConfirmPage(_Shop):
+    """The transfer checked (who and how much), with the button that sends it."""
+    async def get(self) -> None:
+        if self.limited("xfer") or self.need_login():
+            return
+        to, amount = self.get_query_argument("to", "")[:20], self.get_query_argument("amount", "")[:12]
+        try:
+            checked = await self.shop.transfer_check(self.user, to, amount)
+        except ShopError as exc:
+            info = await self.shop.transfer_info(self.user)
+            return self.html(P.transfer_page(self.ctx(), self.user, info, self.shop.money, str(exc), to, amount))
+        self.html(P.transfer_confirm(self.ctx(), checked, self.shop.money))
+
+
+class TransfersPage(_Shop):
+    """«سجل التحويلات»: sent and received."""
+    async def get(self) -> None:
+        if self.limited("pages") or self.need_login():
+            return
+        which = self.get_query_argument("f", "")
+        which = which if which in ("in", "out") else ""
+        rows = await self.shop.transfer_history(self.user, which)
+        self.html(P.transfers_page(self.ctx(), rows, which, self.shop.money))
 
 
 class WalletPage(_Shop):
@@ -519,6 +555,21 @@ class TopupApi(_Api):
             self.json({"error": str(exc)}, 400)
 
 
+class TransferApi(_Api):
+    async def post(self) -> None:
+        if self.limited("xfer", as_json=True):
+            return
+        data = self.body_json()
+        if data is None:
+            return
+        if self.user is None:
+            return self.json({"error": "سجّل دخول أول."}, 401)
+        try:
+            self.json(await self.shop.transfer(self.user, data.get("to"), data.get("amount"), data.get("tid")))
+        except ShopError as exc:
+            self.json({"error": str(exc)}, 400)
+
+
 class OrdersApi(_Api):
     """«تحميل المزيد»: the next orders, as cards."""
     async def post(self) -> None:
@@ -554,7 +605,7 @@ class CheckoutStateApi(_Api):
 def shop_routes(shop: ShopService) -> list:
     limits = {"pages": _Limiter(120), "quote": _Limiter(60), "login": _Limiter(6),
               "verify": _Limiter(12), "checkout": _Limiter(10),
-              "check": _Limiter(20)}
+              "check": _Limiter(20), "xfer": _Limiter(20)}
     kw = {"shop": shop, "limits": limits}
     tid = r"([0-9a-f]{32})"
     return [
@@ -567,6 +618,10 @@ def shop_routes(shop: ShopService) -> list:
         (r"/orders/?", OrdersPage, kw),
         (r"/account/?", AccountPage, kw),
         (r"/statement/?", StatementPage, kw),
+        (r"/transfer/?", TransferPage, kw),
+        (r"/transfer/confirm/?", TransferConfirmPage, kw),
+        (r"/transfers/?", TransfersPage, kw),
+        (r"/api/transfer", TransferApi, kw),
         (r"/statement/([A-Za-z0-9_-]{1,80})", MovementPage, kw),
         (r"/wallet/?", WalletPage, kw),
         (r"/receipt/([0-9a-f-]{36})", ReceiptPage, kw),

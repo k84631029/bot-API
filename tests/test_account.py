@@ -120,3 +120,71 @@ async def test_statement_pages_and_transfers(env):  # noqa: F811
     assert "ما تم، ورجع المبلغ لمحفظتك" in p
     backs = (await site.get("/statement?t=back", me)).body.decode()
     assert "رجع لك تحويل" in backs and "+5.00" in backs
+
+
+async def _post(site, cookie, path, body):
+    import json
+    r = await site.client.fetch(site.url + path, method="POST", raise_error=False, body=json.dumps(body),
+                                headers={"Cookie": cookie, "Content-Type": "application/json",
+                                         "X-Requested-With": "tr", "Origin": site.url})
+    return r.code, json.loads(r.body)
+
+
+async def test_transfers_off_by_default(env):  # noqa: F811
+    site, _ = env
+    me = await _signed_in(site)
+    assert 'href="/transfer"' not in (await site.get("/account", me)).body.decode()
+    assert "متوقف حالياً" in (await site.get("/transfer", me)).body.decode()
+    page = (await site.get(f"/transfer/confirm?to={OWNER}&amount=5", me)).body.decode()
+    assert "التحويل بين العملاء متوقف حالياً" in page
+    assert (await _post(site, me, "/api/transfer", {"to": OWNER, "amount": "5", "tid": "a" * 32}))[0] == 400
+
+
+async def test_transfer_from_the_website(env):  # noqa: F811
+    site, _ = env
+    h = site.h
+    await h.svc.repo.update_settings(transfers_enabled=True)
+    h.svc.runtime.invalidate()
+    await h.text(OWNER, "/start")
+    await h.svc.repo.adjust_balance(CUSTOMER, Decimal("50"), "owner_credit")
+    me = await _signed_in(site)
+    assert 'href="/transfer"' in (await site.get("/account", me)).body.decode()
+    page = (await site.get("/transfer", me)).body.decode()
+    assert 'name="to"' in page and 'data-fill="amount" data-value="20"' in page and "باقي لك اليوم 10 من 10" in page
+
+    async def confirm(to, amount):
+        return (await site.get(f"/transfer/confirm?to={to}&amount={amount}", me)).body.decode()
+
+    assert "اكتب آيدي صحيح" in await confirm("abc", 5)
+    assert "ما تقدر تحوّل لنفسك" in await confirm(CUSTOMER, 5)
+    assert "غير مسجّل" in await confirm(987654321, 5)
+    assert "أقل مبلغ للتحويل" in await confirm(OWNER, 1)
+    assert "أعلى مبلغ للتحويل" in await confirm(OWNER, 500)
+    assert "رصيدك ما يكفي" in await confirm(OWNER, 60)
+    page = await confirm(OWNER, 20)
+    assert "تأكيد التحويل" in page and f"#{OWNER}" in page and "30.00" in page  # the balance after
+    assert "U1***" in page and "U111111111" not in page  # only the start of the name
+    [tid] = re.findall(r'data-tid="([0-9a-f]{32})"', page)
+
+    code, d = await _post(site, me, "/api/transfer", {"to": str(OWNER), "amount": "20", "tid": tid})
+    assert code == 200 and d["url"] == f"/statement/xfer_out_{tid}"
+    assert (await h.svc.repo.get_user(CUSTOMER)).balance == Decimal("30")
+    assert (await _post(site, me, "/api/transfer", {"to": str(OWNER), "amount": "20", "tid": tid}))[1] == d
+    assert (await h.svc.repo.get_user(CUSTOMER)).balance == Decimal("30")  # a second tap sends nothing more
+    assert (await h.svc.repo.get_transfer(tid)).status == "pending"
+    owner_said = "\n".join(m["text"] for m in h.tg.sent(OWNER))
+    assert "طلب تحويل جديد" in owner_said and "من الموقع" in owner_said and "وصلك تحويل" in owner_said
+    other = await _signed_in(site, OWNER)
+    code, d2 = await _post(site, other, "/api/transfer", {"to": str(CUSTOMER), "amount": "5", "tid": tid})
+    assert code == 400 and "انتهت صلاحية" in d2["error"]
+
+    mine = (await site.get("/transfers", me)).body.decode()
+    assert "بانتظار موافقة المتجر" in mine and "−20.00" in mine and f'href="/statement/xfer_out_{tid}"' in mine
+    theirs = (await site.get("/transfers?f=in", other)).body.decode()
+    assert "من <bdi>Sara</bdi>" in theirs and "+20.00" in theirs and "xfer_in_" not in theirs
+    assert "ما فيه تحويلات" in (await site.get("/transfers?f=out", other)).body.decode()
+    await h.svc.repo.decide_transfer(tid, True, OWNER)
+    theirs = (await site.get("/transfers", other)).body.decode()
+    assert f'href="/statement/xfer_in_{tid}"' in theirs and ">وصل<" in theirs
+    again = (await site.get("/transfer", me)).body.decode()
+    assert f'href="/transfer?to={OWNER}"' in again and "باقي لك اليوم 9 من 10" in again
