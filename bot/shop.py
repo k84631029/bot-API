@@ -49,6 +49,7 @@ SESSION_TTL = timedelta(days=30)
 MAX_ITEMS = 10
 MAX_QTY_CHOICES = 30
 MAX_PARAM_LEN = 120
+PLAYER_ID = re.compile(r"[0-9]{7,15}")  # the provider's player ID
 NAME_CACHE_SECONDS = 600
 PLAYER_ID_LABEL = "ايدي الشحن"
 _AR_DIGITS = str.maketrans("٠١٢٣٤٥٦٧٨٩", "0123456789")
@@ -438,6 +439,9 @@ class ShopService:
                 continue
             if any(len(v) > MAX_PARAM_LEN for v in values):
                 fail("قيمة طويلة جداً")
+                continue
+            if not is_own_id(p.id) and await self.delivery_of(p) == "id" and not PLAYER_ID.fullmatch(values[0]):
+                fail("ادخل الايدي بشكل صحيح")  # the provider's player ID: English digits, 7 to 15
                 continue
             if await self.repo.first_blocked(values) is not None:
                 fail("هذا الآيدي محظور ولا يمكن الشحن له")

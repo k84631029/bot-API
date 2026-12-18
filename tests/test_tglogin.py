@@ -859,8 +859,10 @@ async def test_the_providers_packs_are_cards_with_the_owners_discount(env):
 
 
 async def test_the_providers_games_ask_for_the_id_in_a_sheet(env):
-    """On the provider's games the ID is no step on the page: «اشحن الحين» opens a sheet
-    with the field and the warning. The owner's own games keep the step."""
+    """On the provider's games the ID is no step on the page: «اشحن الآن» (the bar's only
+    button) opens a sheet with the field, the warning and two ways on: «متابعة للدفع» and
+    «أكمل التسوق». The ID field takes English digits only, up to 15. The owner's own games
+    keep the step, the cart button and free text."""
     site, _ = env
     h = site.h
     await h.svc.repo.set_products_visible([18], True)
@@ -870,11 +872,32 @@ async def test_the_providers_games_ask_for_the_id_in_a_sheet(env):
     assert "data-isheet hidden" in game and "step--data" not in game and 'class="wrap page rise"' not in game
     assert "تأكد من الآيدي قبل لا تكمل" in game and 'name="f0"' in game and "data-isheet-go" in game
     assert game.index("data-isheet-go") < game.index('class="buybar"')  # Enter in the field presses the sheet's button
+    assert 'value="add">' in game and "أكمل التسوق" in game and game.index("أكمل التسوق") < game.index('class="buybar"')
+    bar = game.split('class="buybar"', 1)[1].split("</form>", 1)[0]
+    assert "اشحن الآن" in bar and 'value="add"' not in bar and "iconbtn" not in bar  # no cart button
+    f0 = game.split('name="f0"', 1)[1].split(">", 1)[0]
+    assert 'maxlength="15"' in f0 and 'inputmode="numeric"' in f0 and 'pattern="[0-9]*"' in f0 and "data-id" in f0
+    import json as _json
+    import re
 
-    await h.svc.catalog.own.create("325 شدة", "شدات ببجي", Decimal("21"), Decimal("0"), "manual", ["ايدي اللاعب"])
+    words = re.sub(r"<[^>]+>", " ", game.split("data-isheet hidden", 1)[1].split("</section>", 1)[0])
+    assert "15" not in words and " 7 " not in words  # no word on 7 to 15
+
+    own = await h.svc.catalog.own.create("325 شدة", "شدات ببجي", Decimal("21"), Decimal("0"), "manual", ["ايدي اللاعب"])
     h.svc.runtime.invalidate()
     mine = (await site.get(f"/c/{category_key('شدات ببجي')}")).body.decode()
     assert "step--data" in mine and "data-isheet" not in mine and 'class="wrap page rise"' in mine
+    assert "iconbtn" in mine and "data-id" not in mine and 'maxlength="120"' in mine
+
+    async def quote(pid, value):
+        r = await site.client.fetch(site.url + "/api/quote", method="POST", raise_error=False,
+                                    body=_json.dumps({"items": [{"pid": pid, "qty": 1, "values": [value]}]}),
+                                    headers={"Content-Type": "application/json", "X-Requested-With": "tr", "Origin": site.url})
+        return _json.loads(r.body)
+
+    assert (await quote(18, "51234 56789"))["errors"][0]["message"] == "ادخل الايدي بشكل صحيح"
+    assert not (await quote(18, "5123456789"))["errors"]
+    assert not (await quote(own, "اسم اللاعب 12"))["errors"]  # the owner's own fields: free text
 
     cart = (await site.get("/cart")).body.decode()
     assert "data-esheet hidden" in cart and "تعديل البيانات" in cart

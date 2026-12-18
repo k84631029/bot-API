@@ -446,6 +446,8 @@ p{margin:0}
 .sheet__price{font:700 19px/28px var(--f-num);color:var(--primary)}
 .sheet__price small{font:500 13px/1 var(--f-text);color:var(--muted)}
 .sheet__foot{padding:12px 20px calc(14px + env(safe-area-inset-bottom));border-top:1px solid var(--line);background:var(--surface)}
+.sheet__foot--two{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr);gap:10px}
+.sheet__foot--two .btn{padding:0 12px;white-space:nowrap}
 /* the owner's description: paragraphs, a small heading, a list, a note in a box */
 .rt{color:var(--ink-2);font-size:15px;line-height:25px}
 .rt p+p,.rt p+ul,.rt ul+p{margin-top:8px}
@@ -871,6 +873,20 @@ p{margin:0}
 
 APP_JS = r"""
 (function () {
+  // the provider's player ID: English digits only (Arabic ones become English), 7 to 15
+  var ID_ATTRS = ' maxlength="15" inputmode="numeric" pattern="[0-9]*" dir="ltr" data-id', ID_OK = /^[0-9]{7,15}$/;
+  var digits = function (v) {
+    return String(v).replace(/[\u0660-\u0669\u06F0-\u06F9]/g, function (d) { return String(d.charCodeAt(0) & 15); })
+      .replace(/[^0-9]/g, "").slice(0, 15);
+  };
+  document.addEventListener("input", function (e) {
+    var f = e.target;
+    if (!f.hasAttribute || !f.hasAttribute("data-id")) return;
+    var v = digits(f.value);
+    if (v !== f.value) f.value = v;  // letters, spaces and signs never stay in the field
+    var box = f.closest("[data-isheet], [data-esheet]"), msg = box && box.querySelector("[data-error], [data-esheet-error]");
+    if (msg) msg.textContent = "";  // the old complaint goes once they type again
+  });
   "use strict";
   var KEY = "tr_cart_v1", CHECKOUT = "tr_checkout";
 
@@ -1042,8 +1058,8 @@ APP_JS = r"""
       var html = "";
       labels.forEach(function (l, i) {
         var pid = i === 0 && p.dataset.delivery === "id";  // the provider's player ID; the owner's fields keep their own words
-        html += '<label class="field"><span>' + esc(l) + '</span><input name="f' + i + '" required maxlength="120" autocomplete="off" dir="auto"' +
-          (pid ? ' inputmode="numeric"' : "") + ' placeholder="' + esc(pid ? "مثال: 5123456789" : l) + '" value="' + esc(old[i] || "") + '"></label>';
+        html += '<label class="field"><span>' + esc(l) + '</span><input name="f' + i + '" required autocomplete="off"' +
+          (pid ? ID_ATTRS : ' maxlength="120" dir="auto"') + ' placeholder="' + esc(pid ? "مثال: 5123456789" : l) + '" value="' + esc(pid ? digits(old[i] || "") : old[i] || "") + '"></label>';
       });
       fieldsBox.innerHTML = html;
       var kind = p.dataset.kind;
@@ -1088,7 +1104,7 @@ APP_JS = r"""
       timer = setTimeout(function () {
         var it = item();
         if (!it.pid) return;
-        var probe = { pid: it.pid, qty: it.qty, values: it.values.map(function () { return "0"; }) };
+        var probe = { pid: it.pid, qty: it.qty, values: it.values.map(function () { return "1000000"; }) };
         api("/api/quote", { items: [probe], names: false }).then(function (d) {
           if (d.lines && d.lines[0] && priceEl) priceEl.textContent = d.lines[0].total_text;
         });
@@ -1107,7 +1123,8 @@ APP_JS = r"""
     buy.addEventListener("change", function (e) { if (e.target.name === "pid") { err.textContent = ""; select(e.target); } });
     buy.addEventListener("click", function (e) { var b = e.target.closest("button[name=go]"); if (b) go = b.value; });
     // the provider's games ask for the ID in a sheet (three quarters of a phone) after the
-    // pack is picked: «اشحن الحين» or the cart opens it, its own button finishes
+    // pack is picked: «اشحن الآن» opens it; «متابعة للدفع» goes to pay, «أكمل التسوق» puts
+    // the pack and its ID in the cart, shuts the sheet and leaves the visitor to pick more
     var isheet = buy.querySelector("[data-isheet]"), isGo, isOpener = null, isTimer;
     var fail = function (msg) {  // the message by the field, or a toast when the sheet is shut
       err.textContent = msg;
@@ -1126,8 +1143,6 @@ APP_JS = r"""
     var openI = function (btn) {
       var p = picked();
       if (!p) { toast("اختر الباقة أول."); return; }
-      go = btn.value; isGo.value = go;
-      isGo.innerHTML = go === "buy" ? BOLT + "متابعة للدفع" : BAG + "أضف للسلة";
       var holder = p.closest(".gcard, .pack"), pic = isheet.querySelector("[data-isheet-pic]");
       var img = holder && holder.querySelector(".gcard__img"), num = holder && holder.querySelector(".gcard__num");
       pic.innerHTML = img ? '<img src="' + esc(img.getAttribute("src")) + '" alt="">' : "<b>" + esc(num ? num.textContent : "") + "</b>";
@@ -1144,7 +1159,7 @@ APP_JS = r"""
       isGo = isheet.querySelector("[data-isheet-go]");
       buy.querySelector(".buybar").addEventListener("click", function (e) {
         var b = e.target.closest("button[name=go]");
-        if (!b || (!fieldsBox.querySelector("input") && (qtyBox.hidden || !card.contains(qtyBox)))) return;  // nothing to type: straight on
+        if (!b) return;
         e.preventDefault(); openI(b);
       });
       isheet.addEventListener("click", function (e) { if (e.target.closest("[data-isheet-close]")) closeI(); });
@@ -1163,11 +1178,13 @@ APP_JS = r"""
       var it = item();
       if (!it.pid) { fail("اختر الباقة أول."); return; }
       for (var i = 0; i < it.values.length; i++) {
+        var p0 = picked(), isPid = i === 0 && p0.dataset.delivery === "id";
         if (!it.values[i]) {
-          var p0 = picked(), label = JSON.parse(p0.dataset.fields || "[]")[i] || "";
-          fail(i === 0 && p0.dataset.delivery === "id" ? "اكتب ايدي اللاعب." : "عبّ خانة «" + label + "».");
+          var label = JSON.parse(p0.dataset.fields || "[]")[i] || "";
+          fail(isPid ? "اكتب ايدي اللاعب." : "عبّ خانة «" + label + "».");
           buy.elements["f" + i].focus(); return;
         }
+        if (isPid && !ID_OK.test(it.values[i])) { fail("ادخل الايدي بشكل صحيح"); buy.elements["f" + i].focus(); return; }
       }
       var q = buy.elements.qty;
       if (q.type === "number" && (it.qty < +q.min || it.qty > +q.max)) { fail("الكمية من " + q.min + " إلى " + q.max + "."); return; }
@@ -1377,8 +1394,8 @@ APP_JS = r"""
       var isId = l && l.delivery === "id", html = "";
       labels.forEach(function (lab, j) {
         var num = j === 0 && isId;
-        html += '<label class="field"><span>' + esc(lab) + '</span><input name="v' + j + '" required maxlength="120" autocomplete="off" dir="auto"' +
-          (num ? ' inputmode="numeric"' : "") + ' placeholder="' + esc(num ? "مثال: 5123456789" : lab) + '" value="' + esc(it.values[j] || "") + '"></label>';
+        html += '<label class="field"><span>' + esc(lab) + '</span><input name="v' + j + '" required autocomplete="off"' +
+          (num ? ID_ATTRS : ' maxlength="120" dir="auto"') + ' placeholder="' + esc(num ? "مثال: 5123456789" : lab) + '" value="' + esc(num ? digits(it.values[j] || "") : it.values[j] || "") + '"></label>';
       });
       esFields.innerHTML = html;
       es.querySelector("[data-esheet-warn]").hidden = !isId;
@@ -1401,6 +1418,7 @@ APP_JS = r"""
       for (var j = 0; j < inputs.length; j++) {
         var v = inputs[j].value.trim();
         if (!v) { esErr.textContent = "عبّ خانة «" + inputs[j].previousElementSibling.textContent + "»."; inputs[j].focus(); return; }
+        if (inputs[j].hasAttribute("data-id") && !ID_OK.test(v)) { esErr.textContent = "ادخل الايدي بشكل صحيح"; inputs[j].focus(); return; }
         vals.push(v);
       }
       it.values = vals; save(c); changed();
@@ -1735,7 +1753,7 @@ function screen(c, p, t, hide) {
   words(c, "اختر الباقة", w - 36, 170, 28, "#C9B6A3", 600, "right");
   PACKS.forEach((pk, i) => {const {x, y} = tileAt(i); if (i === PICK && hide > .3) {c.setLineDash([12, 10]); c.strokeStyle = "rgba(240,160,96,.7)"; c.lineWidth = 4; rnd(c, x, y, G2.tw, G2.th, 30); c.stroke(); c.setLineDash([]); return}
     packTile(c, x, y, pk, i === PICK && p > TL.picked)});
-  btn(c, BUY_Y, "اشحن الحين", at(p, TL.buyTap));
+  btn(c, BUY_Y, "اشحن الآن", at(p, TL.buyTap));
   const a = tileAt(PICK); ripple(c, a.x + G2.tw / 2, a.y + G2.tw / 2, at(p, TL.tapPack));
   /* 2. the ID sheet: 75% of the screen, like the store's */
   const sh = eo(at(p, TL.sheetUp)) * (1 - at(p, TL.payIn));

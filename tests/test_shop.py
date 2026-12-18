@@ -107,6 +107,17 @@ async def test_quote_flags_bad_lines_and_shows_player_name(env):
         await env.shop.quote([])
 
 
+async def test_the_providers_player_id_is_7_to_15_english_digits(env):
+    """«ادخل الايدي بشكل صحيح»: the provider's player ID is English digits only, 7 to 15 of
+    them; letters, spaces, signs and Arabic digits are refused."""
+    bad = ["123456", "1234567890123456", "51234 5678", "abc1234567", "٥١٢٣٤٥٦٧٨٩", "+5123456789", "51234-56789"]
+    good = ["1234567", "123456789012345", PLAYER]
+    quote = await env.shop.quote([{"pid": 18, "qty": 1, "values": [v]} for v in bad + good])
+    assert sorted(e["index"] for e in quote.errors) == list(range(len(bad)))
+    assert {e["message"] for e in quote.errors} == {"ادخل الايدي بشكل صحيح"}
+    assert [line.values[0] for line in quote.lines] == good
+
+
 async def test_wallet_checkout_places_once(env):
     token = await env.login()
     items = [{"pid": 18, "qty": 1, "values": [PLAYER]}, {"pid": 365, "qty": 100, "values": [PLAYER]}]

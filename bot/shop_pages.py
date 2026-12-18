@@ -610,15 +610,17 @@ def _game(ctx: dict, cat: dict, money, selected: int | None) -> str:
     if pick:
         for i, label in enumerate(pick["fields"]):
             player_id = i == 0 and now == "id"  # the provider's player ID: digits; the owner's fields: their own words
-            numeric = ' inputmode="numeric"' if player_id else ""
+            kind = (' maxlength="15" inputmode="numeric" pattern="[0-9]*" dir="ltr" data-id' if player_id
+                    else ' maxlength="120" dir="auto"')
             hint = "مثال: 5123456789" if player_id else label
-            fields += (f'<label class="field"><span>{esc(label)}</span><input name="f{i}" required maxlength="120" '
-                       f'autocomplete="off" dir="auto"{numeric} placeholder="{esc(hint)}"></label>')
+            fields += (f'<label class="field"><span>{esc(label)}</span><input name="f{i}" required '
+                       f'autocomplete="off"{kind} placeholder="{esc(hint)}"></label>')
     single = pick is None or pick["qty_kind"] == "one"
     bare = not fields and (single or place != "card")  # nothing to fill in the card: it is just the note
     qty = f'<div data-qty{" hidden" if single else ""}><input type="hidden" name="qty" value="1"></div>'
     # the provider's games: no step for the ID on the page; after the pack is picked,
-    # «اشحن الحين» (or the cart) opens a sheet with the ID, its warning and the button
+    # «اشحن الآن» opens a sheet with the ID, its warning and two ways on: pay now, or put
+    # it in the cart and go on shopping
     in_sheet = cards
     qty_step = (f'<section class="step step--qty" data-qty-step{" hidden" if single else ""}>'
                 f'<h2 class="step__t"><span class="step__n"></span>الكمية</h2><div class="card">{qty}</div></section>'
@@ -643,8 +645,9 @@ def _game(ctx: dict, cat: dict, money, selected: int | None) -> str:
           {notes}
           <p class="form-error" data-error role="alert"></p>
         </div>
-        <div class="sheet__foot"><button class="btn btn--primary btn--block" type="submit" name="go" value="buy" data-isheet-go>
-          {icon("bolt")}متابعة للدفع</button></div>
+        <div class="sheet__foot sheet__foot--two">
+          <button class="btn btn--primary" type="submit" name="go" value="buy" data-isheet-go>{icon("bolt")}متابعة للدفع</button>
+          <button class="btn" type="submit" name="go" value="add">{icon("bag")}أكمل التسوق</button></div>
       </section></div>"""
     else:
         data_step = f"""<section class="step step--data"><h2 class="step__t"><span class="step__n"></span>{titles}</h2>
@@ -673,8 +676,8 @@ def _game(ctx: dict, cat: dict, money, selected: int | None) -> str:
     <div class="buybar"><div class="buybar__in">
       <div class="buybar__sum"><small data-sel-name dir="auto">{esc(pick["name"] if pick else "")}</small>
         <b data-price>{esc(money(pick["price"])) if pick else ""}</b></div>
-      <button class="iconbtn" type="submit" name="go" value="add" aria-label="أضف للسلة" title="أضف للسلة">{icon("bag")}<b class="plus-dot" aria-hidden="true">+</b></button>
-      <button class="btn btn--primary" type="submit" name="go" value="buy">{icon("bolt")}اشحن الحين</button>
+      {"" if in_sheet else f'<button class="iconbtn" type="submit" name="go" value="add" aria-label="أضف للسلة" title="أضف للسلة">{icon("bag")}<b class="plus-dot" aria-hidden="true">+</b></button>'}
+      <button class="btn btn--primary" type="submit" name="go" value="buy">{icon("bolt")}اشحن الآن</button>
     </div></div>
   </form>
   {phone}
