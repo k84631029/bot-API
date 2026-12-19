@@ -525,8 +525,6 @@ p{margin:0}
   background:var(--sunk);border:1px solid var(--line-2);font:700 12px/1 var(--f-num);color:var(--ink)}
 .btn--tg{background:#1877B0;border-color:#1877B0;color:#fff}
 .btn--tg:hover{background:#14659A;border-color:#14659A}
-.or{display:flex;align-items:center;gap:10px;margin:2px 0;color:var(--muted);font-size:13px;line-height:20px}
-.or::before,.or::after{content:"";flex:1;height:1px;background:var(--line)}
 .code{letter-spacing:.5em;text-align:center;font:700 24px/1 var(--f-num)!important}
 
 /* order cards (my orders, an order, the receipts) */

@@ -150,7 +150,8 @@ async def env():
 async def test_store_login_with_telegram(env):
     site, fake = env
     page = (await site.get("/login")).body.decode()
-    assert "دخول عبر تيليجرام" in page and 'href="/auth/telegram/start?next=/"' in page
+    assert "دخول عبر تيليجرام" not in page and "/auth/telegram/start" not in page  # removed from the store
+    assert 'data-step="id"' in page
 
     auth, state = await site.start("?next=/orders")
     r = await site.get("/auth/telegram?" + fake.approve(auth, CUSTOMER), state)
