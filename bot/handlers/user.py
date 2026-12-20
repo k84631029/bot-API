@@ -397,8 +397,9 @@ async def _confirm(update: Update, context: ContextTypes.DEFAULT_TYPE, p: Produc
         # reuse it. No name (unknown ID, provider down) -> the order goes on.
         draft["player_name"] = ""
         if draft["values"] and await s.runtime.name_check(category_key(p.category_name)):
-            draft["player_name"] = (await s.names.name(draft["values"][0]) if s.names is not None
-                                    else await s.api.check_name("pubgm", draft["values"][0]) or "")
+            # one of the customer's name asks (names.py), shared with the store's
+            draft["player_name"] = (await s.names.name_for(s.repo.user_hash(update.effective_user.id), draft["values"][0])
+                                    if s.names is not None else await s.api.check_name("pubgm", draft["values"][0]) or "")
     user = await s.repo.get_user(update.effective_user.id)
     lines = ["🧾 <b>تأكيد الطلب</b>", f"المنتج: {esc(await s.runtime.product_name(p))}",
              f"الكمية: {draft['qty']}"]

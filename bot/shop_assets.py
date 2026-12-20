@@ -1449,7 +1449,10 @@ APP_JS = r"""
       var st = d.state || (d._status === 401 ? "login" : "down"), cls = "warn", html;
       if (st === "found") { cls = "ok"; html = NC_OK + 'اسم اللاعب: <bdi>' + esc(d.name || "") + "</bdi>"; }
       else if (st === "unknown") { cls = "bad"; html = "ما لقينا لاعب بهذا الآيدي، تأكد منه"; }
-      else if (st === "limit") { html = "وصلت حد التحقق (" + (d.per_hour || 10) + " مرات بالساعة). جرّب بعد " + d.wait + " دقيقة"; }
+      else if (st === "limit") {
+        html = d.why === "wrong" ? "وقف التحقق لحسابك لأن آيديات كثيرة طلعت بدون لاعب. جرّب بعد " + d.wait + " دقيقة"
+                                 : "وصلت حد التحقق (" + (d.per_hour || 10) + " مرات بالساعة). جرّب بعد " + d.wait + " دقيقة";
+      }
       else if (st === "login") { html = 'سجّل دخول عشان تتحقق من الاسم <a href="/login?next=' + encodeURIComponent(location.pathname) + '">دخول</a>'; }
       else if (st === "bad") { html = "ادخل الايدي بشكل صحيح"; }
       else { html = "التحقق مو متاح الحين، تقدر تكمل"; }

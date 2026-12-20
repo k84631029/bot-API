@@ -144,7 +144,7 @@ def build_app(settings: Settings, store: Store | None = None, api: G4SClient | N
         action_limiter=RateLimiter(settings.actions_per_minute),
         order_limiter=RateLimiter(settings.orders_per_minute),
         payments=PaymentService(settings, repo, runtime, gateway, app),
-        names=NameBook(repo, api),
+        names=NameBook(repo, api, alert=alert_owner),
     )
     payments = app.bot_data["svc"].payments
     if payments.ready:  # the web server runs: the owner panel lives there too

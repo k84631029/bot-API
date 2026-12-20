@@ -512,16 +512,17 @@ class ShopService:
         return {"ok": True, "count": n}
 
     # -- cart ------------------------------------------------------------------------
-    async def player_name(self, p: Product, values: list[str]) -> str:
-        """PUBG name behind the player ID, for categories where the owner turned it on."""
+    async def player_name(self, p: Product, values: list[str], user: User | None = None) -> str:
+        """PUBG name behind the player ID, for categories where the owner turned it on. Signed
+        out: only a name the book already has (names.py); signed in: one of the account's asks."""
         if not values:
             return ""
-        return await self._player_name(category_key(p.category_name), values[0])
+        return await self._player_name(category_key(p.category_name), values[0], user)
 
-    async def _player_name(self, cat_key: str, key: str) -> str:
+    async def _player_name(self, cat_key: str, key: str, user: User | None = None) -> str:
         if not await self.runtime.name_check(cat_key):
             return ""
-        return await self.names.name(key)
+        return await self.names.name_for(user.hash if user else None, key)
 
     async def check_player(self, user: User | None, product_id: int, raw: str) -> dict:
         """«تحقق من الاسم» in the order sheet: the PUBG name behind the ID typed for one of the
@@ -536,14 +537,10 @@ class ShopService:
         found = await self.product(product_id)
         if found is None or is_own_id(product_id) or found[0].get("delivery") != "id" or not found[1].get("name_check"):
             return {"state": "off"}
-        known = await self.names.known(value)
-        if known is not None:
-            return {"state": known[0], "name": known[1], "left": await self.names.checks_left(user.hash)}
-        ok, left, wait = await self.names.take_check(user.hash)
-        if not ok:
-            return {"state": "limit", "wait": wait, "per_hour": NAME_CHECKS_PER_HOUR}
-        state, name = await self.names.ask(value)
-        return {"state": state, "name": name, "left": left}
+        out = await self.names.lookup_for(user.hash, value)
+        if out["state"] == "limit":
+            out["per_hour"] = NAME_CHECKS_PER_HOUR
+        return out
 
     @staticmethod
     def _clean_items(raw) -> list[dict]:
@@ -566,7 +563,7 @@ class ShopService:
                           "values": [" ".join(str(v).split()) for v in values][:5]})
         return items
 
-    async def quote(self, raw_items, fresh: bool = False, with_names: bool = True) -> Quote:
+    async def quote(self, raw_items, fresh: bool = False, with_names: bool = True, user: User | None = None) -> Quote:
         """Price every cart line now. fresh=True asks the provider for live prices
         (right before charging); otherwise the cached catalog is used."""
         items = self._clean_items(raw_items)
@@ -614,7 +611,7 @@ class ShopService:
                 category=p.category_name, qty=item["qty"], values=values,
                 labels=[field_label(label, i, is_own_id(p.id)) for i, label in enumerate(p.params)],
                 total=await self.runtime.price(p, item["qty"]),
-                player_name=await self.player_name(p, values) if with_names else "",
+                player_name=await self.player_name(p, values, user) if with_names else "",
                 **await self._looks(p)))
         return out
 
@@ -658,7 +655,7 @@ class ShopService:
             raise ShopError("طلب غير صالح، حدّث الصفحة وحاول مرة ثانية")
         if not self.is_owner(user.telegram_id) and not self.checkout_limiter.allow(user.telegram_id):
             raise ShopError("طلبات كثيرة، انتظر دقيقة")
-        quote = await self.quote(raw_items, fresh=True)
+        quote = await self.quote(raw_items, fresh=True, user=user)
         if quote.errors or not quote.lines:
             return {"state": "price_changed", "quote": self.quote_json(quote, user),
                     "message": "في منتجات تحتاج مراجعة"}
@@ -1164,7 +1161,7 @@ class ShopService:
             if await self.repo.first_blocked([value]) is not None:
                 raise ShopError("هذا الآيدي محظور ولا يمكن الشحن له")
             try:
-                extra["n"] = await self._player_name(game, value)
+                extra["n"] = await self._player_name(game, value, user)
             except Exception:  # the name is a nicety; the ID is saved without it
                 extra["n"] = ""
             extra.update(g=game, v=value)

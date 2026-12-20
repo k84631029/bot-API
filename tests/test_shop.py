@@ -101,8 +101,11 @@ async def test_quote_flags_bad_lines_and_shows_player_name(env):
         {"pid": 365, "qty": 100, "values": [""]},
     ])
     assert [line.product.id for line in quote.lines] == [18]
-    assert quote.lines[0].player_name
+    assert quote.lines[0].player_name == ""  # signed out: only names already known (names.py)
     assert {e["index"] for e in quote.errors} == {1, 2}
+    await env.login()
+    quote = await env.shop.quote([{"pid": 18, "qty": 1, "values": [PLAYER]}], user=await env.repo.get_user(TG))
+    assert quote.lines[0].player_name
     with pytest.raises(ShopError):
         await env.shop.quote([])
 
