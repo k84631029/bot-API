@@ -433,7 +433,7 @@ body:has(>.sf)>main{flex:1 0 auto}
 .pack-slot--card .pack__info .ic{width:17px;height:17px}
 /* the ID sheet: on the provider's games after «اشحن الحين», and in the cart to change an ID.
    Three quarters of a phone's height, the pack on top, the warning under the field */
-.sheet--id .sheet__panel{height:75dvh;max-height:75dvh}
+.sheet--id .sheet__panel{height:95dvh;max-height:95dvh}
 .sheet--id .sheet__body{display:grid;align-content:start;gap:16px;padding-top:4px}
 .isheet__pick{display:flex;align-items:center;gap:12px;padding:10px;border-radius:16px;background:var(--sunk)}
 .isheet__pic{flex:none;width:56px;height:56px;border-radius:12px;overflow:hidden;display:grid;place-items:center;
@@ -2110,9 +2110,9 @@ function screen(c, p, t, hide, g) {
     packTile(c, x, y, pk, i === PICK && p > TL.picked)});
   btn(c, BUY_Y, String(cfg.buy || "اشحن الآن"), at(p, TL.buyTap));
   const a = tileAt(PICK); ripple(c, a.x + G2.tw / 2, a.y + G2.tw / 2, at(p, TL.tapPack));
-  /* 2. the ID sheet: 75% of the screen, like the store's */
+  /* 2. the ID sheet: 95% of the screen, like the store's */
   const sh = eo(at(p, TL.sheetUp)) * (1 - at(p, TL.payIn));
-  if (sh > 0) {c.fillStyle = `rgba(0,0,0,${.65 * sh})`; c.fillRect(0, 0, w, h); const H = h * (GIFT ? .88 : .75), y0 = h - H * sh;
+  if (sh > 0) {c.fillStyle = `rgba(0,0,0,${.65 * sh})`; c.fillRect(0, 0, w, h); const H = h * .95, y0 = h - H * sh;
     c.fillStyle = "#221A15"; rnd(c, 0, y0, w, H + 60, 46); c.fill(); c.fillStyle = "#5A4838"; rnd(c, w / 2 - 36, y0 + 18, 72, 9, 5); c.fill();
     words(c, GIFT ? "بيانات الطلب" : "بيانات الشحن", w - 36, y0 + 82, 40, "#FFF6EC", 700, "right");
     c.fillStyle = "#2C221B"; rnd(c, 28, y0 + 120, w - 56, 110, 24); c.fill();
@@ -2279,7 +2279,7 @@ function upd(p, t) {
   ph.r = [P.rx + (1 - e) * .5 + Math.sin(t * .6) * .02 + drag.x, P.ry - (1 - e) * .6 + Math.sin(t * .45) * .04 + drag.y, P.rz + L * Math.PI / 2];
   const a = tileAt(PICK), pe = eo(at(q, TL.popUp)) * (1 - eio(at(q, TL.popDown))), pc = loc(a.x + G2.tw / 2, a.y + G2.th / 2, .1);
   pack.vis = pe > .01; pack.p = [lerp(pc[0], -.15, pe), lerp(pc[1], .95, pe), .1 + pe * .9]; pack.r = [-.12 * pe, .35 * pe, .05 * pe]; const ps = lerp(.9, 1.25, pe); pack.s = [ps, ps, ps]; W.hide = pe;
-  const ie = eo(at(q, TL.idUp)) * (1 - eio(at(q, TL.idDown))), ic = loc(SW / 2, GIFT ? SH * .12 + FY + 76 + ID_AT * FSTEP : SH * .25 + 348, .1); idS.vis = ie > .01 && ID_AT >= 0; idS.p = [ic[0], ic[1] + ie * .25, .1 + ie * .8]; idS.r = [-.1 * ie, -.25 * ie, 0]; const is = lerp(.92, 1.15, ie); idS.s = [is, is, is];
+  const ie = eo(at(q, TL.idUp)) * (1 - eio(at(q, TL.idDown))), ic = loc(SW / 2, GIFT ? SH * .05 + FY + 76 + ID_AT * FSTEP : SH * .05 + 348, .1); idS.vis = ie > .01 && ID_AT >= 0; idS.p = [ic[0], ic[1] + ie * .25, .1 + ie * .8]; idS.r = [-.1 * ie, -.25 * ie, 0]; const is = lerp(.92, 1.15, ie); idS.s = [is, is, is];
   const ce = eo(at(q, TL.cardOut)) * (1 - eio(at(q, TL.cardBack))); card.vis = ce > .01; card.p = [lerp(0, -1.5, ce), lerp(-.4, -.1, ce), lerp(-.02, .5, ce)]; card.r = [.05, lerp(0, .5, ce), lerp(0, -.12, ce)];
   POPS.forEach(o => {const k = eo(at(p, o.up)) * (1 - eio(at(p, o.down))); o.n.vis = k > .01; if (!o.n.vis) return;
     const r = rectAt(o.s, p), [x, y, w, h] = o.box, b = loc(SW - (y + h / 2 - r[1]) / r[3] * SW, (x + w / 2 - r[0]) / r[2] * SH, .1), s0 = w / r[2] * QH / 2.1;
