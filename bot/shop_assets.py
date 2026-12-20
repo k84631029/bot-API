@@ -1437,8 +1437,17 @@ APP_JS = r"""
       }
       c.push(it); save(c);
       try { sessionStorage.removeItem(CHECKOUT); } catch (e2) {}
-      if (go === "buy") location.href = "/cart"; else { closeI(); toast("انضاف للسلة ✓"); }
+      if (go === "buy") location.href = "/cart"; else { clearForm(); closeI(); toast("انضاف للسلة ✓"); }
     });
+    // once a pack is in the cart, the next one starts empty: it may be for someone else (switching
+    // packs before that keeps what was typed)
+    var clearForm = function () {
+      fieldsBox.querySelectorAll("input").forEach(function (i) { i.value = ""; });
+      buy.querySelectorAll("[data-use-id]").forEach(function (x) { x.setAttribute("aria-pressed", "false"); });
+      var q = buy.elements.qty;
+      if (q && q.type === "number" && q.value !== q.min) { q.value = q.min; q.dispatchEvent(new Event("input", { bubbles: true })); }
+      else if (q && q.tagName === "SELECT" && q.selectedIndex) { q.selectedIndex = 0; q.dispatchEvent(new Event("change", { bubbles: true })); }
+    };
     var first = picked();
     if (first) { fieldsBox.dataset.current = shape(first); qtyBox.dataset.kind = first.dataset.kind; if (first.dataset.kind !== "one") drawFields(first); fit(first); }
   }

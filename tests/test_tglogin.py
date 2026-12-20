@@ -761,6 +761,8 @@ async def test_the_login_page_sends_back_to_this_site_only(env):
     assert 'data-next="/orders"' in (await site.get("/login?next=/orders")).body.decode()
     js = (await site.get("/s/app.js")).body.decode()
     assert r'location.href = /^\/(?![\/\\])[^\\]*$/.test(n) ? n : "/";' in js
+    # a pack put in the cart: the next one starts with empty fields (it may be for someone else)
+    assert 'else { clearForm(); closeI(); toast("انضاف للسلة ✓"); }' in js
 
 
 def test_limits_and_logs_use_cloudflare_s_ip_not_the_visitor_s_headers():
