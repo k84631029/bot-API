@@ -273,8 +273,7 @@ body:has(>.sf)>main{flex:1 0 auto}
 .sf__tile{width:56px;height:56px;display:grid;place-items:center;border-radius:16px;background:#FFFCF8;color:#2A1B10;
   box-shadow:0 10px 16px -10px rgba(0,0,0,.8);transform-origin:50% 100%;transition:transform .25s var(--ease)}
 .sf__tile svg{width:28px;height:28px}
-.sf__dock .is-wallet .sf__tile{background:linear-gradient(140deg,#E8A46E,#A85C2C);color:#1E120A;animation:sfhop 5s var(--ease) infinite}
-@keyframes sfhop{0%,82%,100%{transform:none}88%{transform:translateY(-8px)}94%{transform:translateY(-2px)}}
+.sf__dock .is-wallet .sf__tile{background:linear-gradient(140deg,#E8A46E,#A85C2C);color:#1E120A}
 .sf__tl{color:var(--ink-2);font:600 12px/16px var(--f-text);white-space:nowrap}
 @media (hover:hover){
   .sf__dock li:hover .sf__tile{transform:translateY(-8px) scale(1.18)}
@@ -287,7 +286,7 @@ body:has(>.sf)>main{flex:1 0 auto}
 .sf__copy span::before{content:"";display:inline-block;width:1px;height:12px;margin-inline-end:10px;background:var(--line-2);vertical-align:-1px}
 @media (max-width:379px){.sf__dock{gap:6px;padding:10px 10px 8px}.sf__dock li{width:52px}.sf__tile{width:50px;height:50px;border-radius:14px}
   .sf__tile svg{width:25px;height:25px}.sf__tl{font-size:11px}}
-.sf--idle .sf__waves use,.sf--idle .sf__help-ic::after,.sf--idle .sf__dock .sf__tile{animation-play-state:paused}
+.sf--idle .sf__waves use,.sf--idle .sf__help-ic::after{animation-play-state:paused}
 @media (min-width:960px){
   .sf{margin-top:56px}
   .sf__waves{height:76px}
@@ -303,7 +302,7 @@ body:has(>.sf)>main{flex:1 0 auto}
   .sf__tile svg{width:32px;height:32px}
   .sf__tl{font-size:13px}
 }
-@media (prefers-reduced-motion:reduce){.sf__waves use,.sf__help-ic::after,.sf__dd[open] .sf__menu,.sf__dock .sf__tile{animation:none}.sf__ddbtn>.ic,.sf__tile{transition:none}}
+@media (prefers-reduced-motion:reduce){.sf__waves use,.sf__help-ic::after,.sf__dd[open] .sf__menu{animation:none}.sf__ddbtn>.ic,.sf__tile{transition:none}}
 .badge{display:inline-flex;align-items:center;gap:4px;height:26px;padding:0 10px;border-radius:var(--r-pill);font:700 12px/1 var(--f-text);white-space:nowrap}
 .badge .ic{width:14px;height:14px}
 .badge--gold{background:var(--accent-tint);color:var(--warn)}
