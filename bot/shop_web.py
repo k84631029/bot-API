@@ -482,6 +482,15 @@ class Asset(RequestHandler):
         self.finish(self.body)
 
 
+class GiftShot(RequestHandler):
+    """The owner's PUBG screenshots for «كذا توصلك الهدية» (bot/static/gift)."""
+    def get(self, n: str) -> None:
+        self.set_header("Content-Type", "image/webp")
+        self.set_header("Cache-Control", "public, max-age=31536000, immutable")
+        self.set_header("X-Content-Type-Options", "nosniff")
+        self.finish(P.GIFT_SHOTS_DATA[int(n)])
+
+
 # -- JSON API ------------------------------------------------------------------------------
 class _Api(_Shop):
     def check_xsrf_cookie(self) -> None:  # the custom header below does that job
@@ -734,4 +743,5 @@ def shop_routes(shop: ShopService) -> list:
         (r"/s/app\.css", Asset, {"body": APP_CSS, "content_type": "text/css; charset=utf-8"}),
         (r"/s/app\.js", Asset, {"body": APP_JS, "content_type": "application/javascript; charset=utf-8"}),
         (r"/s/phone3d\.js", Asset, {"body": PHONE3D_JS, "content_type": "application/javascript; charset=utf-8"}),
+        (r"/s/g/([1-6])\.webp", GiftShot),
     ]

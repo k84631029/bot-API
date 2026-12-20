@@ -1,13 +1,14 @@
 """Owner panel: 🗂️ the store's showcase. The games in the order customers see them,
-each game's packs in order, how pack names show, where the quantity sits, and a
-description for every pack (its details sheet). Saved by showcase.Showcase."""
+each game's packs in order, how pack names show, where the quantity sits, a
+description for every pack (its details sheet), and for a game of his own products how
+it takes orders. Saved by showcase.Showcase."""
 from __future__ import annotations
 
 from . import admin_pages as A
 from .admin_web import _Admin
 from .own import is_own_id
 from .shop_pages import _pack, app_icon, esc, rich
-from .showcase import MAX_DESC, NAME_MODES, NAME_SIZES, QTY_PLACES, Showcase, moved
+from .showcase import DEFAULT_MODE, FLOWS, MAX_DESC, MAX_MODE, NAME_MODES, NAME_SIZES, QTY_PLACES, Showcase, moved
 
 HOME = "/admin/showcase"
 QTY_NAMES = {
@@ -18,6 +19,13 @@ QTY_NAMES = {
 MODE_NAMES = {"auto": ("تلقائي", "لو في الاسم رقم، يطلع الرقم كبير والباقي تحته (60 ثم شدة)."),
               "full": ("الاسم كامل", "الاسم مثل ما هو مكتوب، بدون تكبير الرقم.")}
 SIZE_NAMES = {"s": "صغير", "m": "عادي", "l": "كبير"}
+FLOW_NAMES = {
+    "page": ("الخطوات في الصفحة", "مثل باقي منتجاتك: تختار المنتج وتعبّي خاناته تحته في نفس الصفحة."),
+    "friend": ("مثل قسم المزود: هدايا ترسلها داخل ببجي",
+               "بطاقات، و«اطلب الآن» يفتح نافذة الخانات (الآيدي أرقام بس)، وتحت المنتجات شرح «كذا توصلك الهدية» "
+               "بصورك من داخل ببجي. الطلب يوصلك في البوت مثل أي منتج يدوي: تضيفه داخل اللعبة، تدخلون الطور "
+               "وترسل الهدية، وبعدها تضغط «تم التسليم»."),
+}
 KIND_NAMES = {"id": "شحن المزود", "code": "كود", "service": "خدمة"}
 MARKS_HINT = ('<div class="hint-box sc-marks"><p>طريقة الكتابة (لين ' + str(MAX_DESC) + ' حرف):</p><ul>'
               '<li><code dir="ltr"># </code>في أول السطر: عنوان صغير</li>'
@@ -179,6 +187,16 @@ class ShowcaseGame(_Showcase):
                           style="btn--quiet", size="btn--sm") + "</div>")
         body = (A.panel("الباقات بالترتيب", f'<ol class="sc-packs" role="list">{items}</ol>' + reset)
                 + A.panel("شكل الباقات في هذي اللعبة", display))
+        if any(is_own_id(p["id"]) for p in products) and not any(not is_own_id(p["id"]) for p in products):
+            flow = cat.get("flow") or {}
+            body += A.panel("طريقة الطلب في هذي اللعبة", A.form(
+                path, self.csrf, '<input type="hidden" name="do" value="flow">'
+                + _choices("kind", FLOW_NAMES, flow.get("kind", "page"))
+                + f'<label class="field"><span>اسم الطور اللي ترسل فيه الهدية</span>'
+                  f'<input name="mode" maxlength="{MAX_MODE}" dir="auto" value="{esc(flow.get("mode", DEFAULT_MODE))}" '
+                  f'placeholder="{esc(DEFAULT_MODE)}"></label>'
+                + '<p class="hint-box">لهذي اللعبة بس. الاسم يطلع في الشرح وفي ملاحظة النافذة. '
+                  "خلّ أول خانة في منتجاتها «ايدي اللاعب» عشان تصير أرقام بس.</p>", "حفظ"))
         self.page(cat["name"], body, back=(HOME, "ترتيب وعرض المتجر"))
 
     async def post(self, key: str) -> None:
@@ -194,6 +212,13 @@ class ShowcaseGame(_Showcase):
                 return self.back(path, "bad")
             await self.showcase.set_game(key, mode, size)
             await self.log("showcase_display", f"{key} {mode} {size}")
+            return self.back(path)
+        if do == "flow":
+            kind = self.arg("kind", 10)
+            if kind not in FLOWS or not any(is_own_id(p["id"]) for p in cat["products"]):
+                return self.back(path, "bad")
+            await self.showcase.set_flow(key, kind, self.arg("mode", 120))
+            await self.log("showcase_flow", f"{key} {kind}")
             return self.back(path)
         if do == "reset":
             await self.showcase.reset_packs_order(key)

@@ -9,6 +9,7 @@ import html
 import json
 import re
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 from urllib.parse import urlencode
 
 from .own import is_own_id
@@ -16,6 +17,10 @@ from .shop_assets import APP_CSS, APP_JS, PHONE3D_JS
 
 ASSET_VERSION = hashlib.sha1((APP_CSS + APP_JS).encode()).hexdigest()[:10]
 PHONE3D_VERSION = hashlib.sha1(PHONE3D_JS.encode()).hexdigest()[:10]
+# the owner's PUBG screenshots for «كذا توصلك الهدية», in the order they play (see FRIEND_STEPS)
+GIFT_SHOTS_DIR = Path(__file__).with_name("static") / "gift"
+GIFT_SHOTS_DATA = {i: (GIFT_SHOTS_DIR / f"{i}.webp").read_bytes() for i in range(1, 7)}
+GIFT_SHOTS_VERSION = hashlib.sha1(b"".join(GIFT_SHOTS_DATA.values())).hexdigest()[:10]
 RIYADH = timezone(timedelta(hours=3))
 
 STATUS = {
@@ -449,6 +454,21 @@ HOWTO_SHORT = ("الباقة", "الآيدي", "الدفع", "الشحن")
 HOWTO_NOTES = ("لكل باقة يوجد سعر", "الشحن يتم على نفس الآيدي، لا تخطئ فيه",
                "مدى أو Apple Pay أو من المحفظة", "الشحن فوري، تحقق منه من طلباتي")
 _PUBG = re.compile(r"pubg|ببجي|بوبجي|شدات|\buc\b", re.I)
+# «كذا توصلك الهدية»: the same phone on a game of the owner's gifts (manual products: the order
+# waits for him, he delivers by hand) that he sends inside PUBG, its order flow set to «friend» in the
+# showcase: the store's three steps, then the phone turns sideways into the game and plays his own
+# screenshots (bot/static/gift, served at /s/g/): the player found by ID, the friend request, the
+# squad in the mode, the gift sent; then the order complete once he presses «تم التسليم».
+FRIEND_STEPS = (("اختر الهدية", "لكل هدية سعرها"),
+                ("اكتب آيديك", "نضيفك داخل ببجي على نفس الآيدي، لا تخطئ فيه"),
+                ("ادفع", "بمدى أو Apple Pay أو من رصيد محفظتك، وطلبك يوصلنا"),
+                ("نضيفك داخل ببجي", "نفتح اللعبة وندوّر آيديك ونرسل لك طلب صداقة، اقبله"),
+                ("الهدية في الطور", "ندخل {mode} سوا ونرسل الهدية لقاعدتك، وطلبك يصير مكتمل"))
+FRIEND_SHORT = ("الهدية", "الآيدي", "الدفع", "الإضافة", "الطور")
+FRIEND_NOTES = ("لكل هدية سعرها", "نضيفك على نفس الآيدي", "مدى أو Apple Pay أو من المحفظة",
+                "اقبل طلب الصداقة داخل اللعبة", "لازم تكون معنا في الطور")
+GIFT_SHOTS = len(GIFT_SHOTS_DATA)  # bot/static/gift/1.webp …, in the order they play
+_ID_LABEL = re.compile(r"[آاأإ]يدي|\bid\b", re.I)  # a field that asks for the player's ID
 
 
 def _phone_packs(cat: dict) -> list[dict]:
@@ -461,10 +481,15 @@ def is_pubg(cat: dict) -> bool:
     return bool(_PUBG.search(" ".join([cat["name"]] + [p["name"] for p in cat["products"]])))
 
 
-def _howto(cat: dict, pick: dict, money) -> str:
-    packs = _phone_packs(cat)
+def _howto(cat: dict, pick: dict, money, flow: dict | None = None) -> str:
+    """flow: the owner's gifts sent inside the game ({"kind": "friend", "mode": ...}): five steps."""
+    gift = bool(flow)
+    packs = cat["products"] if gift else _phone_packs(cat)
     shown = packs[:4] if pick in packs[:4] else packs[:3] + [pick]
     amount, unit = split_amount(pick["name"])
+    mode = flow["mode"] if gift else ""
+    steps = [(t, d.format(mode=mode)) for t, d in FRIEND_STEPS] if gift else HOWTO_STEPS
+    short, notes = (FRIEND_SHORT, FRIEND_NOTES) if gift else (HOWTO_SHORT, HOWTO_NOTES)
     cfg = {
         "game": cat["name"], "icon": cat.get("image") or "",
         "packs": [{"n": split_amount(p["name"])[0], "name": p["name"], "price": money(p["price"]),
@@ -472,19 +497,24 @@ def _howto(cat: dict, pick: dict, money) -> str:
         "pick": shown.index(pick), "count": amount.split(".")[0],
         "unit": "شدة" if re.fullmatch(r"\s*uc\s*", unit, re.I) else unit,
         "field": (pick.get("fields") or ["ايدي اللاعب"])[0],
-        "steps": [list(s) for s in HOWTO_STEPS], "short": list(HOWTO_SHORT), "notes": list(HOWTO_NOTES),
+        "steps": [list(s) for s in steps], "short": list(short), "notes": list(notes),
     }
-    rail = "".join(f'<li><i><b></b></i>{i + 1}. {esc(t)}</li>' for i, t in enumerate(HOWTO_SHORT))
-    steps = "".join(f'<li><b>{i + 1}</b><strong>{esc(t)}</strong><span>{esc(d)}</span></li>'
-                    for i, (t, d) in enumerate(HOWTO_STEPS))
+    if gift:
+        cfg.update(flow="friend", mode=mode, count="", buy="اطلب الآن",
+                   shots=[f"/s/g/{i}.webp?v={GIFT_SHOTS_VERSION}" for i in range(1, GIFT_SHOTS + 1)])
+    title, sub = (("كذا توصلك الهدية", "تطلب من الموقع، ونرسل لك الهدية بأنفسنا من داخل ببجي")
+                  if gift else ("كذا يوصلك الشحن", "اختر الباقة، اكتب الآيدي، ادفع، والشحن يوصلك فوراً"))
+    rail = "".join(f'<li><i><b></b></i>{i + 1}. {esc(t)}</li>' for i, t in enumerate(short))
+    items = "".join(f'<li><b>{i + 1}</b><strong>{esc(t)}</strong><span>{esc(d)}</span></li>'
+                    for i, (t, d) in enumerate(steps))
     return f"""
-  <section class="h3d" data-h3d data-search-hide aria-labelledby="h3d-t" data-cfg="{esc(json.dumps(cfg, ensure_ascii=False))}">
-    <div class="h3d__head"><h2 id="h3d-t">كذا يوصلك الشحن</h2>
-      <p>اختر الباقة، اكتب الآيدي، ادفع، والشحن يوصلك فوراً</p></div>
+  <section class="h3d{" h3d--5" if gift else ""}" data-h3d data-search-hide aria-labelledby="h3d-t" data-cfg="{esc(json.dumps(cfg, ensure_ascii=False))}">
+    <div class="h3d__head"><h2 id="h3d-t">{title}</h2>
+      <p>{sub}</p></div>
     <div class="h3d__story" data-h3d-story>
       <div class="h3d__stage">
         <ol class="h3d__rail" aria-hidden="true">{rail}</ol>
-        <ol class="h3d__steps">{steps}</ol>
+        <ol class="h3d__steps">{items}</ol>
         <div class="h3d__view" data-h3d-view hidden></div>
         <p class="h3d__say" aria-live="polite"><b data-h3d-t></b><span data-h3d-b></span></p>
       </div>
@@ -560,17 +590,19 @@ def _pack(p: dict, money, checked: bool, mode: str = "auto", size: str = "m") ->
             f'{icon("eye")}</button></div>')
 
 
-def _gcard(p: dict, money, checked: bool, mode: str = "auto", size: str = "m") -> str:
+def _gcard(p: dict, money, checked: bool, mode: str = "auto", size: str = "m", id_first: bool = False) -> str:
     """A provider's pack as a card: the number of the pack large in a tile, how it is
     delivered on the tile, the name under it and the price, with the owner's crossed-out
-    price and its discount when he set one. Picking it lights the card."""
+    price and its discount when he set one. Picking it lights the card. id_first: its
+    first field is a player ID (digits only), like the provider's."""
     amount, unit = pack_face(p, mode if mode == "full" else "auto")
     data = (f'data-name="{esc(p["name"])}" data-price-text="{esc(money(p["price"]))}" '
             f'data-fields="{esc(json.dumps(p["fields"], ensure_ascii=False))}" data-kind="{p["qty_kind"]}" '
             f'data-delivery="{p.get("delivery", "id")}" '
             f'data-min="{p["qty_min"]}" data-max="{p["qty_max"]}" '
             f'data-choices="{esc(json.dumps(p["qty_choices"]))}"'
-            + (f' data-stock="{p["stock"]}"' if p.get("stock") is not None else ""))
+            + (f' data-stock="{p["stock"]}"' if p.get("stock") is not None else "")
+            + (" data-id0" if id_first else ""))
     face_num, _ = split_amount(p["name"])
     image = p.get("image", "")
     if image.startswith("/img/p"):  # the owner's picture for this pack: the whole name goes under it
@@ -662,6 +694,15 @@ ID_WARNING = (
     '<li>ما نطلب كلمة سر ولا رقم جوال، لا تعطيها لأحد</li></ul></div></div>')
 
 
+def _friend_warning(mode: str) -> str:
+    """The sheet's note on a game of gifts sent inside the game: the ID, and being there with us."""
+    return (f'<div class="warnbox">{icon("alert")}<div><b>قبل لا تكمل</b><ul>'
+            '<li>بعد الدفع يوصلنا طلبك، ونفتح ببجي ونضيفك على الآيدي اللي تكتبه بالضبط، ولو كان غلط ما نقدر نوصل لك</li>'
+            f'<li>اقبل طلب الصداقة داخل اللعبة وادخل معنا طور <bdi dir="auto">{esc(mode)}</bdi>، ونرسل الهدية لقاعدتك من داخل الطور</li>'
+            '<li>تتابع طلبك من طلباتي، ويصير مكتمل أول ما توصلك الهدية</li>'
+            '<li>ما نطلب كلمة سر ولا رقم جوال، لا تعطيها لأحد</li></ul></div></div>')
+
+
 def _shown(kind: str, now: str) -> str:
     """Marks a part that belongs to one kind of product; only the picked pack's kind shows."""
     return f' data-show-for="{kind}"' + ("" if kind == now else " hidden")
@@ -688,17 +729,26 @@ def _game(ctx: dict, cat: dict, money, selected: int | None, saved: list[dict] |
     # the provider's packs are cards; the owner's own products keep their tickets, unless he gave one of
     # them a picture: then all of the game's products are cards, so the page stays one look
     pictured = any(is_own_id(p["id"]) and str(p.get("image", "")).startswith("/img/p") for p in products)
-    packs = "".join((_pack if is_own_id(p["id"]) and not pictured else _gcard)(p, money, p is pick, mode, size)
-                    for p in products)
     provider = any(not is_own_id(p["id"]) for p in products)
-    cards = pictured or provider
+    # a game of the owner's gifts sent inside the game (its flow set in the showcase): the provider's
+    # way, cards and a sheet for the fields, and «كذا توصلك الهدية» under them
+    flow = cat.get("flow") if not provider and (cat.get("flow") or {}).get("kind") == "friend" else None
+    friend = flow is not None
+
+    def id_first(p: dict) -> bool:
+        return friend and bool(p.get("fields")) and bool(_ID_LABEL.search(p["fields"][0]))
+
+    packs = "".join(_pack(p, money, p is pick, mode, size) if is_own_id(p["id"]) and not (pictured or friend)
+                    else _gcard(p, money, p is pick, mode, size, id_first(p)) for p in products)
+    cards = pictured or provider or friend
     details = "".join(_details(p, money) for p in products)
     now = pick.get("delivery", "id") if pick else "id"
     kinds = [k for k in DELIVERY if any(p.get("delivery", "id") == k for p in products)]
     fields = ""
     if pick:
         for i, label in enumerate(pick["fields"]):
-            player_id = i == 0 and now == "id"  # the provider's player ID: digits; the owner's fields: their own words
+            # the provider's player ID: digits (and a gift's ID); the owner's fields: their own words
+            player_id = i == 0 and (now == "id" or id_first(pick))
             kind = (' maxlength="15" inputmode="numeric" pattern="[0-9]*" dir="ltr" data-id' if player_id
                     else ' maxlength="120" dir="auto"')
             hint = "مثال: 5123456789" if player_id else label
@@ -711,7 +761,7 @@ def _game(ctx: dict, cat: dict, money, selected: int | None, saved: list[dict] |
     # the provider's games: no step for the ID on the page; after the pack is picked,
     # «اشحن الآن» opens a sheet with the ID, its warning and two ways on: pay now, or put
     # it in the cart and go on shopping
-    in_sheet = provider  # the owner's own products keep their steps on the page, pictures or not
+    in_sheet = provider or friend  # the owner's own products keep their steps on the page, pictures or not
     qty_step = (f'<section class="step step--qty" data-qty-step{" hidden" if single else ""}>'
                 f'<h2 class="step__t"><span class="step__n"></span>الكمية</h2><div class="card">{qty}</div></section>'
                 if place == "step" and not in_sheet else "")
@@ -719,8 +769,9 @@ def _game(ctx: dict, cat: dict, money, selected: int | None, saved: list[dict] |
     titles = "".join(f'<span{_shown(k, now)}>{DELIVERY[k][2]}</span>' for k in kinds)
     notes = "".join(f'<p class="hint"{_shown(k, now)}>{icon(DELIVERY[k][3])}{DELIVERY[k][4]}</p>' for k in kinds)
     if in_sheet:
-        notes = "".join((f'<div{_shown(k, now)}>{ID_WARNING}</div>' if k == "id" else
-                         f'<p class="hint"{_shown(k, now)}>{icon(DELIVERY[k][3])}{DELIVERY[k][4]}</p>') for k in kinds)
+        notes = _friend_warning(flow["mode"]) if friend else "".join(
+            (f'<div{_shown(k, now)}>{ID_WARNING}</div>' if k == "id" else
+             f'<p class="hint"{_shown(k, now)}>{icon(DELIVERY[k][3])}{DELIVERY[k][4]}</p>') for k in kinds)
         data_step = f"""
     <div class="sheet sheet--id" data-isheet hidden><div class="sheet__scrim" data-isheet-close></div>
       <section class="sheet__panel" role="dialog" aria-modal="true" aria-labelledby="isheet-t" tabindex="-1">
@@ -747,7 +798,9 @@ def _game(ctx: dict, cat: dict, money, selected: int | None, saved: list[dict] |
         <p class="form-error" data-error role="alert"></p></div></section>"""
     # the 3D walk-through under the packs, on the PUBG page (the provider's packs, topped up to an ID)
     phone = ""
-    if in_sheet and is_pubg(cat) and _phone_packs(cat):
+    if friend and pick:
+        phone = _howto(cat, pick, money, flow)
+    elif in_sheet and is_pubg(cat) and _phone_packs(cat):
         ids = _phone_packs(cat)
         phone = _howto(cat, ids[1] if len(ids) > 1 else ids[0], money)
     # no rising entrance here: a moving page would carry the sheet with it instead of the screen
@@ -759,7 +812,7 @@ def _game(ctx: dict, cat: dict, money, selected: int | None, saved: list[dict] |
       <div class="tags">{tags}<span class="tag">{icon("box")}{packs_word(len(products))}</span></div></div>
   </div>
   <form class="buy" data-buy novalidate>
-    <section class="step"><h2 class="step__t"><span class="step__n"></span>اختر الباقة</h2>
+    <section class="step"><h2 class="step__t"><span class="step__n"></span>{"اختر الهدية" if friend else "اختر الباقة"}</h2>
       <div class="packs{" packs--cards" if cards else ""}" role="radiogroup" aria-label="الباقات">{packs}</div>{f'<div class="qty-under">{qty}</div>' if place == "packs" else ""}</section>
     {qty_step}
     {data_step}
@@ -767,7 +820,7 @@ def _game(ctx: dict, cat: dict, money, selected: int | None, saved: list[dict] |
       <div class="buybar__sum"><small data-sel-name dir="auto">{esc(pick["name"] if pick else "")}</small>
         <b data-price>{esc(money(pick["price"])) if pick else ""}</b></div>
       {"" if in_sheet else f'<button class="iconbtn" type="submit" name="go" value="add" aria-label="أضف للسلة" title="أضف للسلة">{icon("bag")}<b class="plus-dot" aria-hidden="true">+</b></button>'}
-      <button class="btn btn--primary" type="submit" name="go" value="buy">{icon("bolt")}اشحن الآن</button>
+      <button class="btn btn--primary" type="submit" name="go" value="buy">{icon("bolt")}{"اطلب الآن" if friend else "اشحن الآن"}</button>
     </div></div>
   </form>
   {phone}

@@ -970,10 +970,13 @@ span.rcpt__face{background:var(--c,#5B2B82);color:#fff}
 .h3d__steps strong{font-size:17px;line-height:24px}
 .h3d__steps span{color:var(--muted);font-size:14px;line-height:22px}
 .h3d.is-3d .h3d__story{position:relative;height:640svh}
+.h3d--5.is-3d .h3d__story{height:780svh}
 .h3d.is-3d .h3d__stage{position:sticky;top:calc(var(--bar-h) + 8px);height:calc(100svh - var(--bar-h) - var(--tabbar) - env(safe-area-inset-bottom) - 16px);
   display:grid;grid-template-rows:auto minmax(0,1fr) auto;gap:8px;padding-top:6px}
 .h3d.is-3d .h3d__steps{display:none}
 .h3d.is-3d .h3d__rail{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;margin:0;padding:0}
+.h3d--5.is-3d .h3d__rail{grid-template-columns:repeat(5,minmax(0,1fr));gap:5px}
+@media (max-width:399px){.h3d--5 .h3d__rail li{font-size:12px}}
 .h3d__rail li{list-style:none;display:grid;gap:6px;white-space:nowrap;font:600 13px/18px var(--f-text);color:var(--muted);transition:color .3s var(--ease)}
 .h3d__rail i{height:4px;border-radius:2px;background:var(--line-2);overflow:hidden}
 .h3d__rail i b{display:block;height:100%;width:0;background:var(--primary)}
@@ -1068,6 +1071,7 @@ span.rcpt__face{background:var(--c,#5B2B82);color:#fff}
   .h3d{margin-top:48px}
   .h3d__head h2{font-size:30px;line-height:40px}
   .h3d__steps{grid-template-columns:repeat(4,minmax(0,1fr))}
+  .h3d--5 .h3d__steps{grid-template-columns:repeat(5,minmax(0,1fr))}
   .sec{margin-top:48px}
   /* game page: packs on one side, the form and the total on the other */
   .game-hero{margin-bottom:34px}
@@ -1289,7 +1293,8 @@ APP_JS = r"""
       fieldsBox.querySelectorAll("input").forEach(function (i) { old.push(i.value); });
       var html = "";
       labels.forEach(function (l, i) {
-        var pid = i === 0 && p.dataset.delivery === "id";  // the provider's player ID; the owner's fields keep their own words
+        // the provider's player ID (and the ID of a gift sent inside the game); the owner's fields keep their own words
+        var pid = i === 0 && (p.dataset.delivery === "id" || p.hasAttribute("data-id0"));
         html += '<label class="field"><span>' + esc(l) + '</span><input name="f' + i + '" required autocomplete="off"' +
           (pid ? ID_ATTRS : ' maxlength="120" dir="auto"') + ' placeholder="' + esc(pid ? "مثال: 5123456789" : l) + '" value="' + esc(pid ? digits(old[i] || "") : old[i] || "") + '"></label>';
       });
@@ -1410,7 +1415,7 @@ APP_JS = r"""
       var it = item();
       if (!it.pid) { fail("اختر الباقة أول"); return; }
       for (var i = 0; i < it.values.length; i++) {
-        var p0 = picked(), isPid = i === 0 && p0.dataset.delivery === "id";
+        var p0 = picked(), isPid = i === 0 && (p0.dataset.delivery === "id" || p0.hasAttribute("data-id0"));
         if (!it.values[i]) {
           var label = JSON.parse(p0.dataset.fields || "[]")[i] || "";
           fail(isPid ? "اكتب ايدي اللاعب" : "عبّ خانة «" + label + "»");
@@ -1839,7 +1844,11 @@ APP_JS = r"""
 # «كذا يوصلك الشحن» in 3D: served as /s/phone3d.js, loaded only by the pages that show it
 PHONE3D_JS = r"""/* «كذا يوصلك الشحن» on the PUBG page: a 3D phone that plays the store's own screens while
    the visitor scrolls past the section. WebGL2, no libraries. The section's data-cfg holds the
-   game, its packs and prices and the four steps. With a mouse the phone can be dragged round;
+   game, its packs and prices and the four steps. On a game of the owner's gifts that he sends by
+   hand inside PUBG (cfg.flow "friend", «كذا توصلك الهدية») there are five: the store's three, the
+   order waiting for him, then the phone turns sideways into the game and plays his own
+   screenshots (cfg.shots): the player found by ID, the friend request, the squad in the mode,
+   the gift sent; then back in the store, the order complete. With a mouse the phone can be dragged round;
    on touch screens it only plays. Without WebGL2 or with reduced motion this file does nothing
    and the section stays a plain list of the four steps. */
 (function () {
@@ -1863,13 +1872,17 @@ view.innerHTML = '<div class="h3d__labs" aria-hidden="true"></div>' +
   '<span class="h3d__hint"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-3-6.7"/><path d="M21 4v5h-5"/></svg>اسحب الجوال ولفّه</span>' +
   '<small class="h3d__ex">مثال للتوضيح</small>';
 view.insertBefore(cv, view.firstChild);
-const steps = cfg.steps, short = cfg.short, ID = "5123456789";
+const GIFT = cfg.flow === "friend", MODE = String(cfg.mode || "");
+const steps = cfg.steps, short = cfg.short, ID = GIFT ? "51297504332" : "5123456789";  /* a gift: the ID in the screenshots */
 /* ============ a small WebGL2 engine ============ */
 /* ============ a small WebGL2 engine: meshes, metal light, glow, fog ============ */
 const clamp=(v,a=0,b=1)=>Math.min(b,Math.max(a,v)),seg=(p,a,b)=>clamp((p-a)/(b-a)),lerp=(a,b,t)=>a+(b-a)*t;
 const eo=t=>1-(1-t)**3,eio=t=>t<.5?4*t**3:1-(-2*t+2)**3/2,back=t=>1+2.2*(t-1)**3+1.2*(t-1)**2;
-const S=[0,.16,.34,.8,1];
-const stepOf=p=>{const i=S.findIndex((s,j)=>p<S[j+1]);return i<0?3:Math.min(3,i)};
+const S=GIFT?[0,.12,.25,.5,.75,1]:[0,.16,.34,.8,1],LAST=S.length-2;
+const stepOf=p=>{const i=S.findIndex((s,j)=>p<S[j+1]);return i<0?LAST:Math.min(LAST,i)};
+/* a gift's first three steps are the store's three, in less of the scroll, then its paid screen stays under
+   the game; at the end the store's last screen, the order complete: its share of the store's timeline */
+const ST=p=>!GIFT?p:p<.12?p/.12*.16:p<.25?.16+(p-.12)/.13*.18:p<.5?.34+(p-.25)/.25*.45:p<.92?.79:Math.min(1,.8+(p-.92)/.055*.2);
 const turns=p=>[.25,.5,.74].reduce((a,b)=>a+eio(seg(p,b-.07,b+.03)),0);
 const lin=h=>{const n=parseInt(h.slice(1),16);return [((n>>16)&255)/255,((n>>8)&255)/255,(n&255)/255].map(c=>c**2.2)};
 /* math */
@@ -1963,6 +1976,9 @@ const F='"IBM Plex Sans Arabic",system-ui,sans-serif';
 function words(ctx,txt,x,y,size,col,wt=700,al="center"){ctx.font=`${wt} ${size}px ${F}`;ctx.fillStyle=col;ctx.textAlign=al;ctx.textBaseline="middle";ctx.direction=/[\u0600-\u06FF]/.test(txt)?"rtl":"ltr";ctx.fillText(txt,x,y)}
 function tick(c,x,y,r,col,lw){c.strokeStyle=col;c.lineWidth=lw;c.lineCap="round";c.lineJoin="round";c.beginPath();c.moveTo(x-r,y);c.lineTo(x-r*.35,y+r*.6);c.lineTo(x+r,y-r*.65);c.stroke()}
 function rnd(ctx,x,y,w,h,r){ctx.beginPath();ctx.roundRect(x,y,w,h,r)}
+function giftGlyph(c,x,y,s,col,rib){c.fillStyle=col;rnd(c,x-s*.42,y-s*.06,s*.84,s*.5,s*.06);c.fill();rnd(c,x-s*.5,y-s*.26,s,s*.22,s*.05);c.fill();
+ c.fillStyle=rib;c.fillRect(x-s*.07,y-s*.26,s*.14,s*.7);c.strokeStyle=col;c.lineWidth=s*.09;c.lineCap="round";
+ c.beginPath();c.ellipse(x-s*.17,y-s*.37,s*.17,s*.1,-.45,0,7);c.stroke();c.beginPath();c.ellipse(x+s*.17,y-s*.37,s*.17,s*.1,.45,0,7);c.stroke()}
 /* scene graph */
 class N{constructor(m,mat,o={}){this.m=m;this.mat=mat;this.p=o.p||[0,0,0];this.r=o.r||[0,0,0];this.s=o.s||[1,1,1];this.k=[];this.vis=true;
   if(m&&!m.vao&&m.side){this.m=null;this.add(...[m.side,m.top,m.bot].filter(Boolean).map(g=>{const c=new N(g,mat);c._part=1;return c}))}}
@@ -1995,8 +2011,8 @@ function render(W){const {cam,root,pl,spr}=W;const asp=cv.width/cv.height,f=cam.
 const GOLD=mat("#F0A53A",1,.28),GOLDD=mat("#B9782A",1,.4),CU=mat("#D9844A",1,.32),CUD=mat("#7A4A2E",1,.45),DARK=mat("#2A211B",.2,.6),INK=mat("#120E0B",.1,.8);
 const coinFace=(label,sub)=>tex(512,512,(c,w,h)=>{const g=c.createRadialGradient(w*.38,h*.32,20,w/2,h/2,w/2);g.addColorStop(0,"#FFE6A8");g.addColorStop(.55,"#F0A53A");g.addColorStop(1,"#9C5F14");
  c.fillStyle=g;c.beginPath();c.arc(w/2,h/2,w/2,0,7);c.fill();c.strokeStyle="rgba(110,62,10,.55)";c.lineWidth=14;c.beginPath();c.arc(w/2,h/2,w/2-34,0,7);c.stroke();
- c.save();c.shadowColor="rgba(255,240,200,.8)";c.shadowOffsetY=-3;if(label==="✓")tick(c,w/2,h/2-30,78,"#6B3F0A",30);else words(c,label,w/2,h/2-(sub?24:0),label.length>4?96:170,"#6B3F0A");c.restore();if(sub)words(c,sub,w/2,h/2+92,44,"#6B3F0A",600)});
-const UC=coinFace("UC");
+ c.save();c.shadowColor="rgba(255,240,200,.8)";c.shadowOffsetY=-3;if(label==="✓")tick(c,w/2,h/2-30,78,"#6B3F0A",30);else if(label==="gift")giftGlyph(c,w/2,h/2+10,230,"#6B3F0A","#E9A441");else words(c,label,w/2,h/2-(sub?24:0),label.length>4?96:170,"#6B3F0A");c.restore();if(sub)words(c,sub,w/2,h/2+92,44,"#6B3F0A",600)});
+const UC=coinFace("UC"),GF=GIFT?coinFace("gift"):UC;
 function coin(r=1,h=.16,front=UC,backT=front){const g=G.cyl(r,h,72),n=new N(null,null);const fm=mat("#F0A53A",1,.3,{tex:front}),bm=mat("#F0A53A",1,.3,{tex:backT});
  n.add(new N(g.side,GOLDD),new N(g.top,fm),new N(g.bot,bm),new N(G.torus(r*.97,h*.55,72,12),GOLD,{p:[0,h/2,0],r:[Math.PI/2,0,0]}),new N(G.torus(r*.97,h*.55,72,12),GOLD,{p:[0,-h/2,0],r:[Math.PI/2,0,0]}));return n}
 const blobT=tex(128,128,(c,w,h)=>{const g=c.createRadialGradient(w/2,h/2,0,w/2,h/2,w/2);g.addColorStop(0,"rgba(0,0,0,.75)");g.addColorStop(1,"rgba(0,0,0,0)");c.fillStyle=g;c.fillRect(0,0,w,h)});
@@ -2039,7 +2055,8 @@ function packTile(c, x, y, pk, sel, w = G2.tw, h = G2.th) {
   const img = pic(pk.img);
   if (img) cover(c, img, x + 10, y + 10, w - 20, w - 24, 22);
   else {const g = c.createRadialGradient(x + w / 2, y + w * .36, 10, x + w / 2, y + w * .45, w * .6); g.addColorStop(0, "#45352A"); g.addColorStop(1, "#1C1511");
-    c.fillStyle = g; rnd(c, x + 10, y + 10, w - 20, w - 24, 22); c.fill(); fit(c, pk.n, x + w / 2, y + w * .46, 88, "#FFF6EC", 700, "center", w - 50)}
+    c.fillStyle = g; rnd(c, x + 10, y + 10, w - 20, w - 24, 22); c.fill();
+    if (pk.n) fit(c, pk.n, x + w / 2, y + w * .46, 88, "#FFF6EC", 700, "center", w - 50); else giftGlyph(c, x + w / 2, y + w * .46, w * .42, "#F0A060", "#FFE1A0")}
   fit(c, pk.name, x + w - 20, y + w + 12, 30, "#FFF6EC", 700, "right", w - 36); fit(c, pk.price, x + w - 20, y + w + 56, 30, "#F0A060", 700, "right", w - 36)}
 function btn(c, y, label, k = 0, h = 96) {c.fillStyle = "#F0A060"; rnd(c, 28, y, SW - 56, h, 28); c.fill(); if (label) words(c, label, SW / 2, y + h / 2 + 2, 36, "#1C130D"); if (k > 0 && k < 1) ripple(c, SW / 2, y + h / 2, k)}
 function gameIcon(c, x, y, s) {const img = pic(cfg.icon); if (img) {cover(c, img, x, y, s, s, 16); return}
@@ -2068,29 +2085,29 @@ function box(c, x, y, on) {c.fillStyle = on ? "#F0A060" : "#120E0B"; rnd(c, x, y
 function spinner(c, x, y, r, t, col) {c.strokeStyle = col; c.lineWidth = 7; c.lineCap = "round"; c.beginPath(); c.arc(x, y, r, t * 6, t * 6 + 4.4); c.stroke()}
 const blank = (c, w, h) => {c.fillStyle = "#17120F"; c.fillRect(0, 0, w, h)};
 const shade = (c, k, w, h) => {if (k > 0) {c.fillStyle = `rgba(0,0,0,${.5 * k})`; c.fillRect(0, 0, w, h)}};
-function screen(c, p, t, hide) {
+function screen(c, p, t, hide, g) {
   const w = SW, h = SH; c.save(); rnd(c, 0, 0, w, h, 84); c.clip(); blank(c, w, h);
   /* 1. the game's page */
   fit(c, GAME, w - 36, 122, 42, "#FFF6EC", 700, "right", w - 150); gameIcon(c, 36, 98, 54);
-  words(c, "اختر الباقة", w - 36, 170, 28, "#C9B6A3", 600, "right");
+  words(c, GIFT ? "اختر الهدية" : "اختر الباقة", w - 36, 170, 28, "#C9B6A3", 600, "right");
   PACKS.forEach((pk, i) => {const {x, y} = tileAt(i); if (i === PICK && hide > .3) {c.setLineDash([12, 10]); c.strokeStyle = "rgba(240,160,96,.7)"; c.lineWidth = 4; rnd(c, x, y, G2.tw, G2.th, 30); c.stroke(); c.setLineDash([]); return}
     packTile(c, x, y, pk, i === PICK && p > TL.picked)});
-  btn(c, BUY_Y, "اشحن الآن", at(p, TL.buyTap));
+  btn(c, BUY_Y, String(cfg.buy || "اشحن الآن"), at(p, TL.buyTap));
   const a = tileAt(PICK); ripple(c, a.x + G2.tw / 2, a.y + G2.tw / 2, at(p, TL.tapPack));
   /* 2. the ID sheet: 75% of the screen, like the store's */
   const sh = eo(at(p, TL.sheetUp)) * (1 - at(p, TL.payIn));
   if (sh > 0) {c.fillStyle = `rgba(0,0,0,${.65 * sh})`; c.fillRect(0, 0, w, h); const H = h * .75, y0 = h - H * sh;
     c.fillStyle = "#221A15"; rnd(c, 0, y0, w, H + 60, 46); c.fill(); c.fillStyle = "#5A4838"; rnd(c, w / 2 - 36, y0 + 18, 72, 9, 5); c.fill();
-    words(c, "بيانات الشحن", w - 36, y0 + 82, 40, "#FFF6EC", 700, "right");
+    words(c, GIFT ? "بيانات الطلب" : "بيانات الشحن", w - 36, y0 + 82, 40, "#FFF6EC", 700, "right");
     c.fillStyle = "#2C221B"; rnd(c, 28, y0 + 120, w - 56, 110, 24); c.fill();
-    const img = pic(PK.img); if (img) cover(c, img, w - 128, y0 + 133, 84, 84, 18); else {c.fillStyle = "#3A2D23"; rnd(c, w - 128, y0 + 133, 84, 84, 18); c.fill(); fit(c, PK.n, w - 86, y0 + 176, 32, "#FFF6EC", 700, "center", 72)}
+    const img = pic(PK.img); if (img) cover(c, img, w - 128, y0 + 133, 84, 84, 18); else {c.fillStyle = "#3A2D23"; rnd(c, w - 128, y0 + 133, 84, 84, 18); c.fill(); if (PK.n) fit(c, PK.n, w - 86, y0 + 176, 32, "#FFF6EC", 700, "center", 72); else giftGlyph(c, w - 86, y0 + 180, 50, "#F0A060", "#FFE1A0")}
     fit(c, PK.name, w - 148, y0 + 156, 32, "#FFF6EC", 700, "right", w - 330); fit(c, GAME, w - 148, y0 + 198, 24, "#C9B6A3", 500, "right", w - 330);
     fit(c, PK.price, 50, y0 + 176, 32, "#F0A060", 700, "left", 150);
     fit(c, FIELD, w - 36, y0 + 272, 30, "#E5D6C5", 700, "right", w - 72);
     field(c, 28, y0 + 298, w - 56, 100, typed(p, ID, TL.typeId), true, true, t, typing(p, TL.typeId));
     c.fillStyle = "#33281A"; rnd(c, 28, y0 + 428, w - 56, 214, 24); c.fill(); c.strokeStyle = "rgba(244,190,110,.55)"; c.lineWidth = 3; c.stroke();
     words(c, "لا تخطئ في الآيدي", w - 54, y0 + 476, 32, "#FFC56E", 700, "right");
-    words(c, "• الشحن يتم على نفس الآيدي", w - 54, y0 + 532, 28, "#EADBCB", 600, "right"); words(c, "• راجع الأرقام وحدة وحدة", w - 54, y0 + 584, 28, "#EADBCB", 600, "right");
+    words(c, GIFT ? "• نرسل طلب الصداقة لنفس الآيدي" : "• الشحن يتم على نفس الآيدي", w - 54, y0 + 532, 28, "#EADBCB", 600, "right"); words(c, "• راجع الأرقام وحدة وحدة", w - 54, y0 + 584, 28, "#EADBCB", 600, "right");
     btn(c, y0 + H - 130, "متابعة للدفع", at(p, TL.goTap))}
   /* 3a. paying: the wallet or a card */
   const pay = eo(at(p, TL.payIn)), on2 = eo(at(p, TL.infoIn));
@@ -2145,22 +2162,59 @@ function screen(c, p, t, hide) {
   const paid = eo(at(p, TL.paidIn)), dn = eo(at(p, TL.doneIn));
   if (paid > 0 && dn < 1) {c.save(); c.globalAlpha = paid; blank(c, w, h);
     c.fillStyle = "rgba(108,203,143,.16)"; c.beginPath(); c.arc(w / 2, h * .3, 110, 0, 7); c.fill(); c.fillStyle = "#6CCB8F"; c.beginPath(); c.arc(w / 2, h * .3, 80, 0, 7); c.fill(); tick(c, w / 2, h * .3, 36, "#1C130D", 15);
-    words(c, "تم الدفع", w / 2, h * .45, 52, "#FFFFFF", 700); words(c, "جاري تنفيذ طلبك، لحظات", w / 2, h * .51, 30, "#E5D6C5", 600);
+    words(c, "تم الدفع", w / 2, h * .45, 52, "#FFFFFF", 700); words(c, GIFT ? "طلبك وصلنا، بنضيفك داخل ببجي" : "جاري تنفيذ طلبك، لحظات", w / 2, h * .51, 30, "#E5D6C5", 600);
+    if (GIFT) {c.fillStyle = "#3A2A12"; rnd(c, w / 2 - 110, h * .61, 220, 60, 30); c.fill(); words(c, "قيد التنفيذ", w / 2, h * .61 + 31, 30, "#FFC56E")}
     c.fillStyle = "#2C221B"; rnd(c, 80, h * .57, w - 160, 14, 7); c.fill(); const run = (t * .8) % 1; c.fillStyle = "#F0A060"; rnd(c, 80 + (w - 160) * run * .7, h * .57, (w - 160) * .3, 14, 7); c.fill();
     c.restore()}
   /* 4. done */
   if (dn > 0) {c.globalAlpha = dn; blank(c, w, h); const pop = Math.max(0, back(clamp(at(p, TL.pop))));
     c.fillStyle = "rgba(108,203,143,.18)"; c.beginPath(); c.arc(w / 2, h * .25, 128 * pop, 0, 7); c.fill(); c.fillStyle = "#6CCB8F"; c.beginPath(); c.arc(w / 2, h * .25, 96 * pop, 0, 7); c.fill(); tick(c, w / 2, h * .25, 44 * pop, "#1C130D", 17);
-    const n = Math.round(eo(at(p, TL.count)) * COUNT); if (COUNT) fit(c, `+${n}`, w / 2, h * .42, 130, "#FFFFFF", 700, "center", w - 80); else tick(c, w / 2, h * .42, 50, "#FFFFFF", 16);
-    fit(c, (UNIT ? UNIT + " " : "") + "وصلت لحسابك", w / 2, h * .5, 36, "#F0A060", 700, "center", w - 80);
+    const n = Math.round(eo(at(p, TL.count)) * COUNT); if (COUNT) fit(c, `+${n}`, w / 2, h * .42, 130, "#FFFFFF", 700, "center", w - 80); else if (GIFT) giftGlyph(c, w / 2, h * .42 + 6, 130, "#F0A060", "#FFE1A0"); else tick(c, w / 2, h * .42, 50, "#FFFFFF", 16);
+    fit(c, GIFT ? "الهدية وصلت قاعدتك" : (UNIT ? UNIT + " " : "") + "وصلت لحسابك", w / 2, h * .5, 36, "#F0A060", 700, "center", w - 80);
     c.strokeStyle = "rgba(240,160,96,.7)"; c.setLineDash([14, 12]); c.lineWidth = 4; rnd(c, 48, h * .56, w - 96, 160, 28); c.stroke(); c.setLineDash([]);
     words(c, "رقم الإيصال", w / 2, h * .56 + 48, 30, "#C9B6A3", 600); words(c, "8653 5629 4643", w / 2, h * .56 + 108, 48, "#FFFFFF");
     const ch = at(p, TL.chip); c.globalAlpha = dn * ch; c.fillStyle = "#1A3324"; rnd(c, w / 2 - 90, h * .735, 180, 62, 31); c.fill(); words(c, "مكتمل", w / 2, h * .735 + 33, 32, "#7EE0A2");
     c.globalAlpha = dn; const lit = at(p, TL.orders); c.fillStyle = `rgba(240,160,96,${.16 * lit})`; rnd(c, 28, h - 200, w - 56, 92, 28); c.fill();
     c.strokeStyle = lit > .5 ? "#F0A060" : "#5A4838"; c.lineWidth = 3 + lit * 2; c.stroke(); words(c, "طلباتي", w / 2, h - 152, 34, lit > .5 ? "#F0A060" : "#FFF6EC"); c.globalAlpha = 1}
-  /* status bar and the island on top */
-  words(c, "9:41", w - 70, 48, 28, "#FFF6EC", 700); c.strokeStyle = "#FFF6EC"; c.lineWidth = 2.5; rnd(c, 46, 36, 44, 22, 6); c.stroke(); c.fillStyle = "#FFF6EC"; rnd(c, 50, 40, 30, 14, 3); c.fill();
+  if (GIFT) shots(c, g, t);
+  /* status bar and the island on top (a game hides the status bar) */
+  if (land(g) < .02) words(c, "9:41", w - 70, 48, 28, "#FFF6EC", 700); c.strokeStyle = "#FFF6EC"; c.lineWidth = 2.5; rnd(c, 46, 36, 44, 22, 6); c.stroke(); c.fillStyle = "#FFF6EC"; rnd(c, 50, 40, 30, 14, 3); if (land(g) < .02) c.fill();
   c.fillStyle = "#000"; rnd(c, w / 2 - 80, 22, 160, 50, 25); c.fill(); c.restore()}
+
+
+/* ============ a gift inside PUBG: the owner's own screenshots, the phone turned sideways ============ */
+/* each shot: first the whole of it (a), then closer on what matters (b, then c if any; x, y, w, h in a
+   2360×1640 shot), when, the words under it, and a tap (x, y, when) */
+const SHOTS = GIFT ? [
+  {a: [0, 400, 2360, 1111], b: [120, 500, 2120, 998], w: [.5, .56], say: "نفتح ببجي"},
+  {a: [0, 0, 2360, 1111], b: [1020, 40, 1300, 612], c: [40, 450, 1300, 612], w: [.56, .62], say: "ندوّر آيديك", tap: [1150, 710, .606, .618]},
+  {a: [0, 270, 2360, 1111], b: [330, 420, 1700, 800], w: [.62, .68], say: "نرسل لك طلب صداقة", tap: [1180, 1175, .655, .672]},
+  {a: [0, 0, 2360, 1111], b: [680, 20, 1100, 518], w: [.68, .75], say: "تقبله، وصرنا أصدقاء"},
+  {a: [0, 330, 2360, 1111], b: [60, 860, 1360, 640], w: [.75, .83], say: "ندخل " + (MODE || "الطور") + " سوا"},
+  {a: [0, 150, 2360, 1111], b: [740, 200, 900, 424], w: [.83, .935], say: "نرسل الهدية لقاعدتك"}
+].map((s, i) => ({...s, src: String((cfg.shots || [])[i] || "")})) : [];
+const LAND = [.5, .535, .915, .945];
+const land = p => GIFT ? eio(seg(p, LAND[0], LAND[1])) * (1 - eio(seg(p, LAND[2], LAND[3]))) : 0;
+const rectAt = (s, p) => {const m = s.c ? (s.w[0] + s.w[1]) / 2 : s.w[1], k = eio(seg(p, s.w[0] + .006, m - .012));
+  if (s.c && p > m - .006) {const k2 = eio(seg(p, m - .002, s.w[1] - .012)); return s.b.map((v, i) => lerp(v, s.c[i], k2))}
+  return s.a.map((v, i) => lerp(v, s.b[i], k))};
+function shots(c, g, t) {
+  if (!GIFT || g < LAND[0] || g > LAND[3]) return;
+  const W2 = SH, H2 = SW;  /* the screen held sideways */
+  c.save(); c.translate(SW, 0); c.rotate(Math.PI / 2); c.globalAlpha = seg(g, LAND[0], LAND[0] + .025) * (1 - seg(g, LAND[2] + .005, LAND[3]));
+  c.fillStyle = "#000"; c.fillRect(0, 0, W2, H2);
+  SHOTS.forEach((s, i) => {
+    if (g < s.w[0] || (i < SHOTS.length - 1 && g > SHOTS[i + 1].w[0] + .012)) return;
+    const img = pic(s.src), r = rectAt(s, g); c.save(); c.globalAlpha *= i ? seg(g, s.w[0], s.w[0] + .012) : 1;
+    if (img) {const f = img.width / 2360; c.drawImage(img, r[0] * f, r[1] * f, r[2] * f, r[3] * f, 0, 0, W2, H2)}
+    else {c.fillStyle = "#1A1612"; c.fillRect(0, 0, W2, H2); spinner(c, W2 / 2, H2 / 2, 30, t, "#F0A060")}
+    if (s.tap) ripple(c, (s.tap[0] - r[0]) / r[2] * W2, (s.tap[1] - r[1]) / r[3] * H2, seg(g, s.tap[2], s.tap[3]));
+    c.restore()});
+  /* the words under it: what is happening now */
+  const s = SHOTS[SHOTS.reduce((a, x, i) => g >= x.w[0] ? i : a, 0)];
+  c.save(); c.globalAlpha *= seg(g, s.w[0] + .004, s.w[0] + .016); c.font = `700 40px ${F}`; const tw = c.measureText(s.say).width + 84;
+  c.fillStyle = "rgba(14,11,9,.9)"; rnd(c, (W2 - tw) / 2, H2 - 122, tw, 86, 43); c.fill(); c.strokeStyle = "rgba(240,160,96,.85)"; c.lineWidth = 3; c.stroke();
+  words(c, s.say, W2 / 2, H2 - 77, 40, "#FFF6EC"); c.restore(); c.restore()}
 
 /* ============ the scene ============ */
 const W = {fog: .03, last: -1, lastT: 0, fitPow: .3};
@@ -2183,36 +2237,49 @@ const tileT = tex(300, 420, c => {packTile(c, 10, 10, PK, true, 280, 400)});
 const pack = new N(G.extrude(rrect(.74, 1.04, .09, 8), .05), mat("#251C15", .3, .4, {tex: tileT, glow: 1.1})); ph.add(pack);
 const idT = tex(560, 140, (c, w, h) => {c.fillStyle = "#15110E"; rnd(c, 6, 6, w - 12, h - 12, 28); c.fill(); c.strokeStyle = "#6CCB8F"; c.lineWidth = 6; c.stroke(); words(c, ID, 60, h / 2, 52, "#F5ECE1", 700, "left"); tick(c, w - 62, h / 2, 18, "#6CCB8F", 8)});
 const idS = new N(G.extrude(rrect(1.5, .38, .08, 6), .05), mat("#15110E", .3, .4, {tex: idT, glow: 1.1})); ph.add(idS);
+/* the game's two notes, cut from the screenshots, come out of the phone big enough to read */
+const POPS = GIFT ? [{i: 3, box: [960, 125, 440, 80], up: [.695, .712], down: [.735, .75]},
+                     {i: 5, box: [925, 298, 520, 94], up: [.85, .868], down: [.9, .915]}].map(o => {
+  const [x, y, w, h] = o.box, s = SHOTS[o.i], T = tex(Math.round(120 * w / h), 120, (c, tw, th) => {const img = pic(s.src);
+    c.fillStyle = "#2A2521"; c.fillRect(0, 0, tw, th); if (img) {const f = img.width / 2360; c.drawImage(img, x * f, y * f, w * f, h * f, 0, 0, tw, th)}});
+  const n = new N(G.extrude(rrect(2.1, 2.1 * h / w, .04, 6), .04), mat("#2A2521", 0, .85, {tex: T, glow: .75})); n.vis = false; ph.add(n); return {...o, s, T, n}}) : [];
 const cardT = tex(512, 320, (c, w, h) => {const g = c.createLinearGradient(0, 0, w, h); g.addColorStop(0, "#F2B07C"); g.addColorStop(1, "#9C4F25"); c.fillStyle = g; rnd(c, 0, 0, w, h, 30); c.fill();
   c.fillStyle = "#FFE1A0"; rnd(c, w - 130, 96, 80, 60, 10); c.fill(); words(c, "مدى · Apple Pay", w - 44, 236, 40, "#1C130D", 700, "right"); fit(c, PK.price, 40, 60, 36, "#1C130D", 700, "left", 260)});
 const card = new N(G.extrude(rrect(1.3, .82, .08, 6), .03), mat("#C8743F", .8, .3, {tex: cardT, glow: .5})); ph.add(card);
-const burst = Array.from({length: 16}, (_, i) => {const k = coin(.17, .028); let s = (i + 1) * 104729; const r = () => (s = (s * 16807) % 2147483647) / 2147483647; r(); r(); r();
+const burst = Array.from({length: 16}, (_, i) => {const k = coin(.17, .028, GF); let s = (i + 1) * 104729; const r = () => (s = (s * 16807) % 2147483647) / 2147483647; r(); r(); r();
   k.d = {x: (r() < .5 ? -1 : 1) * (1 + r() * .9), y: (r() - .5) * 3.2, z: .5 + r() * 1.2, sp: 2 + r() * 3, ph: r() * 6, dl: r() * .25}; ph.add(k); return k});
 root.add(floor(), ph, blob(2.6, 1.2)); W.root = root; W.D = dust(70, 10, 8); W.D.forEach(d => d.b[2] = -.8 - Math.abs(d.b[2]));
 /* a pose for each step: how the phone turns, how far the camera is */
 const POSE = [{rx: .06, ry: -.24, rz: .02, d: 6.1, a: .12}, {rx: .02, ry: .12, rz: -.01, d: 5.6, a: -.06}, {rx: .04, ry: -.18, rz: .015, d: 5.7, a: .1}, {rx: -.1, ry: .06, rz: 0, d: 6.7, a: 0}];
-const pose = p => {const o = {...POSE[0]}; [S[1], S[2], S[3]].forEach((b, i) => {const k = eio(seg(p, b - .05, b + .02)); for (const key in o) o[key] = lerp(o[key], POSE[i + 1][key], k)}); return o};
-const NOTES = (cfg.notes || []).slice(0, 4), SPOT = [[1.3, .75, .2], [-1.3, -.2, .2], [1.3, -.3, .2], [-1.3, -.9, .2]];
+if (GIFT) POSE.splice(3, 1, {rx: .03, ry: .1, rz: 0, d: 6, a: -.05}, {rx: .02, ry: -.08, rz: 0, d: 6.1, a: .04});
+const pose = p => {const o = {...POSE[0]}; S.slice(1, LAST + 1).forEach((b, i) => {const k = eio(seg(p, b - .05, b + .02)); for (const key in o) o[key] = lerp(o[key], POSE[i + 1][key], k)}); return o};
+const NOTES = (cfg.notes || []).slice(0, LAST + 1), SPOT = GIFT ? [[1.3, .75, .2], [-1.3, -.2, .2], [1.3, -.3, .2], [.5, 1.9, .2], [-.5, -1.9, .2]] : [[1.3, .75, .2], [-1.3, -.2, .2], [1.3, -.3, .2], [-1.3, -.9, .2]];
 const worldOf = (n, q) => {const m = M4.trs(n.p, n.r, n.s); return [m[0] * q[0] + m[4] * q[1] + m[8] * q[2] + m[12], m[1] * q[0] + m[5] * q[1] + m[9] * q[2] + m[13], m[2] * q[0] + m[6] * q[1] + m[10] * q[2] + m[14]]};
 const drag = {x: 0, y: 0, vx: 0, vy: 0, on: false, lx: 0, ly: 0, lt: 0, used: false};
 function upd(p, t) {
-  const e = eo(seg(p, 0, .1)), P = pose(p);
-  ph.p = [0, 2.05 + Math.sin(t * 1.1) * .04 + at(p, [S[3], S[3] + .1]) * .15, 0];
-  ph.r = [P.rx + (1 - e) * .5 + Math.sin(t * .6) * .02 + drag.x, P.ry - (1 - e) * .6 + Math.sin(t * .45) * .04 + drag.y, P.rz];
-  const a = tileAt(PICK), pe = eo(at(p, TL.popUp)) * (1 - eio(at(p, TL.popDown))), pc = loc(a.x + G2.tw / 2, a.y + G2.th / 2, .1);
+  const q = ST(p), e = eo(seg(p, 0, .1)), P = pose(p), L = land(p);
+  ph.p = [0, 2.05 + Math.sin(t * 1.1) * .04 + at(p, [S[LAST], S[LAST] + .1]) * .15, 0];
+  ph.r = [P.rx + (1 - e) * .5 + Math.sin(t * .6) * .02 + drag.x, P.ry - (1 - e) * .6 + Math.sin(t * .45) * .04 + drag.y, P.rz + L * Math.PI / 2];
+  const a = tileAt(PICK), pe = eo(at(q, TL.popUp)) * (1 - eio(at(q, TL.popDown))), pc = loc(a.x + G2.tw / 2, a.y + G2.th / 2, .1);
   pack.vis = pe > .01; pack.p = [lerp(pc[0], -.15, pe), lerp(pc[1], .95, pe), .1 + pe * .9]; pack.r = [-.12 * pe, .35 * pe, .05 * pe]; const ps = lerp(.9, 1.25, pe); pack.s = [ps, ps, ps]; W.hide = pe;
-  const ie = eo(at(p, TL.idUp)) * (1 - eio(at(p, TL.idDown))), ic = loc(SW / 2, SH * .25 + 348, .1); idS.vis = ie > .01; idS.p = [ic[0], ic[1] + ie * .25, .1 + ie * .8]; idS.r = [-.1 * ie, -.25 * ie, 0]; const is = lerp(.92, 1.15, ie); idS.s = [is, is, is];
-  const ce = eo(at(p, TL.cardOut)) * (1 - eio(at(p, TL.cardBack))); card.vis = ce > .01; card.p = [lerp(0, -1.5, ce), lerp(-.4, -.1, ce), lerp(-.02, .5, ce)]; card.r = [.05, lerp(0, .5, ce), lerp(0, -.12, ce)];
-  const cb = at(p, TL.coins);
+  const ie = eo(at(q, TL.idUp)) * (1 - eio(at(q, TL.idDown))), ic = loc(SW / 2, SH * .25 + 348, .1); idS.vis = ie > .01; idS.p = [ic[0], ic[1] + ie * .25, .1 + ie * .8]; idS.r = [-.1 * ie, -.25 * ie, 0]; const is = lerp(.92, 1.15, ie); idS.s = [is, is, is];
+  const ce = eo(at(q, TL.cardOut)) * (1 - eio(at(q, TL.cardBack))); card.vis = ce > .01; card.p = [lerp(0, -1.5, ce), lerp(-.4, -.1, ce), lerp(-.02, .5, ce)]; card.r = [.05, lerp(0, .5, ce), lerp(0, -.12, ce)];
+  POPS.forEach(o => {const k = eo(at(p, o.up)) * (1 - eio(at(p, o.down))); o.n.vis = k > .01; if (!o.n.vis) return;
+    const r = rectAt(o.s, p), [x, y, w, h] = o.box, b = loc(SW - (y + h / 2 - r[1]) / r[3] * SW, (x + w / 2 - r[0]) / r[2] * SH, .1), s0 = w / r[2] * QH / 2.1;
+    o.n.p = [b[0] + k * .3, b[1], .1 + k * .9]; o.n.r = [0, .16 * k, -Math.PI / 2]; const s = lerp(s0, 1.1, k); o.n.s = [s, s, s]});
+  const cb = at(q, TL.coins);
   burst.forEach(k => {const d = k.d, q = eo(clamp((cb - d.dl) / (1 - d.dl))); k.vis = q > .01; k.p = [d.x * q, d.y * q + Math.sin(t + d.ph) * .05 * q, .1 + d.z * q]; k.r = [Math.PI / 2 + t * d.sp * .3 + d.ph, t * d.sp * .2, d.ph * q]; const s = lerp(.3, 1, q); k.s = [s, s, s]});
-  W.cam = orbitCam(P.a + (1 - e) * .2, .1, P.d + (1 - e) * 1.2, [0, 2.1, 0], 38);
+  /* sideways, the phone is twice as wide: the camera steps back until it fits the view */
+  const asp = cv.width / Math.max(1, cv.height), f0 = 38 * Math.PI / 180, vf = asp < 1 ? Math.min(2 * Math.atan(Math.tan(f0 / 2) / Math.pow(asp, W.fitPow)), 1.75) : f0;
+  const dl = Math.max(P.d, 2.0 / Math.tan(Math.atan(Math.tan(vf / 2) * asp)));
+  W.cam = orbitCam(P.a + (1 - e) * .2, .1, lerp(P.d + (1 - e) * 1.2, dl, L), [0, 2.1, 0], 38);
   W.pl = [{p: [2.4, 3.6, 3.2], c: [2.8, 1.8, 1]}, {p: [-2.6, 1.2, 1.5], c: [.9, .5, .3]}, {p: [0, 3.6, -1.2], c: [cb * 5, cb * 3, cb]}];
   W.spr = [glow([0, 2.1, -1.3], 3.4, [1, .5, .18], .5 + cb * .5), ...dustSpr(W.D, t, .45)];
   /* the screen is drawn again only when something on it changed */
-  const live = p > TL.typeId[0] && p < TL.doneIn[1];  /* carets blink, the spinner turns */
-  if (dirty || Math.abs(p - W.last) > .0004 || (live && t - W.lastT > .12)) {if (dirty) tileT.up(); dirty = false; W.last = p; W.lastT = t; scr.draw = c => screen(c, p, t, W.hide); scr.up()}
+  const live = (q > TL.typeId[0] && q < TL.doneIn[1]) || (GIFT && p > LAND[0] && p < LAND[3]);  /* carets blink, the spinner turns */
+  if (dirty || Math.abs(p - W.last) > .0004 || (live && t - W.lastT > .12)) {if (dirty) {tileT.up(); POPS.forEach(o => o.T.up())} dirty = false; W.last = p; W.lastT = t; scr.draw = c => screen(c, q, t, W.hide, p); scr.up()}
   const k = stepOf(p), fa = clamp(Math.min(seg(p, S[k] + .03, S[k] + .07), 1 - seg(p, S[k + 1] - .05, S[k + 1] - .01))), face = clamp((Math.cos(drag.y) * Math.cos(drag.x) - .6) / .3);
-  W.labels = NOTES[k] ? [{p: worldOf(ph, SPOT[k]), t: NOTES[k], h: (k + 1) + ". " + short[k], a: (k === 3 ? Math.max(fa, at(p, [.92, .95])) : fa) * face, side: SPOT[k][0] > 0 ? 1 : -1}] : []}
+  W.labels = NOTES[k] ? [{p: worldOf(ph, SPOT[k]), t: NOTES[k], h: (k + 1) + ". " + short[k], a: (k === LAST ? Math.max(fa, at(p, [.92, .95])) : fa) * face, side: SPOT[k][0] > 0 ? 1 : -1}] : []}
 
 /* ============ grab and spin: press the phone and turn it; let go and it springs back ============ */
 const labs = view.querySelector(".h3d__labs"), grab = view.querySelector(".h3d__grab"), hint = view.querySelector(".h3d__hint");
@@ -2261,6 +2328,6 @@ const frame = now => {requestAnimationFrame(frame); const gap = Math.min(.25, (n
 sec.classList.add("is-3d"); view.hidden = false;
 new ResizeObserver(size).observe(cv); size(); sp = target();
 new IntersectionObserver(es => {visible = es[0].isIntersecting}, {rootMargin: "100px 0px"}).observe(story);
-(document.fonts ? document.fonts.ready : Promise.resolve()).then(() => {tileT.up(); idT.up(); cardT.up(); backT.up(); UC.up(); dirty = true; requestAnimationFrame(frame)});
+(document.fonts ? document.fonts.ready : Promise.resolve()).then(() => {tileT.up(); idT.up(); cardT.up(); backT.up(); UC.up(); if (GIFT) {GF.up(); SHOTS.forEach(s => pic(s.src))} dirty = true; requestAnimationFrame(frame)});
 })();
 """

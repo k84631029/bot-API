@@ -1,6 +1,8 @@
 """The store as the owner arranges it: the order of the games and of the packs in each
-game, how pack names show, where the quantity sits, and a description for any pack
-(shown in its details sheet).
+game, how pack names show, where the quantity sits, a description for any pack
+(shown in its details sheet), and how a game of his own products takes orders: its steps
+on the page, or the provider's way for gifts he sends inside the game ("friend": cards, a
+sheet for the fields, and «كذا توصلك الهدية» on the friend request and the mode).
 
 All of it lives in the settings document: "showcase" (order and display) and
 "product_desc" (pack id -> text). Whatever the owner never set follows the defaults:
@@ -17,6 +19,14 @@ NAME_MODES = ("auto", "full")   # auto: a number big and the rest under it; full
 NAME_SIZES = ("s", "m", "l")
 QTY_PLACES = ("card", "packs", "step")
 MAX_DESC = 600
+FLOWS = ("page", "friend")
+MAX_MODE = 40
+DEFAULT_MODE = "Brainrot Royale"
+
+
+def clean_mode(text: str) -> str:
+    """The name of the mode the gift is sent in: one line, short, or the default."""
+    return " ".join(str(text or "").split())[:MAX_MODE] or DEFAULT_MODE
 
 
 def ordered(items: list, saved: list, key=lambda x: x) -> list:
@@ -58,6 +68,15 @@ class Showcase:
         return (mode if mode in NAME_MODES else "auto"), (size if size in NAME_SIZES else "m")
 
     @staticmethod
+    def flow(sc: dict, key: str) -> dict | None:
+        """How a game of the owner's products takes orders: None, its steps on the page; or
+        {"kind": "friend", "mode": name}, gifts sent inside the game, the provider's way."""
+        f = (sc.get("flow") or {}).get(key)
+        if not isinstance(f, dict) or f.get("kind") != "friend":
+            return None
+        return {"kind": "friend", "mode": clean_mode(f.get("mode", ""))}
+
+    @staticmethod
     def qty_place(sc: dict) -> str:
         place = sc.get("qty_place", "card")
         return place if place in QTY_PLACES else "card"
@@ -94,6 +113,19 @@ class Showcase:
         def change(sc, d):
             sc.setdefault("name_mode", {})[key] = mode
             sc.setdefault("name_size", {})[key] = size
+
+        await self._edit(change)
+
+    async def set_flow(self, key: str, kind: str, mode: str = "") -> None:
+        if kind not in FLOWS:
+            raise ValueError("bad flow")
+
+        def change(sc, d):
+            flows = sc.setdefault("flow", {})
+            if kind == "page":
+                flows.pop(key, None)
+            else:
+                flows[key] = {"kind": kind, "mode": clean_mode(mode)}
 
         await self._edit(change)
 

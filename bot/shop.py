@@ -277,6 +277,7 @@ class ShopService:
                 "products": products,
                 "from_price": min((p["price"] for p in products), default=ZERO),
                 "name_mode": mode, "name_size": size, "qty_place": qty_place,
+                "flow": self.showcase.flow(sc, cat.key),
             })
         return ordered(out, sc.get("cats"), key=lambda c: c["key"])
 
