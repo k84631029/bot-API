@@ -352,3 +352,24 @@ async def test_profile_photos_in_transfers(env):  # noqa: F811
         await h.svc.repo.create_transfer(f"{n:032x}", CUSTOMER, 700 + n, Decimal("5"), f"2026-12-1{n}", 10)
     page = (await site.get("/transfer", me)).body.decode()
     assert len(re.findall(r'class="who" href="/transfer\?to=', page)) == 3
+
+
+async def test_footer_and_privacy_page(env):  # noqa: F811
+    site, _ = env
+    me = await _signed_in(site)
+    for path in ("/", "/games", "/orders", "/account", "/support", "/login"):
+        page = (await site.get(path, me if path != "/login" else "")).body.decode()
+        assert page.count('<footer class="sf">') == 1, path
+        for href in ('href="/terms"', 'href="/refund"', 'href="/privacy"', 'href="/v"', 'href="/support"'):
+            assert href in page, (path, href)
+        assert "تحتاج مساعدة؟" in page and "جميع الحقوق محفوظة" in page and "مدى" in page
+    home = (await site.get("/", me)).body.decode()
+    assert 'class="sf__mark' in home and 'class="foot"' not in home  # the store's name across the home page only
+    assert 'class="sf__mark' not in (await site.get("/games", me)).body.decode()
+    account = (await site.get("/account", me)).body.decode()
+    assert 'href="/account">حسابي</a>' in account
+    for path in ("/cart", "/wallet"):  # the payment steps stay clear
+        assert '<footer class="sf">' not in (await site.get(path, me)).body.decode(), path
+    r = await site.get("/privacy")
+    body = r.body.decode()
+    assert r.code == 200 and "سياسة الخصوصية" in body and "لا نبيع بياناتك" in body and "آخر تحديث" in body

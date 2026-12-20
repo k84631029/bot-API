@@ -173,7 +173,58 @@ def split_amount(name: str) -> tuple[str, str]:
 
 
 # -- layout -------------------------------------------------------------------------------
-def shell(ctx: dict, title: str, body: str, tab: str = "", extra_class: str = "", desc: str = "") -> str:
+FOOT_COLS = (
+    ("المتجر", (("/games", "كل الألعاب"), ("/cart", "السلة"), ("/orders", "طلباتي"))),
+    ("حسابي", (("ACCOUNT", "حسابي"), ("/wallet", "شحن الرصيد"), ("/statement", "كشف الحساب"))),
+    ("المساعدة", (("/support", "الدعم والأسئلة"), ("/v", "تحقق من إيصال"), ("BOT", "البوت في تيليجرام"))),
+    ("السياسات", (("/terms", "الشروط والأحكام"), ("/refund", "سياسة الاسترداد"), ("/privacy", "سياسة الخصوصية"))),
+)
+PAY_METHODS = ("مدى", "Apple Pay", "فيزا", "ماستركارد")
+_WAVES = ('<svg class="sf__waves" viewBox="0 24 150 28" preserveAspectRatio="none" aria-hidden="true" focusable="false">'
+          '<defs><path id="sfw" d="M-160 44c30 0 58-18 88-18s58 18 88 18 58-18 88-18 58 18 88 18v44h-352z"/></defs><g>'
+          '<use href="#sfw" x="48" y="0" fill="rgba(240,165,58,.16)"/><use href="#sfw" x="48" y="3" fill="rgba(226,150,95,.24)"/>'
+          '<use href="#sfw" x="48" y="5" fill="rgba(226,150,95,.38)"/><use href="#sfw" x="48" y="7" fill="#1F1915"/></g></svg>')
+
+
+def site_foot(ctx: dict, big: bool = False) -> str:
+    """The foot of every page but the payment steps: gentle waves, help, the store's links and policies."""
+    store, bot = ctx["store"], ctx.get("bot_username") or ""
+    link, wa = ctx.get("support") or "", ctx.get("whatsapp") or ""
+    talk = "".join(
+        f'<a class="sf__btn sf__btn--{cls}" href="{esc(href)}" target="_blank" rel="noopener">{icon(ic)}<span>{label}</span></a>'
+        for href, cls, ic, label in ((link, "tg", "send", "تيليجرام"), (wa, "wa", "chat", "واتساب")) if href)
+    cols = []
+    for title, items in FOOT_COLS:
+        rows = []
+        for href, text in items:
+            if href == "ACCOUNT":
+                href = "/account" if ctx.get("user") else "/login"
+            elif href == "BOT":
+                if not bot:
+                    continue
+                href = f"https://t.me/{bot}"
+            away = ' target="_blank" rel="noopener"' if href.startswith("https://") else ""
+            rows.append(f'<a href="{esc(href)}"{away}>{text}</a>')
+        cols.append(f'<nav class="sf__col" aria-label="{title}"><h2>{title}</h2>{"".join(rows)}</nav>')
+    pays = "".join(f'<li dir="auto">{m}</li>' for m in PAY_METHODS)
+    mark = (f'<p class="sf__mark{" sf__mark--latin" if store.isascii() else ""}" aria-hidden="true">'
+            f'<span data-fit dir="auto">{esc(store)}</span></p>') if big else ""
+    return f"""<footer class="sf">{_WAVES}<div class="sf__body"><div class="wrap">
+  <div class="sf__top">
+    <section class="sf__help"><span class="sf__help-ic">{icon("headset")}</span>
+      <div class="sf__help-t"><b>تحتاج مساعدة؟</b><small>كلمنا ونرد عليك بأسرع وقت</small></div>
+      {f'<div class="sf__talk">{talk}</div>' if talk else ""}</section>
+    <div class="sf__cols">{"".join(cols)}</div>
+  </div>
+  <div class="sf__end"><ul class="sf__pays" aria-label="طرق الدفع">{pays}</ul>
+    <small>© <bdi dir="ltr">{datetime.now(RIYADH).year}</bdi> <bdi>{esc(store)}</bdi>، جميع الحقوق محفوظة</small></div>
+  {mark}
+</div></div></footer>"""
+
+
+def shell(ctx: dict, title: str, body: str, tab: str = "", extra_class: str = "", desc: str = "",
+          foot: str = "small") -> str:
+    """foot: "small" (most pages), "big" (the home page, with the store's name across it), "" (none)."""
     store = ctx["store"]
     # what a shared link shows in Telegram or WhatsApp under the title
     desc = desc or f"اشحن ألعابك من {store}: اختر الباقة، اكتب الآيدي، وادفع بمدى أو Apple Pay أو من رصيدك"
@@ -243,6 +294,7 @@ def shell(ctx: dict, title: str, body: str, tab: str = "", extra_class: str = ""
   </div>
 </header>
 <main id="main">{body}</main>
+{site_foot(ctx, foot == "big") if foot else ""}
 <nav class="tabbar" aria-label="التنقل">{tabs}</nav>
 <div class="toast" role="status" aria-live="polite" data-toast></div>
 <script src="/s/app.js?v={ASSET_VERSION}" defer></script>
@@ -431,10 +483,7 @@ def home(ctx: dict, cats: list[dict], money) -> str:
     if not cats:
         body = (f'<div class="wrap home rise">{hero}'
                 f'<div class="empty">{icon("box")}<p>ما فيه منتجات معروضة حالياً. ارجع قريب</p></div></div>')
-        return shell(ctx, "", body, "home")
-    bot = ctx.get("bot_username") or ""
-    help_line = (f'<p>تحتاج مساعدة؟ <a href="https://t.me/{esc(bot)}" target="_blank" rel="noopener">'
-                 f'كلمنا في تيليجرام</a></p>') if bot else ""
+        return shell(ctx, "", body, "home", foot="big")
     body = f"""
 <div class="wrap home rise">
   {hero}
@@ -443,11 +492,8 @@ def home(ctx: dict, cats: list[dict], money) -> str:
   <section class="sec">{_head("الباقات والأسعار")}
     <ul class="shelves" role="list" data-searchable>{"".join(_shelf(c, money) for c in cats)}</ul></section>
   {_NO_MATCH}
-  <footer class="foot">{help_line}
-    <nav aria-label="روابط"><a href="/v">تحقق من إيصال</a><a href="/terms">الشروط والأحكام</a><a href="/refund">سياسة الاسترداد</a></nav>
-    <p class="foot__mark{" foot__mark--latin" if ctx["store"].isascii() else ""}" aria-hidden="true"><span data-fit dir="auto">{esc(ctx["store"])}</span></p></footer>
 </div>"""
-    return shell(ctx, "", body, "home")
+    return shell(ctx, "", body, "home", foot="big")
 
 
 def games(ctx: dict, cats: list[dict], money=None) -> str:
@@ -757,7 +803,7 @@ def cart(ctx: dict, payments_on: bool, card_min: str = "0", failed: dict | None 
   </div>
   </div>
 </div>"""
-    return shell(ctx, "السلة", body, "cart")
+    return shell(ctx, "السلة", body, "cart", foot="")
 
 
 def login(ctx: dict, next_url: str) -> str:
@@ -1321,7 +1367,7 @@ def transfer_confirm(ctx: dict, c: dict, money) -> str:
     <a class="btn btn--block" href="{esc(back)}">تعديل</a>
   </div>
 </div>"""
-    return shell(ctx, "تأكيد التحويل", body, "account")
+    return shell(ctx, "تأكيد التحويل", body, "account", foot="")
 
 
 TRANSFER_TABS = (("", "الكل"), ("out", "المرسلة"), ("in", "المستلمة"))
@@ -1612,7 +1658,7 @@ def wallet(ctx: dict, user, money, presets: list, low, high, enabled: bool, fail
   </div>
   {form}
 </div>"""
-    return shell(ctx, "شحن الرصيد", body, "account")
+    return shell(ctx, "شحن الرصيد", body, "account", foot="")
 
 
 def waiting(ctx: dict, topup_id: str) -> str:
@@ -1626,7 +1672,7 @@ def waiting(ctx: dict, topup_id: str) -> str:
     <a class="btn btn--block" href="/orders">طلباتي</a>
   </div>
 </div>"""
-    return shell(ctx, "جاري التنفيذ", body, "orders")
+    return shell(ctx, "جاري التنفيذ", body, "orders", foot="")
 
 
 def message(ctx: dict, title: str, text: str, ic: str = "box", link: tuple[str, str] | None = None) -> str:
