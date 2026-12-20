@@ -1399,10 +1399,12 @@ APP_JS = r"""
         if (!b) return;
         e.preventDefault(); openI(b);
       });
-      isheet.addEventListener("click", function (e) { if (e.target.closest("[data-isheet-close]")) closeI(); });
+      // shutting it (the ×, the dim area, Escape) drops what was typed: the next pack starts empty
+      var cancelI = function () { clearForm(); err.textContent = ""; closeI(); };
+      isheet.addEventListener("click", function (e) { if (e.target.closest("[data-isheet-close]")) cancelI(); });
       document.addEventListener("keydown", function (e) {
         if (isheet.hidden) return;
-        if (e.key === "Escape") { closeI(); return; }
+        if (e.key === "Escape") { cancelI(); return; }
         if (e.key !== "Tab") return;  // keep the keyboard inside the sheet while it is open
         var f = [].slice.call(isheet.querySelectorAll("button, input, select")).filter(function (x) { return !x.disabled && x.offsetParent; });
         var first = f[0], last = f[f.length - 1], at = document.activeElement;

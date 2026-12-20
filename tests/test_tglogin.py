@@ -763,6 +763,8 @@ async def test_the_login_page_sends_back_to_this_site_only(env):
     assert r'location.href = /^\/(?![\/\\])[^\\]*$/.test(n) ? n : "/";' in js
     # a pack put in the cart: the next one starts with empty fields (it may be for someone else)
     assert 'else { clearForm(); closeI(); toast("انضاف للسلة ✓"); }' in js
+    # and so does shutting the sheet without adding
+    assert 'var cancelI = function () { clearForm(); err.textContent = ""; closeI(); };' in js
 
 
 def test_limits_and_logs_use_cloudflare_s_ip_not_the_visitor_s_headers():
