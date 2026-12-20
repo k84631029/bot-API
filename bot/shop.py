@@ -17,7 +17,6 @@ import json
 import logging
 import re
 import secrets
-import time
 import uuid
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
@@ -34,6 +33,8 @@ from .receipts import clean_tg
 from .receipts import fmt as fmt_receipt
 from .repo import (LEDGER, ORDERS, TOPUP_ID_RE, InsufficientFunds, Order, Repo, TransferLimit, TransferNotAllowed, User,
                    UserBanned, UserNotFound, utcnow)
+from .names import PER_HOUR as NAME_CHECKS_PER_HOUR
+from .names import NameBook
 from .own import is_own_id
 from .showcase import Showcase, ordered
 from .store import Tx
@@ -99,7 +100,6 @@ MAX_ITEMS = 10
 MAX_QTY_CHOICES = 30
 MAX_PARAM_LEN = 120
 PLAYER_ID = re.compile(r"[0-9]{7,15}")  # the provider's player ID
-NAME_CACHE_SECONDS = 600
 PLAYER_ID_LABEL = "ايدي الشحن"
 _AR_DIGITS = str.maketrans("٠١٢٣٤٥٦٧٨٩", "0123456789")
 _TG_ID_RE = re.compile(r"^\d{5,15}$")
@@ -163,7 +163,8 @@ class ShopError(Exception):
 
 class ShopService:
     def __init__(self, settings, repo: Repo, catalog: Catalog, runtime: RuntimeSettings,
-                 orders: OrderService, payments: PaymentService, api: G4SClient, app):
+                 orders: OrderService, payments: PaymentService, api: G4SClient, app,
+                 names: NameBook | None = None):
         self.settings = settings
         self.repo = repo
         self.catalog = catalog
@@ -174,7 +175,7 @@ class ShopService:
         self.app = app
         self.checkout_limiter = RateLimiter(6)
         self.showcase = Showcase(repo, runtime)
-        self._names: dict[str, tuple[float, str]] = {}
+        self.names = names or NameBook(repo, api)  # player names, kept 5 hours (names.py)
 
     # -- small helpers ----------------------------------------------------------
     def money(self, amount: Decimal) -> str:
@@ -278,6 +279,7 @@ class ShopService:
                 "from_price": min((p["price"] for p in products), default=ZERO),
                 "name_mode": mode, "name_size": size, "qty_place": qty_place,
                 "flow": self.showcase.flow(sc, cat.key),
+                "name_check": await self.runtime.name_check(cat.key),  # «تحقق من الاسم» in the sheet
             })
         return ordered(out, sc.get("cats"), key=lambda c: c["key"])
 
@@ -519,14 +521,29 @@ class ShopService:
     async def _player_name(self, cat_key: str, key: str) -> str:
         if not await self.runtime.name_check(cat_key):
             return ""
-        hit = self._names.get(key)
-        if hit and time.monotonic() - hit[0] < NAME_CACHE_SECONDS:
-            return hit[1]
-        name = await self.api.check_name("pubgm", key) or ""
-        if len(self._names) > 2000:
-            self._names.clear()
-        self._names[key] = (time.monotonic(), name)
-        return name
+        return await self.names.name(key)
+
+    async def check_player(self, user: User | None, product_id: int, raw: str) -> dict:
+        """«تحقق من الاسم» in the order sheet: the PUBG name behind the ID typed for one of the
+        provider's packs, in a game where the owner turned the name check on. Signed-in customers
+        only; an answer the book already has is free, a new one takes one of the account's
+        PER_HOUR checks. {"state": found | unknown | down | busy | limit | login | off, ...}"""
+        if user is None:
+            return {"state": "login"}
+        value = "".join(ch for ch in str(raw or "").translate(_AR_DIGITS) if ch.isdigit())
+        if not PLAYER_ID.fullmatch(value):
+            return {"state": "bad"}
+        found = await self.product(product_id)
+        if found is None or is_own_id(product_id) or found[0].get("delivery") != "id" or not found[1].get("name_check"):
+            return {"state": "off"}
+        known = await self.names.known(value)
+        if known is not None:
+            return {"state": known[0], "name": known[1], "left": await self.names.checks_left(user.hash)}
+        ok, left, wait = await self.names.take_check(user.hash)
+        if not ok:
+            return {"state": "limit", "wait": wait, "per_hour": NAME_CHECKS_PER_HOUR}
+        state, name = await self.names.ask(value)
+        return {"state": state, "name": name, "left": left}
 
     @staticmethod
     def _clean_items(raw) -> list[dict]:

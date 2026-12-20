@@ -28,6 +28,7 @@ from .jobs import (cleanup_job, daily_report_job, invoice_messages_job, make_not
 from .stats import RIYADH
 from .orders import OrderService
 from . import activity
+from .names import NameBook
 from .own import OwnCatalog
 from .payments import PaymentService
 from .ratelimit import RateLimiter
@@ -143,6 +144,7 @@ def build_app(settings: Settings, store: Store | None = None, api: G4SClient | N
         action_limiter=RateLimiter(settings.actions_per_minute),
         order_limiter=RateLimiter(settings.orders_per_minute),
         payments=PaymentService(settings, repo, runtime, gateway, app),
+        names=NameBook(repo, api),
     )
     payments = app.bot_data["svc"].payments
     if payments.ready:  # the web server runs: the owner panel lives there too
@@ -154,7 +156,8 @@ def build_app(settings: Settings, store: Store | None = None, api: G4SClient | N
     if settings.web_store and payments.ready:
         from .shop import ShopService
 
-        shop = ShopService(settings, repo, catalog, runtime, orders, payments, api, app)
+        shop = ShopService(settings, repo, catalog, runtime, orders, payments, api, app,
+                           names=app.bot_data["svc"].names)
         payments.after_paid = shop.after_paid
         payments.web_return = shop.return_url
         payments.invoice_lines = shop.invoice_lines

@@ -532,6 +532,24 @@ class QuoteApi(_Api):
         self.json(self.shop.quote_json(quote, self.user))
 
 
+class NameApi(_Api):
+    """«تحقق من الاسم» in the order sheet (shop.check_player). The ID is never logged."""
+    async def post(self) -> None:
+        if self.limited("names", as_json=True):
+            return
+        data = self.body_json()
+        if data is None:
+            return
+        try:
+            pid = int(data.get("pid"))
+        except (TypeError, ValueError):
+            return self.json({"state": "off"}, 400)
+        try:
+            self.json(await self.shop.check_player(self.user, pid, str(data.get("id") or "")[:30]))
+        except (G4SError, G4SUnavailable):
+            self.json({"state": "down"})
+
+
 class LoginStartApi(_Api):
     async def post(self) -> None:
         if self.limited("login", as_json=True):
@@ -703,7 +721,7 @@ class CheckoutStateApi(_Api):
 def shop_routes(shop: ShopService) -> list:
     limits = {"pages": _Limiter(120), "quote": _Limiter(60), "login": _Limiter(6),
               "verify": _Limiter(12), "checkout": _Limiter(10),
-              "check": _Limiter(20), "xfer": _Limiter(20)}
+              "check": _Limiter(20), "xfer": _Limiter(20), "names": _Limiter(20)}
     kw = {"shop": shop, "limits": limits}
     tid = r"([0-9a-f]{32})"
     return [
@@ -734,6 +752,7 @@ def shop_routes(shop: ShopService) -> list:
         (r"/topup/([0-9a-f]{32})", TopupReceiptPage, kw),
         (rf"/checkout/{tid}/?", WaitPage, kw),
         (r"/api/quote", QuoteApi, kw),
+        (r"/api/name", NameApi, kw),
         (r"/api/login/start", LoginStartApi, kw),
         (r"/api/login/verify", LoginVerifyApi, kw),
         (r"/api/logout", LogoutApi, kw),

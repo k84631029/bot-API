@@ -223,6 +223,13 @@ class G4SClient:
         """The in-game name behind a player ID ("pubgm" = PUBG Mobile), or None
         when the provider does not know the ID or cannot answer right now.
         Never raises: the order goes on without a name."""
+        state, name = await self.check_name_state(game, user_id)
+        return name if state == "found" else None
+
+    async def check_name_state(self, game: str, user_id: str) -> tuple[str, str]:
+        """("found", name); ("unknown", "") when the provider answered that no player has this
+        ID; ("down", "") when it could not answer (network, an error, a page we can't read).
+        Never raises."""
         try:
             resp = await self._client.get("/client/api/checkName",
                                           params={"game": game, "userId": user_id},
@@ -230,12 +237,15 @@ class G4SClient:
             body = resp.json()
         except (httpx.HTTPError, ValueError) as exc:
             log.info("checkName failed: %s", type(exc).__name__)
-            return None
-        data = body.get("data") if isinstance(body, dict) else None
+            return "down", ""
+        if resp.status_code >= 400 or not isinstance(body, dict) or str(body.get("status", "")).upper() == "ERROR":
+            log.info("checkName failed: HTTP %s", resp.status_code)
+            return "down", ""
+        data = body.get("data")
         if not isinstance(data, dict) or str(data.get("valid", "")).lower() != "valid":
-            return None
+            return "unknown", ""
         name = " ".join(str(data.get("name") or "").split())[:64]
-        return name or None
+        return ("found", name) if name else ("unknown", "")
 
     async def check_by_uuid(self, order_uuids: list[str]) -> dict[str, OrderResult]:
         """Return {order_uuid: result} for the orders the provider knows about.

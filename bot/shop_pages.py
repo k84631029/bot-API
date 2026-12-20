@@ -471,6 +471,7 @@ FRIEND_NOTES = ("لكل هيبة سعرها", "نضيفك على نفس الآي
 FRIEND_SAY = {"pick": "اختر الهيبة", "sent": "نرسل الهيبة لقاعدتك", "done": "وصل طلبك لقاعدتك"}
 GIFT_SHOTS = len(GIFT_SHOTS_DATA)  # bot/static/gift/1.webp …, in the order they play
 _ID_LABEL = re.compile(r"[آاأإ]يدي|\bid\b", re.I)  # a field that asks for the player's ID
+PLAYER_ID_RE = re.compile(r"[0-9]{7,15}")  # the provider's player ID, as the page's script checks it
 
 
 def id_field(p: dict) -> int:
@@ -717,6 +718,14 @@ def _shown(kind: str, now: str) -> str:
     return f' data-show-for="{kind}"' + ("" if kind == now else " hidden")
 
 
+def _ncheck(enabled: bool) -> str:
+    """«تحقق من الاسم» under the provider's player ID (games where the owner turned the name check on):
+    the answer shows under it, and goes once the ID changes. app.js draws the same for other packs."""
+    return ('<div class="ncheck" data-ncheck><button type="button" class="btn btn--sm ncheck__go" data-ncheck-go'
+            f'{"" if enabled else " disabled"}>{icon("search")}تحقق من الاسم</button>'
+            '<p class="ncheck__out" data-ncheck-out aria-live="polite"></p></div>')
+
+
 def _saved_chips(saved: list[dict], now: str) -> str:
     """The customer's saved IDs for this game, above the ID field: one tap fills it."""
     if not saved:
@@ -750,6 +759,7 @@ def _game(ctx: dict, cat: dict, money, selected: int | None, saved: list[dict] |
     packs = "".join(_pack(p, money, p is pick, mode, size) if is_own_id(p["id"]) and not (pictured or friend)
                     else _gcard(p, money, p is pick, mode, size, id_at(p)) for p in products)
     cards = pictured or provider or friend
+    names_on = provider and bool(cat.get("name_check"))  # «تحقق من الاسم» under the player ID
     details = "".join(_details(p, money) for p in products)
     now = pick.get("delivery", "id") if pick else "id"
     kinds = [k for k in DELIVERY if any(p.get("delivery", "id") == k for p in products)]
@@ -765,6 +775,8 @@ def _game(ctx: dict, cat: dict, money, selected: int | None, saved: list[dict] |
             value = f' value="{esc(prefill)}"' if player_id and prefill else ""
             fields += (f'<label class="field"><span>{esc(label)}</span><input name="f{i}" required '
                        f'autocomplete="off"{kind} placeholder="{esc(hint)}"{value}></label>')
+            if player_id and now == "id" and names_on:
+                fields += _ncheck(bool(PLAYER_ID_RE.fullmatch(prefill)))
     single = pick is None or pick["qty_kind"] == "one"
     bare = not fields and (single or place != "card")  # nothing to fill in the card: it is just the note
     qty = f'<div data-qty{" hidden" if single else ""}><input type="hidden" name="qty" value="1"></div>'
@@ -821,7 +833,7 @@ def _game(ctx: dict, cat: dict, money, selected: int | None, saved: list[dict] |
     <div><h1 dir="auto">{esc(cat["name"])}</h1>
       <div class="tags">{tags}<span class="tag">{icon("box")}{packs_word(len(products))}</span></div></div>
   </div>
-  <form class="buy" data-buy novalidate>
+  <form class="buy" data-buy{' data-names="1"' if names_on else ""}{' data-in="1"' if ctx.get("user") else ""} novalidate>
     <section class="step"><h2 class="step__t"><span class="step__n"></span>{"اختر الهيبة" if friend else "اختر الباقة"}</h2>
       <div class="packs{" packs--cards" if cards else ""}" role="radiogroup" aria-label="الباقات">{packs}</div>{f'<div class="qty-under">{qty}</div>' if place == "packs" else ""}</section>
     {qty_step}

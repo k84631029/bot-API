@@ -17,6 +17,7 @@ from ..catalog import Catalog, RuntimeSettings
 from ..config import Settings
 from ..g4s import G4SClient
 from ..money import fmt
+from ..names import NameBook
 from ..orders import OrderService
 from ..payments import PaymentService
 from ..ratelimit import RateLimiter
@@ -75,6 +76,7 @@ class Services:
     action_limiter: RateLimiter
     order_limiter: RateLimiter
     payments: PaymentService | None = None
+    names: NameBook | None = None  # PUBG player names, kept 5 hours (names.py)
     # telegram_id -> (expires_at, banned)
     user_cache: dict[int, tuple[float, bool]] = field(default_factory=dict)
 

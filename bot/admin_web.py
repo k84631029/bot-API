@@ -814,8 +814,10 @@ class NameCheck(_Admin):
                          '<span class="state state--on">شغّال</span>' if on else '<span class="state state--off">متوقف</span>',
                          A.post("/admin/name-check", self.csrf, "إيقاف" if on else "تشغيل", fields={"key": c.key},
                                 style="btn--danger" if on else "btn--ok")])
-        hint = ('<p class="hint-box" style="margin-bottom:12px">في الأقسام الشغّالة يطلع للعميل اسم اللاعب في تأكيد '
-                'الطلب. فعّله لأقسام ببجي بس. إذا ما لقينا الاسم يكمل الطلب بدونه.</p>')
+        hint = ('<p class="hint-box" style="margin-bottom:12px">في الأقسام الشغّالة: تحت خانة الآيدي في الموقع زر '
+                '«تحقق من الاسم» للعميل المسجّل دخول (10 مرات بالساعة لكل حساب)، واسم اللاعب يطلع في تأكيد الطلب '
+                'بالبوت وفي السلة. نحفظ الاسم 5 ساعات عشان ما نسأل المزود عن نفس الآيدي مرة ثانية. فعّله لأقسام '
+                'ببجي بس. إذا ما لقينا الاسم يكمل الطلب بدونه.</p>')
         self.page("تحقق اسم اللاعب", A.panel("", hint + A.table(["القسم", "الحالة", ""], rows, "ما فيه أقسام معروضة.")))
 
     async def post(self) -> None:

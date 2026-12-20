@@ -446,6 +446,18 @@ body:has(>.sf)>main{flex:1 0 auto}
 .isheet__card{display:grid;gap:14px}
 .isheet__card.is-bare{display:none}
 .isheet__card .field input{font-size:18px;height:54px;letter-spacing:.02em}
+.ncheck{display:grid;gap:8px;margin-top:-4px}
+.ncheck__go{justify-self:start;gap:8px}
+.ncheck__go .ic{width:18px;height:18px}
+.ncheck__out{margin:0;display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px;font-size:15px;line-height:22px;color:var(--muted)}
+.ncheck__out:empty{display:none}
+.ncheck__out .ic{width:18px;height:18px;flex:none}
+.ncheck__out bdi{font-weight:700}
+.ncheck__out small{flex-basis:100%;color:var(--muted);font-size:13px}
+.ncheck__out.ok{color:var(--ok)}
+.ncheck__out.bad{color:var(--bad);font-weight:600}
+.ncheck__out.warn{color:var(--warn)}
+.ncheck__out a{color:var(--primary);font-weight:700;text-decoration:underline}
 .warnbox{display:flex;gap:10px;padding:12px 14px;border-radius:14px;background:var(--warn-bg);color:var(--ink-2);
   border:1px solid color-mix(in srgb,var(--warn) 35%,transparent)}
 .warnbox>.ic{flex:none;width:20px;height:20px;margin-top:2px;color:var(--warn)}
@@ -1296,7 +1308,8 @@ APP_JS = r"""
         // the provider's player ID (and the ID field of a product delivered inside the game); the owner's fields keep their own words
         var pid = (i === 0 && p.dataset.delivery === "id") || String(i) === p.dataset.idat;
         html += '<label class="field"><span>' + esc(l) + '</span><input name="f' + i + '" required autocomplete="off"' +
-          (pid ? ID_ATTRS : ' maxlength="120" dir="auto"') + ' placeholder="' + esc(pid ? "مثال: 5123456789" : l) + '" value="' + esc(pid ? digits(old[i] || "") : old[i] || "") + '"></label>';
+          (pid ? ID_ATTRS : ' maxlength="120" dir="auto"') + ' placeholder="' + esc(pid ? "مثال: 5123456789" : l) + '" value="' + esc(pid ? digits(old[i] || "") : old[i] || "") + '"></label>' +
+          (i === 0 && p.dataset.delivery === "id" && buy.dataset.names === "1" ? ncheck(ID_OK.test(digits(old[i] || "")) && !ncResting) : "");
       });
       fieldsBox.innerHTML = html;
       var kind = p.dataset.kind;
@@ -1412,6 +1425,51 @@ APP_JS = r"""
         else if (!e.shiftKey && at === last) { e.preventDefault(); first.focus(); }
       });
     }
+    // «تحقق من الاسم» under the provider's player ID (shop.check_player): signed-in customers; the
+    // answer stays under the button until the ID changes; the button rests 5 seconds after a press
+    var NC_ICON = '<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="10" cy="10" r="7"/><path d="M21 21l-6-6"/></svg>';
+    var NC_OK = '<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12l5 5L20 7"/></svg>';
+    var ncResting = false;
+    function ncheck(on) {
+      return '<div class="ncheck" data-ncheck><button type="button" class="btn btn--sm ncheck__go" data-ncheck-go' + (on ? "" : " disabled") + ">" +
+        NC_ICON + 'تحقق من الاسم</button><p class="ncheck__out" data-ncheck-out aria-live="polite"></p></div>';
+    }
+    var ncButton = function () {
+      var go = fieldsBox.querySelector("[data-ncheck-go]"), f = fieldsBox.querySelector("[data-id]");
+      if (go) go.disabled = ncResting || !(f && ID_OK.test(digits(f.value)));
+    };
+    var ncReset = function () {
+      var out = fieldsBox.querySelector("[data-ncheck-out]");
+      if (out) { out.innerHTML = ""; out.className = "ncheck__out"; delete out.dataset.state; delete out.dataset.sure; }
+      ncButton();
+    };
+    var ncShow = function (d) {
+      var out = fieldsBox.querySelector("[data-ncheck-out]");
+      if (!out) return;
+      var st = d.state || (d._status === 401 ? "login" : "down"), cls = "warn", html;
+      if (st === "found") { cls = "ok"; html = NC_OK + 'اسم اللاعب: <bdi>' + esc(d.name || "") + "</bdi>"; }
+      else if (st === "unknown") { cls = "bad"; html = "ما لقينا لاعب بهذا الآيدي، تأكد منه"; }
+      else if (st === "limit") { html = "وصلت حد التحقق (" + (d.per_hour || 10) + " مرات بالساعة). جرّب بعد " + d.wait + " دقيقة"; }
+      else if (st === "login") { html = 'سجّل دخول عشان تتحقق من الاسم <a href="/login?next=' + encodeURIComponent(location.pathname) + '">دخول</a>'; }
+      else if (st === "bad") { html = "ادخل الايدي بشكل صحيح"; }
+      else { html = "التحقق مو متاح الحين، تقدر تكمل"; }
+      if ((st === "found" || st === "unknown") && typeof d.left === "number" && d.left <= 3) html += "<small>باقي لك " + d.left + " تحقق هالساعة</small>";
+      out.className = "ncheck__out " + cls; out.innerHTML = html; out.dataset.state = st;
+    };
+    buy.addEventListener("input", function (e) { if (e.target.hasAttribute && e.target.hasAttribute("data-id")) ncReset(); });
+    buy.addEventListener("click", function (e) {
+      var go = e.target.closest("[data-ncheck-go]");
+      if (!go) return;
+      e.preventDefault();
+      var f = fieldsBox.querySelector("[data-id]"), p = picked();
+      if (!f || !p || !ID_OK.test(f.value)) return;
+      if (buy.dataset.in !== "1") { ncShow({ state: "login" }); return; }
+      var v = f.value, out = fieldsBox.querySelector("[data-ncheck-out]");
+      ncResting = true; go.disabled = true;
+      setTimeout(function () { ncResting = false; ncButton(); }, 5000);
+      out.className = "ncheck__out"; out.textContent = "جاري التحقق…"; out.dataset.state = "wait";
+      api("/api/name", { pid: +p.value, id: v }).then(function (d) { if (f.isConnected && f.value === v) ncShow(d); });
+    });
     buy.addEventListener("submit", function (e) {
       e.preventDefault(); err.textContent = "";
       var it = item();
@@ -1424,6 +1482,10 @@ APP_JS = r"""
           buy.elements["f" + i].focus(); return;
         }
         if (isPid && !ID_OK.test(it.values[i])) { fail("ادخل الايدي بشكل صحيح"); buy.elements["f" + i].focus(); return; }
+      }
+      var nout = fieldsBox.querySelector("[data-ncheck-out]");
+      if (nout && nout.dataset.state === "unknown" && !nout.dataset.sure) {  // asked once, then it goes on
+        nout.dataset.sure = "1"; fail("ما لقينا لاعب بهذا الآيدي. لو متأكد منه اضغط مرة ثانية"); return;
       }
       var q = buy.elements.qty;
       if (q.type === "number" && (it.qty < +q.min || it.qty > +q.max)) { fail("الكمية من " + q.min + " إلى " + q.max + "."); return; }
@@ -1446,6 +1508,7 @@ APP_JS = r"""
     var clearForm = function () {
       fieldsBox.querySelectorAll("input").forEach(function (i) { i.value = ""; });
       buy.querySelectorAll("[data-use-id]").forEach(function (x) { x.setAttribute("aria-pressed", "false"); });
+      ncReset();
       var q = buy.elements.qty;
       if (q && q.type === "number" && q.value !== q.min) { q.value = q.min; q.dispatchEvent(new Event("input", { bubbles: true })); }
       else if (q && q.tagName === "SELECT" && q.selectedIndex) { q.selectedIndex = 0; q.dispatchEvent(new Event("change", { bubbles: true })); }
