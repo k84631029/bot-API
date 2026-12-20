@@ -199,6 +199,9 @@ PAY_METHODS = (
     ("ماستركارد", "master", _FB.format(
         '<path fill-rule="evenodd" d="M4 4a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V6a2 2 0 0 0-2-2H4Zm5.178 12.137a4.137 4.137 0 1 1 1.036-8.144A6.113 6.113 0 0 0 8.726 12c0 1.531.56 2.931 1.488 4.006a4.114 4.114 0 0 1-1.036.131ZM10.726 12c0-1.183.496-2.252 1.294-3.006A4.125 4.125 0 0 1 13.315 12a4.126 4.126 0 0 1-1.294 3.006A4.126 4.126 0 0 1 10.726 12Zm4.59 0a6.11 6.11 0 0 1-1.489 4.006 4.137 4.137 0 1 0 0-8.013A6.113 6.113 0 0 1 15.315 12Z" clip-rule="evenodd"/>')),
 )
+_FB_WALLET = ('<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" '
+              'stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M17 8H5m12 0a1 1 0 0 1 1 1v2.6M17 8l-4-4M5 8a1 1 0 0 0-1 '
+              '1v10a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-2.6M5 8l4-4 4 4m6 4h-4a2 2 0 1 0 0 4h4a1 1 0 0 0 1-1v-2a1 1 0 0 0-1-1Z"/></svg>')
 _FB_LOCK = ('<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" '
             'stroke-linejoin="round" aria-hidden="true" focusable="false">'
             '<path d="M12 14v3m-3-6V7a3 3 0 1 1 6 0v4m-8 0h10a1 1 0 0 1 1 1v7a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1v-7a1 1 0 0 1 1-1Z"/></svg>')
@@ -243,7 +246,8 @@ def site_foot(ctx: dict) -> str:
   </div>
   <section class="sf__end"><h2 class="sf__pay-h">طرق الدفع</h2>
     <ul class="sf__dock" aria-label="طرق الدفع">{pays}</ul>
-    <p class="sf__note">{_FB_LOCK}<span>البطاقات عن طريق بوابة <bdi dir="ltr">EdfaPay</bdi>، والمحفظة من رصيدك في المتجر</span></p>
+    <ul class="sf__notes"><li>{_FB_LOCK}<span>البطاقات عن طريق بوابة <bdi dir="ltr">EdfaPay</bdi></span></li>
+      <li>{_FB_WALLET}<span>المحفظة من رصيدك في المتجر</span></li></ul>
     <p class="sf__copy">{owner}<span>جميع الحقوق محفوظة</span></p></section>
 </div></div></footer>"""
 

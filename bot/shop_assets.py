@@ -279,8 +279,9 @@ body:has(>.sf)>main{flex:1 0 auto}
   .sf__dock li:hover .sf__tile{transform:translateY(-8px) scale(1.18)}
   .sf__dock li:hover+li .sf__tile,.sf__dock li:has(+li:hover) .sf__tile{transform:translateY(-3px) scale(1.07)}
 }
-.sf__note{display:flex;align-items:center;justify-content:center;gap:7px;margin:0;color:var(--muted);font-size:13px;line-height:20px}
-.sf__note .ic{width:15px;height:15px;flex:none;color:var(--primary)}
+.sf__notes{display:grid;justify-items:center;gap:6px;margin:0;padding:0;list-style:none;color:var(--muted);font-size:13px;line-height:20px}
+.sf__notes li{display:flex;align-items:center;gap:7px;white-space:nowrap}
+.sf__notes .ic{width:15px;height:15px;flex:none;color:var(--primary)}
 .sf__copy{display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:4px 10px;width:100%;margin:4px 0 0;padding-top:16px;
   border-top:1px solid var(--line);color:var(--muted);font-size:13px;line-height:20px}
 .sf__copy span::before{content:"";display:inline-block;width:1px;height:12px;margin-inline-end:10px;background:var(--line-2);vertical-align:-1px}
@@ -296,6 +297,7 @@ body:has(>.sf)>main{flex:1 0 auto}
   .sf__dd:nth-child(even) .sf__menu{inset-inline-start:0;inset-inline-end:auto}
   .sf__dd:nth-child(n+3) .sf__menu{inset-inline-start:auto;inset-inline-end:0}
   .sf__end{margin-top:30px}
+  .sf__notes{display:flex;gap:24px}
   .sf__dock{gap:14px;padding:14px 18px 12px}
   .sf__dock li{width:76px}
   .sf__tile{width:66px;height:66px;border-radius:18px}
