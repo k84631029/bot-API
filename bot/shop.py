@@ -238,7 +238,7 @@ class ShopService:
         # the owner's crossed-out price, for a provider pack sold one at a time, while it is above the price
         was = None if is_own_id(p.id) or p.qty.kind != "one" else (await self.runtime.was_prices()).get(p.id)
         info["was"] = was if was is not None and was > info["price"] else None
-        info["image"] = "" if is_own_id(p.id) else (await self.runtime.product_images()).get(p.id, "")
+        info["image"] = (await self.runtime.product_images()).get(p.id, "")  # the owner's picture for it, if any
         return info
 
     async def delivery_of(self, p: Product) -> str:
@@ -605,7 +605,7 @@ class ShopService:
         pack's own picture or else the game's, and how it is delivered."""
         st = await self.runtime.raw()  # the short cache: no extra read per line
         key = category_key(p.category_name)
-        image = "" if is_own_id(p.id) else (await self.runtime.product_images()).get(p.id, "")
+        image = (await self.runtime.product_images()).get(p.id, "")
         image = image or str((st.get("category_images") or {}).get(key) or "")
         return {"game": (st.get("category_names") or {}).get(key) or p.category_name,
                 "image": image if image.startswith(("https://", "/img/")) else "",

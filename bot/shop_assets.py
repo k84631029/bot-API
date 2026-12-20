@@ -410,6 +410,8 @@ body:has(>.sf)>main{flex:1 0 auto}
 .gcard__tick .ic{width:15px;height:15px}
 .gcard__row{display:flex;align-items:center;justify-content:space-between;gap:6px;padding-inline:6px;min-width:0}
 .gcard__name{flex:1;min-width:0;font:700 15px/22px var(--f-text);color:var(--ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.gcard--wrap .gcard__row{flex-wrap:wrap;align-items:flex-start;row-gap:6px}
+.gcard--wrap .gcard__name{flex-basis:100%;white-space:normal;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;line-clamp:2}
 .gcard__chip{flex:none;display:inline-flex;align-items:center;gap:3px;padding:1px 8px 1px 7px;border-radius:var(--r-pill);
   background:var(--sunk);color:var(--ink-2);font:600 12px/20px var(--f-text)}
 .gcard__chip .ic{width:12px;height:12px;color:var(--primary)}

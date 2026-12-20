@@ -586,7 +586,8 @@ def _gcard(p: dict, money, checked: bool, mode: str = "auto", size: str = "m") -
     was = p.get("was")
     off = (f'<span class="gcard__off" dir="ltr">−{round((was - p["price"]) / was * 100)}%</span>' if was else "")
     old = (f'<s class="gcard__was"><span class="sr">بدل </span><bdi dir="rtl">{esc(money(was))}</bdi></s>' if was else "")
-    return (f'<div class="pack-slot pack-slot--card"><label class="gcard gcard--{size}">'
+    wrap = " gcard--wrap" if is_own_id(p["id"]) else ""  # the owner's products: long names, shown whole
+    return (f'<div class="pack-slot pack-slot--card"><label class="gcard gcard--{size}{wrap}">'
             f'<input type="radio" name="pid" value="{p["id"]}" {data}{" checked" if checked else ""}>{off}'
             f'<span class="gcard__tile">{tile}'
             f'<span class="gcard__tick" aria-hidden="true">{icon("check")}</span></span>'
@@ -684,9 +685,13 @@ def _game(ctx: dict, cat: dict, money, selected: int | None, saved: list[dict] |
     products = cat["products"]  # in the owner's order (or from the cheapest)
     pick = next((p for p in products if p["id"] == selected), products[0] if products else None)
     mode, size, place = cat.get("name_mode", "auto"), cat.get("name_size", "m"), cat.get("qty_place", "card")
-    # the provider's packs are cards; the owner's own products keep their tickets
-    packs = "".join((_pack if is_own_id(p["id"]) else _gcard)(p, money, p is pick, mode, size) for p in products)
-    cards = any(not is_own_id(p["id"]) for p in products)
+    # the provider's packs are cards; the owner's own products keep their tickets, unless he gave one of
+    # them a picture: then all of the game's products are cards, so the page stays one look
+    pictured = any(is_own_id(p["id"]) and str(p.get("image", "")).startswith("/img/p") for p in products)
+    packs = "".join((_pack if is_own_id(p["id"]) and not pictured else _gcard)(p, money, p is pick, mode, size)
+                    for p in products)
+    provider = any(not is_own_id(p["id"]) for p in products)
+    cards = pictured or provider
     details = "".join(_details(p, money) for p in products)
     now = pick.get("delivery", "id") if pick else "id"
     kinds = [k for k in DELIVERY if any(p.get("delivery", "id") == k for p in products)]
@@ -706,7 +711,7 @@ def _game(ctx: dict, cat: dict, money, selected: int | None, saved: list[dict] |
     # the provider's games: no step for the ID on the page; after the pack is picked,
     # «اشحن الآن» opens a sheet with the ID, its warning and two ways on: pay now, or put
     # it in the cart and go on shopping
-    in_sheet = cards
+    in_sheet = provider  # the owner's own products keep their steps on the page, pictures or not
     qty_step = (f'<section class="step step--qty" data-qty-step{" hidden" if single else ""}>'
                 f'<h2 class="step__t"><span class="step__n"></span>الكمية</h2><div class="card">{qty}</div></section>'
                 if place == "step" and not in_sheet else "")

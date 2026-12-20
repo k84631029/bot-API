@@ -10,7 +10,7 @@ import pytest
 
 from bot.images import BadImage, compress
 from bot.own import OWN_BASE, is_own_id
-from tests.test_admin import Site
+from tests.test_admin import PNG, Site, _card
 from tests.test_bot_flow import CUSTOMER, OWNER, Harness
 from tests.test_payments import PayHarness
 
@@ -303,3 +303,61 @@ async def test_max_qty_is_kept_in_range(h):
     await own(h).update(pid, max_qty="x")
     item = await own(h).get(pid, fresh=True)
     assert item.max_qty == 1 and item.as_product().qty.kind == "one"
+
+
+async def test_own_product_picture(site):
+    """A picture for one of the owner's own products, from its page in «منتجاتي»: it fills the
+    product's card on the site (the whole name under it) and shows in the cart; deleting it,
+    or the product, takes it away."""
+    h = site.h
+    await site.login()
+    token = await site.csrf("/admin/own")
+    r = await site.post("/admin/own", {"csrf": token, "name": "اشتراك نتفلكس شهر", "category": "اشتراكات",
+                                       "price": "30", "cost": "", "kind": "manual", "fields": "الإيميل"})
+    url = r.headers["Location"].split("?")[0]
+    pid = int(url.rsplit("/", 1)[1])
+    page = (await site.get(url)).body.decode()
+    assert "🖼️ صورة المنتج" in page and 'name="do" value="image"' in page and "رفع الصورة" in page
+
+    def form(data: bytes) -> bytes:
+        return (f"--XyZ\r\nContent-Disposition: form-data; name=\"csrf\"\r\n\r\n{token}\r\n"
+                "--XyZ\r\nContent-Disposition: form-data; name=\"do\"\r\n\r\nimage\r\n"
+                "--XyZ\r\nContent-Disposition: form-data; name=\"image\"; filename=\"a.png\"\r\n"
+                "Content-Type: image/png\r\n\r\n").encode() + data + b"\r\n--XyZ--\r\n"
+
+    multipart = "multipart/form-data; boundary=XyZ"
+    r = await site.post(url, {}, body=form(b"<svg onload=alert(1)>"), content_type=multipart)
+    assert r.headers["Location"] == f"{url}?m=image_bad" and pid not in await h.svc.runtime.product_images()
+    r = await site.post(url, {}, body=form(PNG), content_type=multipart)
+    assert r.headers["Location"] == f"{url}?m=image"
+    img = (await h.svc.runtime.product_images())[pid]
+    assert img.startswith(f"/img/p{pid}?v=")
+    r = await site.get(f"/img/p{pid}")
+    assert r.code == 200 and r.body[8:12] == b"WEBP"
+    card = await _card(h, pid)
+    assert f'<img class="gcard__img" src="{img}"' in card and "اشتراك نتفلكس شهر" in card
+    looks = await h.app.bot_data["shop"]._looks(await h.svc.catalog.product(pid))
+    assert looks["image"] == img  # the cart too
+    from bot.shop_pages import _game
+    shop = h.app.bot_data["shop"]
+    info = await shop.product_info(await h.svc.catalog.product(pid))
+    plain = {**info, "id": pid + 1, "image": "", "name": "اشتراك 3 شهور"}
+    ctx = {"store": "Bot", "user": None, "bot_username": "", "support": "", "whatsapp": "", "logo": None}
+    game = _game(ctx, {"key": "a1b2c3d4e5", "name": "اشتراكات", "products": [info, plain]}, shop.money, None)
+    assert game.count('class="pack-slot pack-slot--card"') == 2 and 'class="pack pack--' not in game  # one look
+    assert "بيانات الطلب" in game  # its details stay a step on the page
+    game = _game(ctx, {"key": "a1b2c3d4e5", "name": "اشتراكات", "products": [{**info, "image": ""}, plain]}, shop.money, None)
+    assert 'class="pack-slot pack-slot--card"' not in game  # no pictures: the tickets as before
+    page = (await site.get(url)).body.decode()
+    assert f'src="{img}"' in page and "حذف الصورة" in page and "تغيير الصورة" in page
+
+    r = await site.post(url, {"csrf": token, "do": "delimage"})
+    assert r.headers["Location"] == f"{url}?m=image_del"
+    assert pid not in await h.svc.runtime.product_images() and (await site.get(f"/img/p{pid}")).code == 404
+    assert "gcard__img" not in await _card(h, pid)
+
+    await site.post(url, {}, body=form(PNG), content_type=multipart)
+    assert pid in await h.svc.runtime.product_images()
+    await site.post(url, {"csrf": token, "do": "delete"})
+    assert pid not in await h.svc.runtime.product_images() and (await site.get(f"/img/p{pid}")).code == 404
+    await h.app.shutdown()

@@ -79,7 +79,8 @@ class OwnProducts(_Own):
                           "🔢 الكمية: لو حطيت أعلى من 1، العميل يختار كم يبي. في الأكواد ياخذ كل الأكواد في طلب واحد، "
                           "وما يقدر يطلب أكثر من المتوفر.<br>"
                           "✋ اليدوي: الطلب يوصلك في البوت بزرين: تم التسليم (ومعه نص للعميل) أو استرجاع.<br>"
-                          "صورة القسم ترفعها من «المتجر على الموقع» بعد ما يكون فيه منتج متوفر.</p>" + add))
+                          "🖼️ صورة لكل منتج ترفعها من صفحته بعد ما تحفظه، وصورة القسم من «المتجر على الموقع» "
+                          "بعد ما يكون فيه منتج متوفر.</p>" + add))
         self.page("منتجاتي", body)
 
     async def post(self) -> None:
@@ -117,7 +118,8 @@ class OwnProductPage(_Own):
                       "حفظ")
         switch = A.switch(f"/admin/own/{p.id}?do=active", self.csrf, p.active, "عرض المنتج للعملاء")
         parts = [A.panel(p.name, f'<p class="muted" style="margin-bottom:12px">{esc(KIND_NAMES[p.kind])} · '
-                                 f'القسم: {esc(p.category)}</p>' + switch), A.panel("التعديل", edit)]
+                                 f'القسم: {esc(p.category)}</p>' + switch), A.panel("التعديل", edit),
+                 await self._picture_panel(p)]
         if p.kind == "instant":
             sold = await self.own.sold(p.id)
             parts.append(A.panel(
@@ -137,6 +139,26 @@ class OwnProductPage(_Own):
                              + A.post(f"/admin/own/{p.id}", self.csrf, "حذف المنتج نهائياً",
                                       fields={"do": "delete"}, style="btn--danger", size="btn--sm")))
         self.page(p.name, "".join(parts))
+
+    async def _picture_panel(self, p) -> str:
+        """🖼️ The product's picture on the site: its card's tile (the whole name under it) and the cart."""
+        url = (await self.s.runtime.product_images()).get(p.id, "")
+        now = ""
+        if url:
+            now = (f'<div class="row" style="gap:12px;align-items:center;margin-bottom:12px">'
+                   f'<img class="thumb" src="{esc(url)}" alt="صورة {esc(p.name)}" style="width:96px;height:96px">'
+                   + A.post(f"/admin/own/{p.id}", self.csrf, "حذف الصورة", fields={"do": "delimage"},
+                            style="btn--danger", size="btn--sm") + "</div>")
+        upload = (f'<form method="post" action="/admin/own/{p.id}" enctype="multipart/form-data" class="row" '
+                  f'style="gap:8px;align-items:center">'
+                  f'<input type="hidden" name="csrf" value="{esc(self.csrf)}"><input type="hidden" name="do" value="image">'
+                  f'<input type="file" name="image" accept="image/png,image/jpeg,image/webp" required '
+                  f'aria-label="صورة المنتج" style="flex:1;min-width:0">'
+                  f'<button class="btn btn--sm btn--primary" type="submit">{"تغيير الصورة" if url else "رفع الصورة"}</button></form>')
+        return A.panel("🖼️ صورة المنتج", now + upload
+                       + '<p class="hint-box" style="margin-top:12px">تطلع في كرت المنتج في الموقع بدل الرقم، واسمه كامل '
+                         "تحتها، وفي السلة. المربع في الكرت مربع: صورة 600×600 تعبّيه كله، والطولية أو العرضية ينقص من "
+                         "أطرافها. PNG أو JPG أو WebP لين 8 ميجا، وتنضغط لحالها.</p>")
 
     async def _codes_panel(self, p) -> str:
         """📋 Every code: hidden until tapped, who bought it and when, delete the unused."""
@@ -202,7 +224,22 @@ class OwnProductPage(_Own):
             removed = await self.own.delete_code(p.id, self.arg("code", 100))
             await self.log("own_code_delete", f"{p.id} {'ok' if removed else 'refused'}")
             return self.back(url, "code_deleted" if removed else "code_used")
+        if do == "image":
+            files = self.request.files.get("image") or []
+            if not files:
+                return self.back(url, "image_bad")
+            try:
+                await self.s.save_pack_image(p.id, files[0]["body"])
+            except ValueError:  # not a picture, too big, or unreadable
+                return self.back(url, "image_bad")
+            await self.log("own_image", str(p.id))
+            return self.back(url, "image")
+        if do == "delimage":
+            await self.s.delete_pack_image(p.id)
+            await self.log("own_image_delete", str(p.id))
+            return self.back(url, "image_del")
         if do == "delete":
+            await self.s.delete_pack_image(p.id)
             removed = await self.own.delete(p.id)
             await self.log("own_delete", f"{p.id} codes={removed}")
             return self.back("/admin/own", "own_deleted")
