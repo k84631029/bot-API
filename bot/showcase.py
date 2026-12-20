@@ -2,7 +2,7 @@
 game, how pack names show, where the quantity sits, a description for any pack
 (shown in its details sheet), and how a game of his own products takes orders: its steps
 on the page, or the provider's way for gifts he sends inside the game ("friend": cards, a
-sheet for the fields, and «كذا توصلك الهدية» on the friend request and the mode).
+sheet for the fields, and «كذا يوصلك طلبك» on the friend request and the mode).
 
 All of it lives in the settings document: "showcase" (order and display) and
 "product_desc" (pack id -> text). Whatever the owner never set follows the defaults:

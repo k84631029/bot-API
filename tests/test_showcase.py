@@ -112,17 +112,18 @@ async def test_arranged_from_the_owner_panel(site):
 
 
 async def test_a_game_of_gifts_sent_inside_the_game(site):
-    """A game of the owner's own gifts set to the provider's way from the panel: cards, «اطلب الآن»
-    opening a sheet for the fields (the player ID in digits), the note on the friend request and the
-    mode, and «كذا توصلك الهدية» under the products in five steps. Back to the page's steps after."""
+    """A game of the owner's own products delivered inside PUBG, set to the provider's way from the
+    panel: cards, «اطلب الآن» opening a sheet for the fields (the one asking for the ID in digits,
+    wherever it is), the note on the friend request and the mode, and «كذا يوصلك طلبك» under the
+    products in five steps, with the very fields and quantity. Back to the page's steps after."""
     import html as H
     import json
 
     h = site.h
     shop = h.app.bot_data["shop"]
     own = h.svc.catalog.own
-    a = await own.create("دجاجة برين روت", "هبات برين روت رويال", Decimal("15"), Decimal("0"), "manual",
-                         ["ايدي اللاعب", "اسمك في اللعبة"])
+    a = await own.create("تنين ماكس شعلة", "هبات برين روت رويال", Decimal("33"), Decimal("0"), "manual",
+                         ["اسم اللاعب", "ايدي ببجي"], max_qty=10)
     await own.create("بطة برين روت", "هبات برين روت رويال", Decimal("25"), Decimal("0"), "manual", ["ايدي اللاعب"])
     await h.svc.repo.set_products_visible([18], True)  # and a game of the provider's
     h.svc.runtime.invalidate()
@@ -146,20 +147,24 @@ async def test_a_game_of_gifts_sent_inside_the_game(site):
     assert 'name="kind" value="friend" checked' in (await site.get(path)).body.decode()
 
     ctx = {"store": "TR Store", "bot_username": "", "user": None}
-    page = P.product(ctx, gifts["products"][0], gifts, shop.money)
+    page = P.product(ctx, next(x for x in gifts["products"] if x["id"] == a), gifts, shop.money)
     assert page.count('class="pack-slot pack-slot--card"') == 2 and "data-isheet hidden" in page
-    assert page.count(" data-id0") == 2 and "اطلب الآن" in page and "اشحن الآن" not in page
+    assert 'data-idat="1"' in page and 'data-idat="0"' in page  # the ID field: second, or first
+    assert "اطلب الآن" in page and "اشحن الآن" not in page
     sheet = page.split("data-isheet hidden", 1)[1]
-    assert 'name="f0" required autocomplete="off" maxlength="15" inputmode="numeric"' in sheet
-    assert 'name="f1" required autocomplete="off" maxlength="120"' in sheet  # the name: their own words
-    assert "قبل لا تكمل" in sheet and "Brainrot Royale" in sheet and "نفتح ببجي ونضيفك" in sheet
-    assert 'class="h3d h3d--5" data-h3d' in page and "كذا توصلك الهدية" in page and "/s/phone3d.js?v=" in page
+    assert 'name="f0" required autocomplete="off" maxlength="120"' in sheet  # the name: their own words
+    assert 'name="f1" required autocomplete="off" maxlength="15" inputmode="numeric"' in sheet  # the ID: digits
+    assert "قبل لا تكمل" in sheet and "Brainrot Royale" in sheet and "ويصير مكتمل أول ما يوصلك طلبك" in sheet
+    assert 'class="h3d h3d--5" data-h3d' in page and "كذا يوصلك طلبك" in page and "/s/phone3d.js?v=" in page
     cfg = json.loads(H.unescape(page.split('data-cfg="', 1)[1].split('"', 1)[0]))
-    assert cfg["flow"] == "friend" and cfg["mode"] == "Brainrot Royale" and "اختر الهدية</h2>" in page
-    assert [s[0] for s in cfg["steps"]] == ["اختر الهدية", "اكتب آيديك", "ادفع", "نضيفك داخل ببجي", "الهدية في الطور"]
+    assert cfg["flow"] == "friend" and cfg["mode"] == "Brainrot Royale" and "اختر الهيبة</h2>" in page
+    assert [s[0] for s in cfg["steps"]] == ["اختر الهيبة", "اكتب بياناتك", "ادفع", "نضيفك داخل ببجي", "الطلب في الطور"]
     assert len(cfg["shots"]) == 6 and cfg["shots"][0].startswith("/s/g/1.webp?v=")  # the owner's screenshots
     assert "Brainrot Royale" in cfg["steps"][4][1] and len(cfg["notes"]) == 5 and cfg["buy"] == "اطلب الآن"
-    assert cfg["packs"][cfg["pick"]]["name"] == "دجاجة برين روت" and cfg["field"] == "ايدي اللاعب"
+    # the phone shows what the customer fills in: the same fields, in order, the ID one, the quantity
+    assert cfg["packs"][cfg["pick"]]["name"] == "تنين ماكس شعلة" and cfg["fields"] == ["اسم اللاعب", "ايدي ببجي"]
+    assert cfg["idAt"] == 1 and cfg["qty"] == {"min": 1, "max": 10}
+    assert "هدية" not in json.dumps([cfg["steps"], cfg["short"], cfg["notes"], cfg["say"]], ensure_ascii=False)
     assert page.index("data-h3d") > page.index('class="buybar"')
 
     # an empty name: the default; back to the steps on the page
@@ -171,12 +176,12 @@ async def test_a_game_of_gifts_sent_inside_the_game(site):
     gifts = next(x for x in await shop.categories() if x["key"] == gifts["key"])
     assert gifts["flow"] is None
     page = P.category(ctx, gifts, shop.money)
-    assert "data-isheet" not in page and "data-h3d" not in page and " data-id0" not in page and "اشحن الآن" in page
+    assert "data-isheet" not in page and "data-h3d" not in page and "data-idat" not in page and "اشحن الآن" in page
     assert a in [p["id"] for p in gifts["products"]]
 
 
 async def test_the_gift_screenshots_are_served(env):  # noqa: F811
-    """The owner's PUBG screenshots for «كذا توصلك الهدية»: small WebP files, cached for good."""
+    """The owner's PUBG screenshots for «كذا يوصلك طلبك»: small WebP files, cached for good."""
     site, _ = env
     r = await site.get("/s/g/1.webp?v=x")
     assert r.code == 200 and r.headers["Content-Type"] == "image/webp" and r.body[8:12] == b"WEBP"

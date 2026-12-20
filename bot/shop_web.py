@@ -483,7 +483,7 @@ class Asset(RequestHandler):
 
 
 class GiftShot(RequestHandler):
-    """The owner's PUBG screenshots for «كذا توصلك الهدية» (bot/static/gift)."""
+    """The owner's PUBG screenshots for «كذا يوصلك طلبك» (bot/static/gift)."""
     def get(self, n: str) -> None:
         self.set_header("Content-Type", "image/webp")
         self.set_header("Cache-Control", "public, max-age=31536000, immutable")

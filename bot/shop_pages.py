@@ -17,7 +17,7 @@ from .shop_assets import APP_CSS, APP_JS, PHONE3D_JS
 
 ASSET_VERSION = hashlib.sha1((APP_CSS + APP_JS).encode()).hexdigest()[:10]
 PHONE3D_VERSION = hashlib.sha1(PHONE3D_JS.encode()).hexdigest()[:10]
-# the owner's PUBG screenshots for «كذا توصلك الهدية», in the order they play (see FRIEND_STEPS)
+# the owner's PUBG screenshots for «كذا يوصلك طلبك», in the order they play (see FRIEND_STEPS)
 GIFT_SHOTS_DIR = Path(__file__).with_name("static") / "gift"
 GIFT_SHOTS_DATA = {i: (GIFT_SHOTS_DIR / f"{i}.webp").read_bytes() for i in range(1, 7)}
 GIFT_SHOTS_VERSION = hashlib.sha1(b"".join(GIFT_SHOTS_DATA.values())).hexdigest()[:10]
@@ -454,21 +454,28 @@ HOWTO_SHORT = ("الباقة", "الآيدي", "الدفع", "الشحن")
 HOWTO_NOTES = ("لكل باقة يوجد سعر", "الشحن يتم على نفس الآيدي، لا تخطئ فيه",
                "مدى أو Apple Pay أو من المحفظة", "الشحن فوري، تحقق منه من طلباتي")
 _PUBG = re.compile(r"pubg|ببجي|بوبجي|شدات|\buc\b", re.I)
-# «كذا توصلك الهدية»: the same phone on a game of the owner's gifts (manual products: the order
+# «كذا يوصلك طلبك»: the same phone on a game of the owner's products (manual products: the order
 # waits for him, he delivers by hand) that he sends inside PUBG, its order flow set to «friend» in the
 # showcase: the store's three steps, then the phone turns sideways into the game and plays his own
 # screenshots (bot/static/gift, served at /s/g/): the player found by ID, the friend request, the
 # squad in the mode, the gift sent; then the order complete once he presses «تم التسليم».
-FRIEND_STEPS = (("اختر الهدية", "لكل هدية سعرها"),
-                ("اكتب آيديك", "نضيفك داخل ببجي على نفس الآيدي، لا تخطئ فيه"),
+FRIEND_STEPS = (("اختر الهيبة", "لكل هيبة له سعرها"),
+                ("اكتب بياناتك", "نضيفك داخل ببجي على نفس الآيدي، لا تخطئ فيه"),
                 ("ادفع", "بمدى أو Apple Pay أو من رصيد محفظتك، وطلبك يوصلنا"),
                 ("نضيفك داخل ببجي", "نفتح اللعبة وندوّر آيديك ونرسل لك طلب صداقة، اقبله"),
-                ("الهدية في الطور", "ندخل {mode} سوا ونرسل الهدية لقاعدتك، وطلبك يصير مكتمل"))
-FRIEND_SHORT = ("الهدية", "الآيدي", "الدفع", "الإضافة", "الطور")
-FRIEND_NOTES = ("لكل هدية سعرها", "نضيفك على نفس الآيدي", "مدى أو Apple Pay أو من المحفظة",
+                ("الطلب في الطور", "ندخل {mode} سوا ونرسل الهيبة لقاعدتك، وطلبك يصير مكتمل"))
+FRIEND_SHORT = ("الهيبة", "البيانات", "الدفع", "الإضافة", "الطور")
+FRIEND_NOTES = ("لكل هيبة سعرها", "نضيفك على نفس الآيدي", "مدى أو Apple Pay أو من المحفظة",
                 "اقبل طلب الصداقة داخل اللعبة", "لازم تكون معنا في الطور")
+# the phone's words: what it says on the store's page, under the last shot, and when it is done
+FRIEND_SAY = {"pick": "اختر الهيبة", "sent": "نرسل الهيبة لقاعدتك", "done": "وصل طلبك لقاعدتك"}
 GIFT_SHOTS = len(GIFT_SHOTS_DATA)  # bot/static/gift/1.webp …, in the order they play
 _ID_LABEL = re.compile(r"[آاأإ]يدي|\bid\b", re.I)  # a field that asks for the player's ID
+
+
+def id_field(p: dict) -> int:
+    """Which of a product's fields asks for the player's ID (the first that says so), or -1."""
+    return next((i for i, label in enumerate(p.get("fields") or []) if _ID_LABEL.search(label)), -1)
 
 
 def _phone_packs(cat: dict) -> list[dict]:
@@ -500,9 +507,11 @@ def _howto(cat: dict, pick: dict, money, flow: dict | None = None) -> str:
         "steps": [list(s) for s in steps], "short": list(short), "notes": list(notes),
     }
     if gift:
-        cfg.update(flow="friend", mode=mode, count="", buy="اطلب الآن",
+        cfg.update(flow="friend", mode=mode, count="", buy="اطلب الآن", say=FRIEND_SAY,
+                   fields=list(pick.get("fields") or [])[:3], idAt=id_field(pick),
+                   qty={"min": pick["qty_min"], "max": pick["qty_max"]} if pick.get("qty_kind") == "range" else None,
                    shots=[f"/s/g/{i}.webp?v={GIFT_SHOTS_VERSION}" for i in range(1, GIFT_SHOTS + 1)])
-    title, sub = (("كذا توصلك الهدية", "تطلب من الموقع، ونرسل لك الهدية بأنفسنا من داخل ببجي")
+    title, sub = (("كذا يوصلك طلبك", "تطلب من الموقع، ونرسل لك الطلب بأنفسنا من داخل ببجي")
                   if gift else ("كذا يوصلك الشحن", "اختر الباقة، اكتب الآيدي، ادفع، والشحن يوصلك فوراً"))
     rail = "".join(f'<li><i><b></b></i>{i + 1}. {esc(t)}</li>' for i, t in enumerate(short))
     items = "".join(f'<li><b>{i + 1}</b><strong>{esc(t)}</strong><span>{esc(d)}</span></li>'
@@ -590,11 +599,11 @@ def _pack(p: dict, money, checked: bool, mode: str = "auto", size: str = "m") ->
             f'{icon("eye")}</button></div>')
 
 
-def _gcard(p: dict, money, checked: bool, mode: str = "auto", size: str = "m", id_first: bool = False) -> str:
+def _gcard(p: dict, money, checked: bool, mode: str = "auto", size: str = "m", id_at: int = -1) -> str:
     """A provider's pack as a card: the number of the pack large in a tile, how it is
     delivered on the tile, the name under it and the price, with the owner's crossed-out
-    price and its discount when he set one. Picking it lights the card. id_first: its
-    first field is a player ID (digits only), like the provider's."""
+    price and its discount when he set one. Picking it lights the card. id_at: which of its
+    fields is a player ID (digits only), like the provider's; -1: none."""
     amount, unit = pack_face(p, mode if mode == "full" else "auto")
     data = (f'data-name="{esc(p["name"])}" data-price-text="{esc(money(p["price"]))}" '
             f'data-fields="{esc(json.dumps(p["fields"], ensure_ascii=False))}" data-kind="{p["qty_kind"]}" '
@@ -602,7 +611,7 @@ def _gcard(p: dict, money, checked: bool, mode: str = "auto", size: str = "m", i
             f'data-min="{p["qty_min"]}" data-max="{p["qty_max"]}" '
             f'data-choices="{esc(json.dumps(p["qty_choices"]))}"'
             + (f' data-stock="{p["stock"]}"' if p.get("stock") is not None else "")
-            + (" data-id0" if id_first else ""))
+            + (f' data-idat="{id_at}"' if id_at >= 0 else ""))
     face_num, _ = split_amount(p["name"])
     image = p.get("image", "")
     if image.startswith("/img/p"):  # the owner's picture for this pack: the whole name goes under it
@@ -699,7 +708,7 @@ def _friend_warning(mode: str) -> str:
     return (f'<div class="warnbox">{icon("alert")}<div><b>قبل لا تكمل</b><ul>'
             '<li>بعد الدفع يوصلنا طلبك، ونفتح ببجي ونضيفك على الآيدي اللي تكتبه بالضبط، ولو كان غلط ما نقدر نوصل لك</li>'
             f'<li>اقبل طلب الصداقة داخل اللعبة وادخل معنا طور <bdi dir="auto">{esc(mode)}</bdi>، ونرسل الهدية لقاعدتك من داخل الطور</li>'
-            '<li>تتابع طلبك من طلباتي، ويصير مكتمل أول ما توصلك الهدية</li>'
+            '<li>تتابع طلبك من طلباتي، ويصير مكتمل أول ما يوصلك طلبك</li>'
             '<li>ما نطلب كلمة سر ولا رقم جوال، لا تعطيها لأحد</li></ul></div></div>')
 
 
@@ -731,15 +740,15 @@ def _game(ctx: dict, cat: dict, money, selected: int | None, saved: list[dict] |
     pictured = any(is_own_id(p["id"]) and str(p.get("image", "")).startswith("/img/p") for p in products)
     provider = any(not is_own_id(p["id"]) for p in products)
     # a game of the owner's gifts sent inside the game (its flow set in the showcase): the provider's
-    # way, cards and a sheet for the fields, and «كذا توصلك الهدية» under them
+    # way, cards and a sheet for the fields, and «كذا يوصلك طلبك» under them
     flow = cat.get("flow") if not provider and (cat.get("flow") or {}).get("kind") == "friend" else None
     friend = flow is not None
 
-    def id_first(p: dict) -> bool:
-        return friend and bool(p.get("fields")) and bool(_ID_LABEL.search(p["fields"][0]))
+    def id_at(p: dict) -> int:  # the field that takes the player's ID, on a game delivered inside PUBG
+        return id_field(p) if friend else -1
 
     packs = "".join(_pack(p, money, p is pick, mode, size) if is_own_id(p["id"]) and not (pictured or friend)
-                    else _gcard(p, money, p is pick, mode, size, id_first(p)) for p in products)
+                    else _gcard(p, money, p is pick, mode, size, id_at(p)) for p in products)
     cards = pictured or provider or friend
     details = "".join(_details(p, money) for p in products)
     now = pick.get("delivery", "id") if pick else "id"
@@ -747,8 +756,9 @@ def _game(ctx: dict, cat: dict, money, selected: int | None, saved: list[dict] |
     fields = ""
     if pick:
         for i, label in enumerate(pick["fields"]):
-            # the provider's player ID: digits (and a gift's ID); the owner's fields: their own words
-            player_id = i == 0 and (now == "id" or id_first(pick))
+            # the provider's player ID: digits (and the ID field on a game delivered inside PUBG); the
+            # owner's other fields: their own words
+            player_id = (i == 0 and now == "id") or i == id_at(pick)
             kind = (' maxlength="15" inputmode="numeric" pattern="[0-9]*" dir="ltr" data-id' if player_id
                     else ' maxlength="120" dir="auto"')
             hint = "مثال: 5123456789" if player_id else label
@@ -812,7 +822,7 @@ def _game(ctx: dict, cat: dict, money, selected: int | None, saved: list[dict] |
       <div class="tags">{tags}<span class="tag">{icon("box")}{packs_word(len(products))}</span></div></div>
   </div>
   <form class="buy" data-buy novalidate>
-    <section class="step"><h2 class="step__t"><span class="step__n"></span>{"اختر الهدية" if friend else "اختر الباقة"}</h2>
+    <section class="step"><h2 class="step__t"><span class="step__n"></span>{"اختر الهيبة" if friend else "اختر الباقة"}</h2>
       <div class="packs{" packs--cards" if cards else ""}" role="radiogroup" aria-label="الباقات">{packs}</div>{f'<div class="qty-under">{qty}</div>' if place == "packs" else ""}</section>
     {qty_step}
     {data_step}
