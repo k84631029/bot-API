@@ -367,7 +367,15 @@ async def test_footer_and_privacy_page(env):  # noqa: F811
     assert 'class="sf__mark' in home and 'class="foot"' not in home  # the store's name across the home page only
     assert 'class="sf__mark' not in (await site.get("/games", me)).body.decode()
     account = (await site.get("/account", me)).body.decode()
-    assert 'href="/account">حسابي</a>' in account
+    assert '<span>حسابي</span></a>' in account.split('<footer class="sf">')[1]
+    foot = home.split('<footer class="sf">')[1]  # four groups, each a button that opens its links
+    assert foot.count('<details class="sf__dd" name="sfdd">') == 4
+    for group, links in (("المتجر", ("/games", "/cart", "/orders")), ("حسابي", ("/account", "/wallet", "/statement")),
+                         ("المساعدة", ("/support", "/v")), ("السياسات", ("/terms", "/refund", "/privacy"))):
+        menu = foot.split(f'<span class="sf__ddt">{group}</span>')[1].split("</details>")[0]
+        assert all(f'href="{h}"' in menu for h in links), group
+    guest = (await site.get("/login", "")).body.decode().split('<footer class="sf">')[1]
+    assert 'href="/login">' in guest.split('<span class="sf__ddt">حسابي</span>')[1].split("</details>")[0]
     for path in ("/cart", "/wallet"):  # the payment steps stay clear
         assert '<footer class="sf">' not in (await site.get(path, me)).body.decode(), path
     r = await site.get("/privacy")

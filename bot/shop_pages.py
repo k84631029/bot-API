@@ -84,6 +84,7 @@ _ICONS = {
     "clock": '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
     "alert": '<path d="M12 9v4M12 17h.01"/><path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/>',
     "chat": '<path d="M7.9 20A9 9 0 1 0 4 16.1L2 22Z"/>',
+    "doc": '<path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5M9 13h6M9 17h4"/>',
     "receipt": '<path d="M5 21V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v16l-3-2-2 2-2-2-2 2-2-2-3 2"/><path d="M9 8h6M9 12h6"/>',
     "down": '<path d="M12 5v14M6 13l6 6 6-6"/>',
     "up": '<path d="M12 19V5M6 11l6-6 6 6"/>',
@@ -173,11 +174,14 @@ def split_amount(name: str) -> tuple[str, str]:
 
 
 # -- layout -------------------------------------------------------------------------------
-FOOT_COLS = (
-    ("المتجر", (("/games", "كل الألعاب"), ("/cart", "السلة"), ("/orders", "طلباتي"))),
-    ("حسابي", (("ACCOUNT", "حسابي"), ("/wallet", "شحن الرصيد"), ("/statement", "كشف الحساب"))),
-    ("المساعدة", (("/support", "الدعم والأسئلة"), ("/v", "تحقق من إيصال"), ("BOT", "البوت في تيليجرام"))),
-    ("السياسات", (("/terms", "الشروط والأحكام"), ("/refund", "سياسة الاسترداد"), ("/privacy", "سياسة الخصوصية"))),
+FOOT_COLS = (  # (group, its icon, its links): each group is a button that opens a small menu
+    ("المتجر", "gamepad", (("/games", "كل الألعاب", "apps"), ("/cart", "السلة", "bag"), ("/orders", "طلباتي", "box"))),
+    ("حسابي", "user", (("ACCOUNT", "حسابي", "user"), ("/wallet", "شحن الرصيد", "wallet"),
+                       ("/statement", "كشف الحساب", "card"))),
+    ("المساعدة", "headset", (("/support", "الدعم والأسئلة", "headset"), ("/v", "تحقق من إيصال", "receipt"),
+                             ("BOT", "البوت في تيليجرام", "send"))),
+    ("السياسات", "shield", (("/terms", "الشروط والأحكام", "doc"), ("/refund", "سياسة الاسترداد", "undo"),
+                            ("/privacy", "سياسة الخصوصية", "lock"))),
 )
 PAY_METHODS = ("مدى", "Apple Pay", "فيزا", "ماستركارد")
 _WAVES = ('<svg class="sf__waves" viewBox="0 24 150 28" preserveAspectRatio="none" aria-hidden="true" focusable="false">'
@@ -193,10 +197,10 @@ def site_foot(ctx: dict, big: bool = False) -> str:
     talk = "".join(
         f'<a class="sf__btn sf__btn--{cls}" href="{esc(href)}" target="_blank" rel="noopener">{icon(ic)}<span>{label}</span></a>'
         for href, cls, ic, label in ((link, "tg", "send", "تيليجرام"), (wa, "wa", "chat", "واتساب")) if href)
-    cols = []
-    for title, items in FOOT_COLS:
+    groups = []
+    for title, ic, items in FOOT_COLS:
         rows = []
-        for href, text in items:
+        for href, text, row_ic in items:
             if href == "ACCOUNT":
                 href = "/account" if ctx.get("user") else "/login"
             elif href == "BOT":
@@ -204,8 +208,10 @@ def site_foot(ctx: dict, big: bool = False) -> str:
                     continue
                 href = f"https://t.me/{bot}"
             away = ' target="_blank" rel="noopener"' if href.startswith("https://") else ""
-            rows.append(f'<a href="{esc(href)}"{away}>{text}</a>')
-        cols.append(f'<nav class="sf__col" aria-label="{title}"><h2>{title}</h2>{"".join(rows)}</nav>')
+            rows.append(f'<a href="{esc(href)}"{away}>{icon(row_ic)}<span>{text}</span></a>')
+        groups.append(f'<details class="sf__dd" name="sfdd"><summary class="sf__ddbtn">'
+                      f'<span class="sf__ddic">{icon(ic)}</span><span class="sf__ddt">{title}</span>{icon("chevron")}</summary>'
+                      f'<nav class="sf__menu" aria-label="{title}">{"".join(rows)}</nav></details>')
     pays = "".join(f'<li dir="auto">{m}</li>' for m in PAY_METHODS)
     mark = (f'<p class="sf__mark{" sf__mark--latin" if store.isascii() else ""}" aria-hidden="true">'
             f'<span data-fit dir="auto">{esc(store)}</span></p>') if big else ""
@@ -214,7 +220,7 @@ def site_foot(ctx: dict, big: bool = False) -> str:
     <section class="sf__help"><span class="sf__help-ic">{icon("headset")}</span>
       <div class="sf__help-t"><b>تحتاج مساعدة؟</b><small>كلمنا ونرد عليك بأسرع وقت</small></div>
       {f'<div class="sf__talk">{talk}</div>' if talk else ""}</section>
-    <div class="sf__cols">{"".join(cols)}</div>
+    <div class="sf__dds">{"".join(groups)}</div>
   </div>
   <div class="sf__end"><ul class="sf__pays" aria-label="طرق الدفع">{pays}</ul>
     <small>© <bdi dir="ltr">{datetime.now(RIYADH).year}</bdi> <bdi>{esc(store)}</bdi>، جميع الحقوق محفوظة</small></div>

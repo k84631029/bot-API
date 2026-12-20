@@ -232,11 +232,37 @@ body:has(>.sf)>main{flex:1 0 auto}
 .sf__btn .ic{width:19px;height:19px}
 .sf__btn--tg{background:#1877B0}
 .sf__btn--wa{background:#11823B}
-.sf__cols{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px 16px;margin-top:22px}
-.sf__col h2{margin:0 0 2px;color:var(--primary);font:700 14px/22px var(--f-head)}
-.sf__col a{display:flex;align-items:center;width:fit-content;min-height:40px;color:var(--ink-2);font-size:14px;line-height:20px;
-  background:linear-gradient(var(--primary),var(--primary)) 100% 80%/0 1.5px no-repeat;transition:color .2s,background-size .3s var(--ease)}
-.sf__col a:hover{color:var(--ink);background-size:100% 1.5px}
+/* the link groups: a button each, opening a small menu (down, or up when there is no room below) */
+.sf__dds{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin-top:16px}
+.sf__dd{position:relative}
+.sf__dd[open]{z-index:6}
+.sf__ddbtn{display:flex;align-items:center;gap:10px;height:56px;padding:0 10px 0 12px;border:1px solid var(--line-2);border-radius:16px;
+  background:var(--sunk);color:var(--ink);font:700 15px/1 var(--f-text);list-style:none;cursor:pointer;user-select:none;
+  transition:border-color .15s,background-color .15s}
+.sf__ddbtn::-webkit-details-marker{display:none}
+.sf__ddbtn:hover{border-color:#5A4836}
+.sf__ddbtn:active{background:#30261F}
+.sf__ddic{width:34px;height:34px;flex:none;display:grid;place-items:center;border-radius:11px;background:var(--primary-tint);color:var(--primary)}
+.sf__ddic .ic{width:18px;height:18px}
+.sf__ddt{flex:1;min-width:0}
+.sf__ddbtn>.ic{width:16px;height:16px;color:var(--muted);transform:rotate(90deg);transition:transform .2s var(--ease)}
+.sf__dd[open]>.sf__ddbtn{border-color:var(--primary);background:#30261F}
+.sf__dd[open]>.sf__ddbtn>.ic{color:var(--primary);transform:rotate(-90deg)}
+.sf__menu{position:absolute;top:calc(100% + 8px);inset-inline-start:0;width:max(100%,218px);padding:6px;border:1px solid var(--line-2);
+  border-radius:16px;background:#261F1A;box-shadow:0 22px 44px -14px rgba(0,0,0,.8),0 0 0 1px rgba(0,0,0,.25);transform-origin:top center}
+.sf__dd:nth-child(even) .sf__menu{inset-inline-start:auto;inset-inline-end:0}
+.sf__dd--up .sf__menu{top:auto;bottom:calc(100% + 8px);transform-origin:bottom center}
+.sf__dd[open] .sf__menu{animation:sfmenu .16s var(--ease)}
+@keyframes sfmenu{from{opacity:0;transform:translateY(-4px) scale(.97)}}
+.sf__dd--up[open] .sf__menu{animation-name:sfmenuup}
+@keyframes sfmenuup{from{opacity:0;transform:translateY(4px) scale(.97)}}
+.sf__menu a{display:flex;align-items:center;gap:10px;min-height:46px;padding:0 12px;border-radius:11px;color:var(--ink-2);
+  font-size:15px;line-height:20px;transition:background-color .12s,color .12s}
+.sf__menu a .ic{width:18px;height:18px;flex:none;color:var(--muted);transition:color .12s}
+.sf__menu a:hover,.sf__menu a:focus-visible{background:var(--sunk);color:var(--ink)}
+.sf__menu a:hover .ic,.sf__menu a:focus-visible .ic{color:var(--primary)}
+.sf__menu a[aria-current=page]{color:var(--primary)}
+.sf__menu a[aria-current=page] .ic{color:var(--primary)}
 .sf__end{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px 16px;margin-top:20px;padding-top:16px;
   border-top:1px solid var(--line);color:var(--muted);font-size:13px;line-height:20px}
 .sf__pays{display:flex;flex-wrap:wrap;gap:6px;margin:0;padding:0;list-style:none}
@@ -250,10 +276,12 @@ body:has(>.sf)>main{flex:1 0 auto}
   .sf__waves{height:76px}
   .sf__body{padding:12px 0 32px}
   .sf__top{display:grid;grid-template-columns:minmax(0,380px) 1fr;align-items:start;gap:56px}
-  .sf__cols{grid-template-columns:repeat(4,minmax(0,1fr));margin-top:4px}
+  .sf__dds{grid-template-columns:repeat(4,minmax(0,1fr));margin-top:0}
+  .sf__dd:nth-child(even) .sf__menu{inset-inline-start:0;inset-inline-end:auto}
+  .sf__dd:nth-child(n+3) .sf__menu{inset-inline-start:auto;inset-inline-end:0}
   .sf__end{margin-top:28px}
 }
-@media (prefers-reduced-motion:reduce){.sf__waves use,.sf__help-ic::after{animation:none}}
+@media (prefers-reduced-motion:reduce){.sf__waves use,.sf__help-ic::after,.sf__dd[open] .sf__menu{animation:none}.sf__ddbtn>.ic{transition:none}}
 .badge{display:inline-flex;align-items:center;gap:4px;height:26px;padding:0 10px;border-radius:var(--r-pill);font:700 12px/1 var(--f-text);white-space:nowrap}
 .badge .ic{width:14px;height:14px}
 .badge--gold{background:var(--accent-tint);color:var(--warn)}
@@ -1185,6 +1213,49 @@ APP_JS = r"""
   if (sf && "IntersectionObserver" in window) {
     sf.classList.add("sf--idle");
     new IntersectionObserver(function (es) { sf.classList.toggle("sf--idle", !es[0].isIntersecting); }).observe(sf);
+  }
+
+  // the footer's groups: one menu open at a time, upward when there is no room under it,
+  // closed by a tap outside or Escape, arrows move through its links
+  var dds = [].slice.call(document.querySelectorAll(".sf__dd"));
+  if (dds.length) {
+    var here = location.pathname.replace(/\/+$/, "") || "/";
+    var bar = document.querySelector(".tabbar");
+    var place = function (d) {
+      var r = d.getBoundingClientRect(), need = d.querySelectorAll(".sf__menu a").length * 46 + 28;
+      var floor = bar && bar.getClientRects().length ? bar.getBoundingClientRect().top : window.innerHeight;  // above the phone's tab bar
+      d.classList.toggle("sf__dd--up", floor - r.bottom < need && r.top > need);
+    };
+    dds.forEach(function (d) {
+      d.querySelectorAll(".sf__menu a").forEach(function (a) {
+        if (a.getAttribute("href") === here) a.setAttribute("aria-current", "page");
+      });
+      d.querySelector("summary").addEventListener("click", function () { if (!d.open) place(d); });
+      d.addEventListener("toggle", function () {
+        if (d.open) dds.forEach(function (o) { if (o !== d) o.open = false; });
+      });
+      d.addEventListener("keydown", function (e) {
+        if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
+        var items = [].slice.call(d.querySelectorAll(".sf__menu a"));
+        if (!items.length) return;
+        e.preventDefault();
+        if (!d.open) { place(d); d.open = true; }
+        var i = items.indexOf(document.activeElement);
+        i = e.key === "ArrowDown" ? (i + 1) % items.length : (i <= 0 ? items.length - 1 : i - 1);
+        items[i].focus();
+      });
+    });
+    document.addEventListener("click", function (e) {
+      dds.forEach(function (d) { if (d.open && !d.contains(e.target)) d.open = false; });
+    });
+    document.addEventListener("keydown", function (e) {
+      if (e.key !== "Escape") return;
+      dds.forEach(function (d) {
+        if (!d.open) return;
+        d.open = false;
+        d.querySelector("summary").focus();
+      });
+    });
   }
 
   // game page: pick a package, fill the ID, buy or add to the cart
