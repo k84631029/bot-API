@@ -263,14 +263,31 @@ body:has(>.sf)>main{flex:1 0 auto}
 .sf__menu a:hover .ic,.sf__menu a:focus-visible .ic{color:var(--primary)}
 .sf__menu a[aria-current=page]{color:var(--primary)}
 .sf__menu a[aria-current=page] .ic{color:var(--primary)}
-.sf__end{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px 16px;margin-top:20px;padding-top:16px;
+/* the end: the ways to pay in a glass dock (the wallet first, hopping now and then), then the rights */
+.sf__end{display:grid;justify-items:center;gap:14px;margin-top:24px;padding-top:22px;border-top:1px solid var(--line);text-align:center}
+.sf__pay-h{margin:0;color:var(--ink-2);font:700 15px/22px var(--f-head)}
+.sf__dock{display:flex;align-items:flex-end;gap:8px;margin:0;padding:12px 12px 10px;list-style:none;border:1px solid rgba(255,232,206,.14);
+  border-radius:24px;background:linear-gradient(180deg,rgba(255,240,224,.08),rgba(255,240,224,.03));
+  box-shadow:inset 0 1px 0 rgba(255,240,224,.1),0 22px 40px -22px rgba(0,0,0,.9)}
+.sf__dock li{display:grid;justify-items:center;gap:6px;width:58px}
+.sf__tile{width:56px;height:56px;display:grid;place-items:center;border-radius:16px;background:#FFFCF8;color:#2A1B10;
+  box-shadow:0 10px 16px -10px rgba(0,0,0,.8);transform-origin:50% 100%;transition:transform .25s var(--ease)}
+.sf__tile svg{width:28px;height:28px}
+.sf__dock .is-wallet .sf__tile{background:linear-gradient(140deg,#E8A46E,#A85C2C);color:#1E120A;animation:sfhop 5s var(--ease) infinite}
+@keyframes sfhop{0%,82%,100%{transform:none}88%{transform:translateY(-8px)}94%{transform:translateY(-2px)}}
+.sf__tl{color:var(--ink-2);font:600 12px/16px var(--f-text);white-space:nowrap}
+@media (hover:hover){
+  .sf__dock li:hover .sf__tile{transform:translateY(-8px) scale(1.18)}
+  .sf__dock li:hover+li .sf__tile,.sf__dock li:has(+li:hover) .sf__tile{transform:translateY(-3px) scale(1.07)}
+}
+.sf__note{display:flex;align-items:center;justify-content:center;gap:7px;margin:0;color:var(--muted);font-size:13px;line-height:20px}
+.sf__note .ic{width:15px;height:15px;flex:none;color:var(--primary)}
+.sf__copy{display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:4px 10px;width:100%;margin:4px 0 0;padding-top:16px;
   border-top:1px solid var(--line);color:var(--muted);font-size:13px;line-height:20px}
-.sf__pays{display:flex;flex-wrap:wrap;gap:6px;margin:0;padding:0;list-style:none}
-.sf__pays li{padding:3px 10px;border:1px solid var(--line-2);border-radius:8px;color:var(--ink-2);font:600 12px/20px var(--f-text)}
-.sf__mark{width:100%;margin:26px 0 -8px;overflow:hidden;text-align:center;line-height:0}
-.sf__mark span{display:inline-block;white-space:nowrap;font:700 64px/1.1 var(--f-head);color:var(--line-2);user-select:none}
-.sf__mark--latin span{letter-spacing:-.04em;line-height:.9}
-.sf--idle .sf__waves use,.sf--idle .sf__help-ic::after{animation-play-state:paused}
+.sf__copy span::before{content:"";display:inline-block;width:1px;height:12px;margin-inline-end:10px;background:var(--line-2);vertical-align:-1px}
+@media (max-width:379px){.sf__dock{gap:6px;padding:10px 10px 8px}.sf__dock li{width:52px}.sf__tile{width:50px;height:50px;border-radius:14px}
+  .sf__tile svg{width:25px;height:25px}.sf__tl{font-size:11px}}
+.sf--idle .sf__waves use,.sf--idle .sf__help-ic::after,.sf--idle .sf__dock .sf__tile{animation-play-state:paused}
 @media (min-width:960px){
   .sf{margin-top:56px}
   .sf__waves{height:76px}
@@ -279,9 +296,14 @@ body:has(>.sf)>main{flex:1 0 auto}
   .sf__dds{grid-template-columns:repeat(4,minmax(0,1fr));margin-top:0}
   .sf__dd:nth-child(even) .sf__menu{inset-inline-start:0;inset-inline-end:auto}
   .sf__dd:nth-child(n+3) .sf__menu{inset-inline-start:auto;inset-inline-end:0}
-  .sf__end{margin-top:28px}
+  .sf__end{margin-top:30px}
+  .sf__dock{gap:14px;padding:14px 18px 12px}
+  .sf__dock li{width:76px}
+  .sf__tile{width:66px;height:66px;border-radius:18px}
+  .sf__tile svg{width:32px;height:32px}
+  .sf__tl{font-size:13px}
 }
-@media (prefers-reduced-motion:reduce){.sf__waves use,.sf__help-ic::after,.sf__dd[open] .sf__menu{animation:none}.sf__ddbtn>.ic{transition:none}}
+@media (prefers-reduced-motion:reduce){.sf__waves use,.sf__help-ic::after,.sf__dd[open] .sf__menu,.sf__dock .sf__tile{animation:none}.sf__ddbtn>.ic,.sf__tile{transition:none}}
 .badge{display:inline-flex;align-items:center;gap:4px;height:26px;padding:0 10px;border-radius:var(--r-pill);font:700 12px/1 var(--f-text);white-space:nowrap}
 .badge .ic{width:14px;height:14px}
 .badge--gold{background:var(--accent-tint);color:var(--warn)}
@@ -1193,20 +1215,6 @@ APP_JS = r"""
       document.querySelectorAll("[data-search-hide]").forEach(function (el) { el.hidden = !!q; });
     });
   });
-
-  // the store's name across the foot of the home page, sized to fit its width exactly
-  var mark = document.querySelector("[data-fit]");
-  if (mark && window.ResizeObserver) {
-    var fit = function () {
-      var box = mark.parentElement;
-      mark.style.fontSize = "100px";
-      var natural = mark.offsetWidth;
-      if (natural > 0) mark.style.fontSize = Math.min(220, (100 * box.clientWidth) / natural) + "px";
-    };
-    fit();
-    if (document.fonts && document.fonts.ready) document.fonts.ready.then(fit);
-    new ResizeObserver(fit).observe(mark.parentElement);
-  }
 
   // the footer's waves move only while it is on screen
   var sf = document.querySelector(".sf");

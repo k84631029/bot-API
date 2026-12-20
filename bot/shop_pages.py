@@ -183,14 +183,32 @@ FOOT_COLS = (  # (group, its icon, its links): each group is a button that opens
     ("السياسات", "shield", (("/terms", "الشروط والأحكام", "doc"), ("/refund", "سياسة الاسترداد", "undo"),
                             ("/privacy", "سياسة الخصوصية", "lock"))),
 )
-PAY_METHODS = ("مدى", "Apple Pay", "فيزا", "ماستركارد")
+# ways to pay at the foot of the pages; their icons are from Flowbite Icons (MIT License, (c) 2024 Themesberg)
+_FB = '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" focusable="false">{}</svg>'
+PAY_METHODS = (
+    ("المحفظة", "wallet", _FB.format(
+        '<path fill-rule="evenodd" d="M12 14a3 3 0 0 1 3-3h4a2 2 0 0 1 2 2v2a2 2 0 0 1-2 2h-4a3 3 0 0 1-3-3Zm3-1a1 1 0 1 0 0 2h4v-2h-4Z" clip-rule="evenodd"/>'
+        '<path fill-rule="evenodd" d="M12.293 3.293a1 1 0 0 1 1.414 0L16.414 6h-2.828l-1.293-1.293a1 1 0 0 1 0-1.414ZM12.414 6 9.707 3.293a1 1 0 0 0-1.414 0L5.586 6h6.828ZM4.586 7l-.056.055A2 2 0 0 0 3 9v10a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2h-4a5 5 0 0 1 0-10h4a2 2 0 0 0-1.53-1.945L17.414 7H4.586Z" clip-rule="evenodd"/>')),
+    ("مدى", "card", _FB.format(
+        '<path fill-rule="evenodd" d="M4 5a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2H4Zm0 6h16v6H4v-6Z" clip-rule="evenodd"/>'
+        '<path fill-rule="evenodd" d="M5 14a1 1 0 0 1 1-1h2a1 1 0 1 1 0 2H6a1 1 0 0 1-1-1Zm5 0a1 1 0 0 1 1-1h5a1 1 0 1 1 0 2h-5a1 1 0 0 1-1-1Z" clip-rule="evenodd"/>')),
+    ("Apple Pay", "apple", _FB.format(
+        '<path d="M17.537 12.625a4.421 4.421 0 0 0 2.684 4.047 10.96 10.96 0 0 1-1.384 2.845c-.834 1.218-1.7 2.432-3.062 2.457-1.34.025-1.77-.794-3.3-.794-1.531 0-2.01.769-3.275.82-1.316.049-2.317-1.318-3.158-2.532-1.72-2.484-3.032-7.017-1.27-10.077A4.9 4.9 0 0 1 8.91 6.884c1.292-.025 2.51.869 3.3.869.789 0 2.27-1.075 3.828-.917a4.67 4.67 0 0 1 3.66 1.984 4.524 4.524 0 0 0-2.16 3.805m-2.52-7.432A4.4 4.4 0 0 0 16.06 2a4.482 4.482 0 0 0-2.945 1.516 4.185 4.185 0 0 0-1.061 3.093 3.708 3.708 0 0 0 2.967-1.416Z"/>')),
+    ("فيزا", "visa", _FB.format(
+        '<path fill-rule="evenodd" d="M2 6.3c0-1.1.9-2 2-2h16a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2v-12Zm12.5 3.2c.4 0 .8 0 1.1.2l-.1 1h-.1a2 2 0 0 0-1-.3c-.5 0-.7.3-.7.5s.2.3.7.5c.7.4 1 .8 1 1.3 0 1-.8 1.7-2.2 1.7-.6 0-1.1-.2-1.4-.3l.2-1h.1c.4.2.7.3 1.2.3.4 0 .8-.2.8-.5 0-.2-.2-.3-.7-.6-.5-.2-1.1-.6-1.1-1.3 0-.9 1-1.5 2.2-1.5Zm3.5 0h1l1 4.8h-1.2l-.2-.7H17l-.3.7h-1.3l1.9-4.4c.1-.3.3-.3.7-.3Zm-6.2 0h-1.3l-.8 4.8H11l.8-4.8Zm-4.5 3.3-.1-.7-.5-2.2c0-.3-.3-.3-.6-.4h-2v.1l1.2.5.1.2 1.1 4H8l2-4.7H8.7l-1.3 3.2Z" clip-rule="evenodd"/>')),
+    ("ماستركارد", "master", _FB.format(
+        '<path fill-rule="evenodd" d="M4 4a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V6a2 2 0 0 0-2-2H4Zm5.178 12.137a4.137 4.137 0 1 1 1.036-8.144A6.113 6.113 0 0 0 8.726 12c0 1.531.56 2.931 1.488 4.006a4.114 4.114 0 0 1-1.036.131ZM10.726 12c0-1.183.496-2.252 1.294-3.006A4.125 4.125 0 0 1 13.315 12a4.126 4.126 0 0 1-1.294 3.006A4.126 4.126 0 0 1 10.726 12Zm4.59 0a6.11 6.11 0 0 1-1.489 4.006 4.137 4.137 0 1 0 0-8.013A6.113 6.113 0 0 1 15.315 12Z" clip-rule="evenodd"/>')),
+)
+_FB_LOCK = ('<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" '
+            'stroke-linejoin="round" aria-hidden="true" focusable="false">'
+            '<path d="M12 14v3m-3-6V7a3 3 0 1 1 6 0v4m-8 0h10a1 1 0 0 1 1 1v7a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1v-7a1 1 0 0 1 1-1Z"/></svg>')
 _WAVES = ('<svg class="sf__waves" viewBox="0 24 150 28" preserveAspectRatio="none" aria-hidden="true" focusable="false">'
           '<defs><path id="sfw" d="M-160 44c30 0 58-18 88-18s58 18 88 18 58-18 88-18 58 18 88 18v44h-352z"/></defs><g>'
           '<use href="#sfw" x="48" y="0" fill="rgba(240,165,58,.16)"/><use href="#sfw" x="48" y="3" fill="rgba(226,150,95,.24)"/>'
           '<use href="#sfw" x="48" y="5" fill="rgba(226,150,95,.38)"/><use href="#sfw" x="48" y="7" fill="#1F1915"/></g></svg>')
 
 
-def site_foot(ctx: dict, big: bool = False) -> str:
+def site_foot(ctx: dict) -> str:
     """The foot of every page but the payment steps: gentle waves, help, the store's links and policies."""
     store, bot = ctx["store"], ctx.get("bot_username") or ""
     link, wa = ctx.get("support") or "", ctx.get("whatsapp") or ""
@@ -212,9 +230,10 @@ def site_foot(ctx: dict, big: bool = False) -> str:
         groups.append(f'<details class="sf__dd" name="sfdd"><summary class="sf__ddbtn">'
                       f'<span class="sf__ddic">{icon(ic)}</span><span class="sf__ddt">{title}</span>{icon("chevron")}</summary>'
                       f'<nav class="sf__menu" aria-label="{title}">{"".join(rows)}</nav></details>')
-    pays = "".join(f'<li dir="auto">{m}</li>' for m in PAY_METHODS)
-    mark = (f'<p class="sf__mark{" sf__mark--latin" if store.isascii() else ""}" aria-hidden="true">'
-            f'<span data-fit dir="auto">{esc(store)}</span></p>') if big else ""
+    pays = "".join(f'<li class="is-{key}"><span class="sf__tile">{svg}</span><span class="sf__tl" dir="auto">{name}</span></li>'
+                   for name, key, svg in PAY_METHODS)
+    owner = (f'<bdi dir="ltr">© {datetime.now(RIYADH).year} {esc(store)}</bdi>' if store.isascii()
+             else f'<bdi dir="ltr">© {datetime.now(RIYADH).year}</bdi> <bdi>{esc(store)}</bdi>')
     return f"""<footer class="sf">{_WAVES}<div class="sf__body"><div class="wrap">
   <div class="sf__top">
     <section class="sf__help"><span class="sf__help-ic">{icon("headset")}</span>
@@ -222,15 +241,16 @@ def site_foot(ctx: dict, big: bool = False) -> str:
       {f'<div class="sf__talk">{talk}</div>' if talk else ""}</section>
     <div class="sf__dds">{"".join(groups)}</div>
   </div>
-  <div class="sf__end"><ul class="sf__pays" aria-label="طرق الدفع">{pays}</ul>
-    <small>© <bdi dir="ltr">{datetime.now(RIYADH).year}</bdi> <bdi>{esc(store)}</bdi>، جميع الحقوق محفوظة</small></div>
-  {mark}
+  <section class="sf__end"><h2 class="sf__pay-h">طرق الدفع</h2>
+    <ul class="sf__dock" aria-label="طرق الدفع">{pays}</ul>
+    <p class="sf__note">{_FB_LOCK}<span>البطاقات عن طريق بوابة <bdi dir="ltr">EdfaPay</bdi>، والمحفظة من رصيدك في المتجر</span></p>
+    <p class="sf__copy">{owner}<span>جميع الحقوق محفوظة</span></p></section>
 </div></div></footer>"""
 
 
 def shell(ctx: dict, title: str, body: str, tab: str = "", extra_class: str = "", desc: str = "",
           foot: str = "small") -> str:
-    """foot: "small" (most pages), "big" (the home page, with the store's name across it), "" (none)."""
+    """foot: the shared footer on most pages; "" leaves it out (the cart and the payment steps)."""
     store = ctx["store"]
     # what a shared link shows in Telegram or WhatsApp under the title
     desc = desc or f"اشحن ألعابك من {store}: اختر الباقة، اكتب الآيدي، وادفع بمدى أو Apple Pay أو من رصيدك"
@@ -300,7 +320,7 @@ def shell(ctx: dict, title: str, body: str, tab: str = "", extra_class: str = ""
   </div>
 </header>
 <main id="main">{body}</main>
-{site_foot(ctx, foot == "big") if foot else ""}
+{site_foot(ctx) if foot else ""}
 <nav class="tabbar" aria-label="التنقل">{tabs}</nav>
 <div class="toast" role="status" aria-live="polite" data-toast></div>
 <script src="/s/app.js?v={ASSET_VERSION}" defer></script>

@@ -364,8 +364,10 @@ async def test_footer_and_privacy_page(env):  # noqa: F811
             assert href in page, (path, href)
         assert "تحتاج مساعدة؟" in page and "جميع الحقوق محفوظة" in page and "مدى" in page
     home = (await site.get("/", me)).body.decode()
-    assert 'class="sf__mark' in home and 'class="foot"' not in home  # the store's name across the home page only
-    assert 'class="sf__mark' not in (await site.get("/games", me)).body.decode()
+    assert 'class="sf__mark' not in home and 'class="foot"' not in home
+    end = home.split('<section class="sf__end">')[1]  # the ways to pay, the wallet first, then the rights
+    assert [n in end for n in ("المحفظة", "مدى", "Apple Pay", "فيزا", "ماستركارد")] == [True] * 5
+    assert end.index('class="is-wallet"') < end.index('class="is-card"') and 'class="sf__copy"' in end
     account = (await site.get("/account", me)).body.decode()
     assert '<span>حسابي</span></a>' in account.split('<footer class="sf">')[1]
     foot = home.split('<footer class="sf">')[1]  # four groups, each a button that opens its links
