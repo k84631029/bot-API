@@ -17,6 +17,7 @@ import json
 import logging
 import re
 import secrets
+import time
 import uuid
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
@@ -175,6 +176,7 @@ class ShopService:
         self.app = app
         self.checkout_limiter = RateLimiter(6)
         self.showcase = Showcase(repo, runtime)
+        self._nav: tuple[float, list[dict]] | None = None  # the side menu's games, kept a minute
         self.names = names or NameBook(repo, api)  # player names, kept 24 hours (names.py)
 
     # -- small helpers ----------------------------------------------------------
@@ -282,6 +284,16 @@ class ShopService:
                 "name_check": await self.runtime.name_check(cat.key),  # «تحقق من الاسم» in the sheet
             })
         return ordered(out, sc.get("cats"), key=lambda c: c["key"])
+
+    async def nav_games(self, n: int = 5) -> list[dict]:
+        """The first games in the owner's order, for the phone's side menu; kept a minute so every
+        page does not work out the whole catalogue."""
+        now = time.monotonic()
+        if self._nav is None or now - self._nav[0] > 60:
+            games = [{"key": c["key"], "name": c["name"], "image": c["image"]}
+                     for c in await self.categories() if c["products"]]
+            self._nav = (now, games)
+        return self._nav[1][:n]
 
     async def category(self, key: str) -> dict | None:
         return next((c for c in await self.categories() if c["key"] == key), None)

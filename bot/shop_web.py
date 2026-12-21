@@ -86,6 +86,8 @@ class _Shop(RequestHandler):
         self.limits = limits
         self.user = None
         self.logo = None
+        self.nav: list[dict] = []
+        self.xfer = False
 
     def set_default_headers(self) -> None:
         self.set_header("Cache-Control", "no-store")
@@ -106,6 +108,12 @@ class _Shop(RequestHandler):
         except Exception:
             log.exception("Logo lookup failed")
             self.logo = None
+        if self.request.method == "GET":  # pages: the side menu's games, and whether transfers are on
+            try:
+                self.nav = await self.shop.nav_games()
+                self.xfer = await self.shop.runtime.transfers_enabled()
+            except Exception:
+                log.exception("Side menu data failed")
 
     # -- helpers -------------------------------------------------------------------
     def ctx(self) -> dict:
@@ -114,7 +122,8 @@ class _Shop(RequestHandler):
             user = {"name": self.user.first_name, "balance_text": self.shop.money(self.user.balance)}
         return {"store": self.shop.store_name, "bot_username": self.shop.bot_username, "user": user,
                 "tg_login": getattr(self.shop, "tg_login", False), "logo": self.logo, "support": self._support(),
-                "whatsapp": whatsapp_url(getattr(self.shop.settings, "support_whatsapp", ""))}
+                "whatsapp": whatsapp_url(getattr(self.shop.settings, "support_whatsapp", "")), "nav": self.nav,
+                "xfer": self.xfer}
 
     def _support(self) -> str:
         """Where to talk to the store: SUPPORT_CONTACT if it is a Telegram account, else the bot."""

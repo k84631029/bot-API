@@ -59,6 +59,53 @@ p{margin:0}
 .brand__mark::after{content:"";position:absolute;inset:3px;border-radius:50%;border:1px solid rgba(255,236,214,.55)}
 .bar__end{display:flex;align-items:center;gap:8px}
 .topnav{display:none}
+/* the phone's side menu (☰ in the header, the cart stays in the bottom bar): it slides in from
+   the right over a dim page; ×, the dim area, Escape, a swipe right or a link close it. Wide screens
+   keep the header's links and cart, and no menu */
+.bar__menu{display:grid}
+.iconbtn.bar__cart{display:none}
+body.dw-lock{overflow:hidden}
+.drawer{position:fixed;inset:0;z-index:60}
+.drawer__dim{position:absolute;inset:0;background:rgba(8,6,5,.62);opacity:0;transition:opacity .22s var(--ease)}
+.drawer__panel{position:absolute;top:0;bottom:0;inset-inline-start:0;width:min(86vw,340px);display:flex;flex-direction:column;
+  background:var(--surface);border-inline-end:1px solid var(--line-2);box-shadow:24px 0 48px -24px rgba(0,0,0,.85);
+  transform:translateX(100%);transition:transform .26s var(--ease);outline:0}
+.drawer.is-open .drawer__dim{opacity:1}
+.drawer.is-open .drawer__panel{transform:none}
+.drawer__head{display:flex;align-items:center;justify-content:space-between;gap:12px;
+  padding:calc(10px + env(safe-area-inset-top)) 16px 10px;border-bottom:1px solid var(--line)}
+.drawer__head b{font-size:17px}
+.drawer__body{flex:1;overflow-y:auto;overscroll-behavior:contain;display:grid;gap:16px;align-content:start;
+  padding:14px 16px calc(22px + env(safe-area-inset-bottom))}
+.dw-who{display:flex;align-items:center;gap:12px;padding:12px;border-radius:var(--r-card);background:var(--sunk);border:1px solid var(--line-2)}
+.dw-who .who__av{width:44px;height:44px;font-size:16px;flex:none}
+.dw-who__t{flex:1;min-width:0;display:grid;line-height:22px}
+.dw-who__t b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.dw-who__t small{color:var(--muted);font-size:13px}
+.dw-who__t .num{color:var(--ink);font-weight:700}
+.dw-who>.ic{width:18px;height:18px;color:var(--muted);flex:none}
+.dw-acts{display:grid;grid-auto-flow:column;grid-auto-columns:1fr;gap:8px;margin-top:-6px}
+.dw-acts .btn{height:44px;font-size:15px;padding:0 10px}
+.dw-guest{display:grid;gap:10px;padding:14px;border-radius:var(--r-card);background:var(--sunk);border:1px solid var(--line-2)}
+.dw-guest p{color:var(--ink-2);font-size:14px;line-height:22px}
+.dw-sec{display:grid;gap:4px;padding-top:14px;border-top:1px solid var(--line)}
+.dw-sec h2{font-size:13px;font-weight:600;color:var(--muted);padding-inline:8px;margin-bottom:2px}
+.dw-sec ul{list-style:none;margin:0;padding:0;display:grid;gap:2px}
+.dw-game,.dw-link{display:flex;align-items:center;gap:12px;padding:0 8px;border-radius:14px;color:var(--ink);font-size:15px;font-weight:500}
+.dw-game{min-height:54px}
+.dw-game img,.dw-game__mark{width:40px;height:40px;border-radius:11px;object-fit:cover;flex:none}
+.dw-game__mark{display:grid;place-items:center;background:color-mix(in srgb,var(--c) 34%,var(--sunk));font-size:14px;font-weight:700}
+.dw-link{min-height:48px}
+.dw-link .ic{width:20px;height:20px;color:var(--muted);flex:none}
+.dw-game:active,.dw-link:active{background:var(--sunk)}
+@media (hover:hover){.dw-game:hover,.dw-link:hover{background:var(--sunk)}.dw-small a:hover{color:var(--ink)}}
+.dw-more{display:inline-flex;align-items:center;gap:4px;justify-self:start;padding:6px 8px;color:var(--primary);font-size:14px;font-weight:600}
+.dw-more .ic{width:16px;height:16px}
+.dw-small{display:flex;flex-wrap:wrap;gap:6px 16px;padding:14px 8px 0;border-top:1px solid var(--line);font-size:13px;line-height:22px;color:var(--muted)}
+.dw-out{display:flex;align-items:center;justify-content:center;gap:10px;height:46px;border-radius:var(--r-btn);
+  border:1px solid var(--line-2);background:none;color:var(--bad);font-weight:600;cursor:pointer}
+.dw-out .ic{width:20px;height:20px}
+@media (prefers-reduced-motion:reduce){.drawer__dim,.drawer__panel{transition:none}}
 .pill{display:inline-flex;align-items:center;gap:6px;height:40px;padding:0 14px;border-radius:var(--r-pill);
   border:1px solid var(--line-2);background:var(--surface);font:600 14px/1 var(--f-text);transition:border-color .15s}
 .pill:hover{border-color:var(--primary)}
@@ -1037,6 +1084,8 @@ span.rcpt__face{background:var(--c,#5B2B82);color:#fff}
   :root{--wrap:1120px;--tabbar:0px}
   body{padding-bottom:0}
   .tabbar{display:none}
+  .bar__menu,.drawer{display:none!important}
+  .iconbtn.bar__cart{display:grid}
   .bar__in{height:70px}
   .brand__logo{height:50px;max-width:280px}
   .topnav{display:flex;gap:4px;margin-inline-start:28px;margin-inline-end:auto}
@@ -1896,8 +1945,43 @@ APP_JS = r"""
     if (b) { e.preventDefault(); b.classList.toggle("bal--peek"); }
   });
 
-  var lo = document.querySelector("[data-logout]");
-  if (lo) lo.addEventListener("click", function () { api("/api/logout", {}).then(function () { location.href = "/"; }); });
+  document.querySelectorAll("[data-logout]").forEach(function (lo) {  // the account page's and the side menu's
+    lo.addEventListener("click", function () { api("/api/logout", {}).then(function () { location.href = "/"; }); });
+  });
+
+  // the phone's side menu (☰): from the right; ×, the dim area, Escape or a swipe right close it
+  var dw = document.querySelector("[data-drawer]"), dwOpen = document.querySelector("[data-drawer-open]");
+  if (dw && dwOpen) {
+    var dwPanel = dw.querySelector(".drawer__panel"), dwTimer = 0, dwX = null;
+    var openD = function () {
+      clearTimeout(dwTimer); dw.hidden = false; document.body.classList.add("dw-lock");
+      dwOpen.setAttribute("aria-expanded", "true");
+      requestAnimationFrame(function () { requestAnimationFrame(function () { dw.classList.add("is-open"); dwPanel.focus(); }); });
+    };
+    var closeD = function (quiet) {
+      dw.classList.remove("is-open"); document.body.classList.remove("dw-lock");
+      dwOpen.setAttribute("aria-expanded", "false");
+      dwTimer = setTimeout(function () { dw.hidden = true; }, 280);
+      if (!quiet) dwOpen.focus();
+    };
+    dwOpen.addEventListener("click", openD);
+    dw.addEventListener("click", function (e) { if (e.target.closest("[data-drawer-close]")) closeD(); });
+    document.addEventListener("keydown", function (e) {
+      if (dw.hidden) return;
+      if (e.key === "Escape") { closeD(); return; }
+      if (e.key !== "Tab") return;
+      var f = dwPanel.querySelectorAll("a[href],button:not([disabled])");
+      if (!f.length) return;
+      if (e.shiftKey && (document.activeElement === f[0] || document.activeElement === dwPanel)) { e.preventDefault(); f[f.length - 1].focus(); }
+      else if (!e.shiftKey && document.activeElement === f[f.length - 1]) { e.preventDefault(); f[0].focus(); }
+    });
+    dwPanel.addEventListener("touchstart", function (e) { dwX = e.touches[0].clientX; }, { passive: true });
+    dwPanel.addEventListener("touchend", function (e) {
+      if (dwX !== null && e.changedTouches[0].clientX - dwX > 70) closeD(true);
+      dwX = null;
+    }, { passive: true });
+    window.addEventListener("pageshow", function () { if (!dw.hidden) { closeD(true); dw.hidden = true; } });  // back to a page left open
+  }
 
   // waiting for a card checkout to be placed
   var w = document.querySelector("[data-wait]");

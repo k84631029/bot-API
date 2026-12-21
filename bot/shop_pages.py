@@ -85,6 +85,7 @@ _ICONS = {
     "check": '<path d="M5 12l5 5L20 7"/>',
     "eye": '<path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z"/><circle cx="12" cy="12" r="3"/>',
     "x": '<path d="M6 6l12 12M18 6L6 18"/>',
+    "menu": '<path d="M4 7h16M4 12h16M4 17h11"/>',
     "copy": '<rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/>',
     "clock": '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
     "alert": '<path d="M12 9v4M12 17h.01"/><path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/>',
@@ -292,6 +293,7 @@ def shell(ctx: dict, title: str, body: str, tab: str = "", extra_class: str = ""
     ])
     first = store.split()[0] if store.split() else "TR"
     mark = first[:2].upper() if first.isascii() else first[0]
+    drawer = _drawer(ctx)
     logo = ctx.get("logo")
     size = f' width="{logo["w"]}" height="{logo["h"]}"' if logo and logo["w"] and logo["h"] else ""
     brand = (f'<a class="brand brand--logo" href="/"><img class="brand__logo" src="{esc(logo["url"])}" alt="{esc(store)}"{size}></a>'
@@ -320,14 +322,16 @@ def shell(ctx: dict, title: str, body: str, tab: str = "", extra_class: str = ""
 <body class="{extra_class}">
 <header class="bar">
   <div class="wrap bar__in">
+    <button class="iconbtn bar__menu" type="button" data-drawer-open aria-controls="drawer" aria-expanded="false" aria-label="القائمة">{icon("menu")}</button>
     {brand}
     <nav class="topnav" aria-label="الأقسام">{topnav}</nav>
     <div class="bar__end">
       {account}
-      <a class="iconbtn" href="/cart" aria-label="السلة">{icon("bag")}<b class="count" data-cart-count hidden></b></a>
+      <a class="iconbtn bar__cart" href="/cart" aria-label="السلة">{icon("bag")}<b class="count" data-cart-count hidden></b></a>
     </div>
   </div>
 </header>
+{drawer}
 <main id="main">{body}</main>
 {site_foot(ctx) if foot else ""}
 <nav class="tabbar" aria-label="التنقل">{tabs}</nav>
@@ -335,6 +339,71 @@ def shell(ctx: dict, title: str, body: str, tab: str = "", extra_class: str = ""
 <script src="/s/app.js?v={ASSET_VERSION}" defer></script>
 </body>
 </html>"""
+
+
+# the phone's side menu (☰): what the bottom bar does not hold. Its games come from
+# shop.nav_games; the rest are the store's own pages, in groups split by a line.
+DRAWER_GROUPS = (
+    ("حسابي", (("/ids", "آيدياتي المحفوظة", "gamepad"), ("/statement", "كشف الحساب", "receipt"),
+               ("/transfers", "التحويلات", "swap"), ("/security", "الأمان والأجهزة", "shield"))),
+    ("المساعدة", (("/support", "الدعم والأسئلة", "headset"), ("/v", "تحقق من إيصال", "receipt"),
+                  ("BOT", "البوت في تيليجرام", "send"))),
+)
+DRAWER_SMALL = (("/terms", "الشروط والأحكام"), ("/refund", "سياسة الاسترداد"), ("/privacy", "سياسة الخصوصية"))
+
+
+def _drawer(ctx: dict) -> str:
+    """The side menu the ☰ in a phone's header opens (app.js): the account and its balance, the
+    first games, then the account's pages, help and the policies. Phones and tablets only."""
+    user, bot = ctx.get("user"), ctx.get("bot_username") or ""
+    if user:
+        name = user.get("name") or "حسابي"
+        who = (f'<a class="dw-who" href="/account"><span class="who__av" style="--c:{color_of(name.encode().hex())}">{esc(initials(name))}</span>'
+               f'<span class="dw-who__t"><b dir="auto">{esc(name)}</b><small>رصيدك <span class="num">{esc(user["balance_text"])}</span></small></span>'
+               f'{icon("chevron", "flip")}</a>'
+               f'<div class="dw-acts"><a class="btn btn--primary" href="/wallet">{icon("wallet")}شحن الرصيد</a>'
+               + (f'<a class="btn" href="/transfer">{icon("swap")}تحويل</a>' if ctx.get("xfer") else "") + '</div>')
+    else:
+        who = (f'<div class="dw-guest"><p>سجّل دخولك عشان تشوف رصيدك وطلباتك</p>'
+               f'<a class="btn btn--primary btn--block" href="/login">{icon("user")}سجّل دخول بتيليجرام</a></div>')
+    games = "".join(
+        f'<li><a class="dw-game" href="/c/{g["key"]}" style="--c:{color_of(g["key"])}">'
+        + (f'<img src="{esc(g["image"])}" alt="" loading="lazy">' if g.get("image")
+           else f'<span class="dw-game__mark" dir="ltr">{esc(initials(g["name"]))}</span>')
+        + f'<span dir="auto">{esc(g["name"])}</span></a></li>' for g in ctx.get("nav") or [])
+    games_sec = (f'<section class="dw-sec"><h2>ألعابنا</h2><ul class="dw-games" role="list">{games}</ul>'
+                 f'<a class="dw-more" href="/games">كل الألعاب{icon("chevron", "flip")}</a></section>') if games else ""
+    groups = ""
+    for title, links in DRAWER_GROUPS:
+        items = ""
+        for href, label, ic in links:
+            if href == "BOT":
+                if not bot:
+                    continue
+                href = f"https://t.me/{bot}"
+            elif href in ("/ids", "/statement", "/transfers", "/security") and not user:
+                continue
+            elif href == "/transfers" and not ctx.get("xfer"):
+                continue
+            away = ' target="_blank" rel="noopener"' if href.startswith("https://") else ""
+            items += f'<li><a class="dw-link" href="{esc(href)}"{away}>{icon(ic)}<span>{label}</span></a></li>'
+        if items:
+            groups += f'<section class="dw-sec"><h2>{title}</h2><ul role="list">{items}</ul></section>'
+    small = "".join(f'<a href="{href}">{label}</a>' for href, label in DRAWER_SMALL)
+    out = (f'<button class="dw-out" type="button" data-logout>{icon("logout")}تسجيل الخروج</button>' if user else "")
+    return f"""<div class="drawer" id="drawer" data-drawer hidden>
+  <div class="drawer__dim" data-drawer-close></div>
+  <aside class="drawer__panel" role="dialog" aria-modal="true" aria-label="القائمة" tabindex="-1">
+    <div class="drawer__head"><b>القائمة</b><button class="iconbtn" type="button" data-drawer-close aria-label="إغلاق">{icon("x")}</button></div>
+    <div class="drawer__body">
+      {who}
+      {games_sec}
+      {groups}
+      <nav class="dw-small" aria-label="السياسات">{small}</nav>
+      {out}
+    </div>
+  </aside>
+</div>"""
 
 
 def _head(title: str, more: str = "") -> str:
