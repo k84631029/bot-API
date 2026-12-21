@@ -11,14 +11,14 @@ from tests.test_bot_flow import CUSTOMER, OWNER, Harness
 
 
 def test_parse():
-    assert parse("/بحث 1652300694") == Query("id", "1652300694")
-    assert parse("/بحث ١٦٥٢٣٠٠٦٩٤") == Query("id", "1652300694")
+    assert parse("/بحث 123456789") == Query("id", "123456789")
+    assert parse("/بحث ١٢٣٤٥٦٧٨٩") == Query("id", "123456789")
     assert parse("/بحث @Sbras_1") == Query("username", "Sbras_1")
     assert parse("/بحث https://t.me/Sbras_1") == Query("username", "Sbras_1")
     assert parse("/بحث t.me/Sbras_1/") == Query("username", "Sbras_1")
     assert parse("/بحث") == Query("here")
     assert parse("/بحث -1001234567890") == Query("id", "-1001234567890")
-    assert parse("\u200f/بحث 1652300694") == Query("id", "1652300694")  # a direction mark from the keyboard
+    assert parse("\u200f/بحث 123456789") == Query("id", "123456789")  # a direction mark from the keyboard
     assert parse("/بحث @a") is None and parse("/بحث كلام") is None and parse("بحث 123456") is None
 
 

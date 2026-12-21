@@ -1,6 +1,6 @@
 """/بحث from the owner's own account: who is this ID or username.
 
-    /بحث 1652300694      /بحث @name      /بحث t.me/name
+    /بحث 123456789       /بحث @name      /بحث t.me/name
     /بحث                  (alone, inside a private chat: the person on the other side)
 
 The answer is what Telegram shows this account about them (name, usernames, bio,
@@ -34,7 +34,7 @@ _AR_DIGITS = str.maketrans("٠١٢٣٤٥٦٧٨٩۰۱۲۳۴۵۶۷۸۹", "01234567
 _USERNAME = re.compile(r"^[A-Za-z][A-Za-z0-9_]{3,31}$")
 _LINK = re.compile(r"^(?:https?://)?(?:t\.me|telegram\.me)/(?:s/)?([A-Za-z0-9_]+)/?$", re.I)
 USAGE = ("🔎 اكتب الآيدي أو المعرّف بعد /بحث:\n"
-         "/بحث 1652300694\n/بحث @username\n"
+         "/بحث 123456789\n/بحث @username\n"
          "أو اكتب /بحث لحاله داخل محادثة الشخص.")
 
 

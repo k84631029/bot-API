@@ -1,10 +1,10 @@
 """Everything that happens, one line each, in the server log (Render → Logs):
 
-    web 200 GET /games 14ms user=1652300694 ip=…    a page or API call on the website
-    bot user=1652300694 button p:18                   a tap in the bot
-    bot user=1652300694 text (10 chars)               a typed message (its text is not logged)
-    act user=1652300694 order_created …               what a customer did (also kept in Firestore)
-    owner 1652300694 own_create …                     what the owner did in the panel
+    web 200 GET /games 14ms user=123456789 ip=…     a page or API call on the website
+    bot user=123456789 button p:18                    a tap in the bot
+    bot user=123456789 text (10 chars)                a typed message (its text is not logged)
+    act user=123456789 order_created …                what a customer did (also kept in Firestore)
+    owner 123456789 own_create …                      what the owner did in the panel
     order 1a2b3c4d accept 60 UC 1.25                  an order's final result
 
 Never logged: the bot's secret webhook path, query strings (login links carry

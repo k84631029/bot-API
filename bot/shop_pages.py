@@ -1524,7 +1524,7 @@ def transfer_page(ctx: dict, user, info: dict, money, error: str = "", to: str =
         form = f"""
   <form class="xfer" action="/transfer/confirm" method="get" novalidate>
     <label class="field"><span>آيدي المستلم</span>
-      <input name="to" value="{esc(to)}" inputmode="numeric" dir="ltr" maxlength="15" autocomplete="off" placeholder="مثال: 1652300694"></label>
+      <input name="to" value="{esc(to)}" inputmode="numeric" dir="ltr" maxlength="15" autocomplete="off" placeholder="مثال: 123456789"></label>
     <p class="hint">{icon("user")}<span>يلقاه صاحبك في «حسابي» تحت رصيده، أو في «حسابي» في البوت</span></p>
     {recent}
     <label class="field"><span>المبلغ</span>

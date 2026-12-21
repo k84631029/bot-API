@@ -29,7 +29,7 @@ def test_numbers_and_input():
     assert clean_number("4831 2207 9512") == "483122079512"
     assert clean_number("٤٨٣١-٢٢٠٧-٩٥١٢") == "483122079512"
     assert clean_number("12345") is None and clean_number("4831 2207 951x") is None
-    assert clean_tg(" 1652300694 ") == 1652300694 and clean_tg("abc") is None and clean_tg("123") is None
+    assert clean_tg(" 123456789 ") == 123456789 and clean_tg("abc") is None and clean_tg("123") is None
 
 
 async def _paid_cart(site) -> tuple[str, str, object]:
