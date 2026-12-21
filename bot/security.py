@@ -84,9 +84,6 @@ class Crypto:
         except (ValueError, KeyError, InvalidTag) as exc:
             raise DecryptionError(f"Cannot decrypt field ({context})") from exc
 
-    def needs_rotation(self, token: str) -> bool:
-        return not token.startswith(f"{self._active}:")
-
     # -- hashing ----------------------------------------------------------
     def user_hash(self, telegram_id: int) -> str:
         return hmac.new(self._hmac_key, f"tg:{telegram_id}".encode(), hashlib.sha256).hexdigest()

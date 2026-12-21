@@ -3,6 +3,7 @@ agreement, timer), the page EdfaPay sends the customer back to, and the
 terms / refund policy. Everything the customer typed is escaped."""
 from __future__ import annotations
 
+import hashlib
 import html
 import re
 from datetime import datetime
@@ -22,6 +23,58 @@ _NAME_RE = re.compile(r"^[^\W\d_]+(?:[ '\-.][^\W\d_]+)*$")
 
 def esc(value) -> str:
     return html.escape(str(value), quote=True)
+
+
+# The payment pages' only script (served at /s/pay.js): no script is written into a page,
+# so their Content-Security-Policy allows scripts from this site alone.
+PAY_JS = """(function () {
+  // the invoice: the time left, and one tap on «إتمام الدفع»
+  var box = document.getElementById("timer"), go = document.getElementById("go"), f = document.getElementById("f");
+  if (box && go && f) {
+    var left = parseInt(box.getAttribute("data-left"), 10) || 0, el = document.getElementById("left");
+    var tick = function () {
+      if (left <= 0) {
+        el.textContent = "00:00"; box.className = "timer over"; box.firstChild.textContent = "⏱ انتهت المدة ";
+        go.disabled = true; go.textContent = "انتهت صلاحية الفاتورة"; return;
+      }
+      var m = Math.floor(left / 60), s = left % 60;
+      el.textContent = (m < 10 ? "0" : "") + m + ":" + (s < 10 ? "0" : "") + s; left--;
+      setTimeout(tick, 1000);
+    };
+    tick();
+    f.addEventListener("submit", function () { go.disabled = true; go.textContent = "جاري التحويل لصفحة الدفع..."; });
+  }
+  // back from paying: ask every 3 s until the payment is confirmed
+  var m = document.getElementById("m"), t = document.getElementById("t"), sp = document.getElementById("spin");
+  var url = m && m.getAttribute("data-state");
+  if (url && t && sp) {
+    var n = 0;
+    var check = function () {
+      n++;
+      fetch(url, { cache: "no-store" }).then(function (r) { return r.json(); }).then(function (d) {
+        if (d.status === "paid") {
+          sp.style.display = "none"; t.textContent = "✅ تم شحن محفظتك";
+          m.textContent = "انضاف " + d.amount + " ر.س لرصيدك، ووصلك إشعار في البوت"; return;
+        }
+        if (n < 40) setTimeout(check, 3000);
+        else {
+          sp.style.display = "none"; t.textContent = "⏳ التأكيد متأخر شوي";
+          m.textContent = "إذا تمت عملية الدفع ينشحن رصيدك تلقائياً ويوصلك إشعار في البوت";
+        }
+      }).catch(function () { if (n < 40) setTimeout(check, 3000); });
+    };
+    check();
+  }
+})();
+"""
+PAY_JS_VERSION = hashlib.sha1(PAY_JS.encode()).hexdigest()[:10]
+PAY_SCRIPT = f'<script src="/s/pay.js?v={PAY_JS_VERSION}" defer></script>'
+# Pages that only show text (the policies, the messages) and the invoice: styles are written
+# into the page, scripts come only from this site. No form-action: the invoice's form is sent
+# on to EdfaPay, which may pass the customer through its bank's pages.
+PAGE_CSP = ("default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; "
+            "font-src https://fonts.gstatic.com; script-src 'self'; connect-src 'self'; frame-ancestors 'none'; "
+            "base-uri 'none'; object-src 'none'")
 
 
 def short_amount(amount: Decimal) -> str:
@@ -111,23 +164,6 @@ def clean_email(raw: str) -> tuple[str, str]:
         return "", "اكتب إيميل صحيح، مثل name@gmail.com"
     local, _, domain = email.rpartition("@")
     return f"{local}@{domain.lower()}", ""
-
-
-def clean_phone(raw: str) -> tuple[str, str]:
-    """A Saudi mobile in international form (+9665XXXXXXXX), or another
-    country's number written with its code (+XXXXXXXXXX)."""
-    phone = re.sub(r"[\s\-()]", "", (raw or "").translate(_AR_DIGITS))
-    if phone.startswith("00"):
-        phone = "+" + phone[2:]
-    if re.fullmatch(r"05\d{8}", phone):
-        return "+966" + phone[1:], ""
-    if re.fullmatch(r"5\d{8}", phone):
-        return "+966" + phone, ""
-    if re.fullmatch(r"\+?9665\d{8}", phone):
-        return "+" + phone.lstrip("+"), ""
-    if re.fullmatch(r"\+[1-9]\d{7,14}", phone) and not phone.startswith("+966"):
-        return phone, ""
-    return "", "اكتب رقم جوال صحيح، مثل 05xxxxxxxx (أو رقمك الدولي مع + ورمز الدولة)"
 
 
 # -- layout -------------------------------------------------------------------
@@ -250,7 +286,7 @@ def invoice_page(*, topup_id: str, amount: Decimal, seconds_left: int, store: st
 <div class="muted">{kind}</div>
 {listed}
 <div class="amount">{esc(amount.quantize(CENT))} ر.س</div>
-<div class="timer" id="timer">⏱ متبقي <span id="left">--:--</span></div>
+<div class="timer" id="timer" data-left="{max(0, int(seconds_left))}">⏱ متبقي <span id="left">--:--</span></div>
 {err}
 <form method="post" action="/p/{esc(topup_id)}/pay" id="f">
   <label class="f" for="name">الاسم</label>
@@ -272,20 +308,7 @@ def invoice_page(*, topup_id: str, amount: Decimal, seconds_left: int, store: st
 </form>
 <div class="note">الدفع عبر EdfaPay: مدى · Apple Pay · فيزا · ماستركارد<br>
 {after}</div>
-<script>
-(function(){{
-  var left={max(0, int(seconds_left))},el=document.getElementById("left"),box=document.getElementById("timer"),
-      go=document.getElementById("go"),f=document.getElementById("f");
-  function tick(){{
-    if(left<=0){{el.textContent="00:00";box.className="timer over";box.firstChild.textContent="⏱ انتهت المدة ";
-      go.disabled=true;go.textContent="انتهت صلاحية الفاتورة";return;}}
-    var m=Math.floor(left/60),s=left%60;el.textContent=(m<10?"0":"")+m+":"+(s<10?"0":"")+s;left--;
-    setTimeout(tick,1000);
-  }}
-  tick();
-  f.addEventListener("submit",function(){{go.disabled=true;go.textContent="جاري التحويل لصفحة الدفع...";}});
-}})();
-</script>"""
+{PAY_SCRIPT}"""
     return page(item, body, store)
 
 
@@ -322,23 +345,9 @@ def waiting_page(topup_id: str, bot_username: str, store: str = "") -> str:
     body = f"""
 <div class="spin" id="spin"></div>
 <h1 class="center" id="t">⏳ جاري التأكيد...</h1>
-<p class="center muted" id="m" style="line-height:1.8">نتأكد من عملية الدفع، لحظات بس</p>
+<p class="center muted" id="m" style="line-height:1.8" data-state="/p/{esc(topup_id)}/state">نتأكد من عملية الدفع، لحظات بس</p>
 {_back(bot_username)}
-<script>
-(function(){{
-  var n=0,t=document.getElementById("t"),m=document.getElementById("m"),sp=document.getElementById("spin");
-  function check(){{
-    n++;
-    fetch("/p/{esc(topup_id)}/state",{{cache:"no-store"}}).then(function(r){{return r.json();}}).then(function(d){{
-      if(d.status==="paid"){{sp.style.display="none";t.textContent="✅ تم شحن محفظتك";
-        m.textContent="انضاف "+d.amount+" ر.س لرصيدك، ووصلك إشعار في البوت";return;}}
-      if(n<40){{setTimeout(check,3000);}}else{{sp.style.display="none";t.textContent="⏳ التأكيد متأخر شوي";
-        m.textContent="إذا تمت عملية الدفع ينشحن رصيدك تلقائياً ويوصلك إشعار في البوت";}}
-    }}).catch(function(){{if(n<40)setTimeout(check,3000);}});
-  }}
-  check();
-}})();
-</script>"""
+{PAY_SCRIPT}"""
     return page("جاري التأكيد", body, store)
 
 

@@ -13,29 +13,8 @@ from .money import InvalidAmount, to_decimal
 
 log = logging.getLogger(__name__)
 
-# Errors that mean "the order was definitely NOT created".
-ORDER_ERROR_CODES = {
-    100: "Insufficient balance",
-    105: "Quantity not available",
-    106: "Quantity not allowed",
-    107: "Player ID blocked",
-    108: "2FA required",
-    109: "Product deleted or not found",
-    110: "Product not available now",
-    111: "Try again after 1 minute",
-    112: "Quantity is too small",
-    113: "Quantity is too large",
-    114: "Unknown error",
-    500: "Unknown error",
-}
-PUBLIC_ERROR_CODES = {
-    120: "Api Token is required!",
-    121: "Token error",
-    122: "Not allowed to use API",
-    123: "IP not allowed",
-    130: "The site is under maintenance",
-}
-# Errors the owner must hear about (configuration / provider-side problems).
+# Errors the owner must hear about (configuration / provider-side problems): 100 the store's
+# balance there is too low; 120-123 the API token or the server's IP; 130 their maintenance.
 OWNER_ALERT_CODES = {100, 120, 121, 122, 123, 130}
 
 

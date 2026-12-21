@@ -533,7 +533,8 @@ class QuoteApi(_Api):
         if data is None:
             return
         try:
-            quote = await self.shop.quote(data.get("items"), with_names=bool(data.get("names")))
+            # names only for a signed-in customer: a visitor must not look up who is behind an ID
+            quote = await self.shop.quote(data.get("items"), with_names=bool(data.get("names")) and self.user is not None)
         except ShopError as exc:
             return self.json({"error": str(exc)}, 400)
         except (G4SError, G4SUnavailable):
@@ -570,16 +571,14 @@ class LoginStartApi(_Api):
         if tg_id is None:
             return self.json({"error": "اكتب ايدي تيليجرام أرقام فقط"}, 400)
         state, seconds = await self.shop.send_code(tg_id)
-        bot = f"@{self.shop.bot_username}" if self.shop.bot_username else "البوت"
+        # No account, a banned one or a bot it can't reach get the same answer as a code sent,
+        # so the page never tells who is a customer; the code step says what to do if none came.
         errors = {
-            "no_account": f"ما لقينا حساب بهذا الآيدي. افتح {bot} واضغط /start أول",
-            "banned": "هذا الحساب موقوف",
             "wait": f"انتظر {seconds} ثانية قبل طلب كود جديد",
             "limit": "طلبت أكواد كثيرة. حاول بعد ساعة",
-            "unreachable": f"ما قدرنا نرسل لك. تأكد إنك ما حظرت {bot}",
         }
-        if state != "sent":
-            return self.json({"error": errors.get(state, "تعذّر الإرسال")}, 400)
+        if state in errors:
+            return self.json({"error": errors[state]}, 400)
         self.json({"ok": True})
 
 

@@ -1007,6 +1007,7 @@ def login(ctx: dict, next_url: str) -> str:
         <input name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="000000" required dir="ltr" class="code"></label>
       <p class="form-error" data-error role="alert"></p>
       <button class="btn btn--primary btn--block" type="submit">دخول</button>
+      <p class="muted auth__hint">ما وصلك كود؟ افتح البوت واضغط <bdi dir="ltr">/start</bdi>، وتأكد إن الآيدي صحيح وإنك ما حظرت البوت، وبعدها اضغط «كود جديد»</p>
       <div style="display:flex;justify-content:space-between">
         <button class="btn btn--quiet btn--sm" type="button" data-resend>كود جديد</button>
         <button class="btn btn--quiet btn--sm" type="button" data-change>تغيير الآيدي</button></div>
@@ -1014,6 +1015,28 @@ def login(ctx: dict, next_url: str) -> str:
   </div>
 </div>"""
     return shell(ctx, "تسجيل الدخول", body, "account")
+
+
+def switch_account(ctx: dict, current: tuple[str, int], new: tuple[str, int], token: str) -> str:
+    """A sign-in link from the bot for another account than the one signed in here: never
+    switched without asking (someone may have sent their own link, to have money paid into it)."""
+    body = f"""
+<div class="wrap page narrow">
+  <div class="auth rise">
+    <span class="auth__ic">{icon("user")}</span>
+    <div><h1>تبي تبدّل الحساب؟</h1>
+    <p class="muted">هذا رابط دخول لحساب ثاني غير اللي داخل فيه الحين</p></div>
+    <div class="auth__who">
+      <span>داخل الحين: <b dir="auto">{esc(current[0] or current[1])}</b> · <bdi dir="ltr">{esc(current[1])}</bdi></span>
+      <span>الرابط لحساب: <b dir="auto">{esc(new[0] or new[1])}</b> · <bdi dir="ltr">{esc(new[1])}</bdi></span>
+    </div>
+    <p class="auth__warn">إذا أحد أرسل لك هذا الرابط لا تبدّل: أي رصيد تشحنه بعدها يروح لحسابه</p>
+    <a class="btn btn--primary btn--block" href="/">خلني على حسابي</a>
+    <form method="post" action="/auth/tg/switch"><input type="hidden" name="t" value="{esc(token)}">
+      <button class="btn btn--block" type="submit">ادخل باسم <bdi dir="auto">{esc(new[0] or new[1])}</bdi></button></form>
+  </div>
+</div>"""
+    return shell(ctx, "تبديل الحساب", body, "account", foot="")
 
 
 def _copy(value: str) -> str:
@@ -1651,11 +1674,6 @@ ACTIVITY_TEXT = {  # kind: (what happened, icon)
 }
 
 
-def _device_icon(device: str) -> str:
-    return "gamepad" if not device else ("card" if any(w in device for w in ("Windows", "Mac", "Linux", "Chromebook"))
-                                         else "user")
-
-
 def security_page(ctx: dict, data: dict) -> str:
     """🛡️ Where the account is signed in (sign any of them out), hide the balance, recent activity."""
     sessions = data["sessions"]
@@ -1835,6 +1853,7 @@ def wallet(ctx: dict, user, money, presets: list, low, high, enabled: bool, fail
   <div class="wallet-card">
     <span class="wallet-card__label">{icon("wallet")}رصيدك الحالي</span>
     <b class="bal">{esc(money(user.balance))}</b>
+    <span class="wallet-card__who">تشحن حساب: <b dir="auto">{esc(user.first_name or user.telegram_id)}</b> · <bdi dir="ltr">{esc(user.telegram_id)}</bdi></span>
     <small>ينضاف لنفس محفظتك في البوت، وتشتري فيه من البوت أو الموقع</small>
   </div>
   {form}

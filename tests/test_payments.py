@@ -99,17 +99,13 @@ async def balance(h, uid):
     return (await h.svc.repo.get_user(uid)).balance
 
 
-async def open_invoice(h, amount="50", uid=CUSTOMER, message: bool = False) -> str:
-    """A wallet top-up invoice, opened on the website. message=True: an invoice
-    from before the move, whose message in the bot (id 1) is updated later."""
+async def open_invoice(h, amount="50", uid=CUSTOMER) -> str:
+    """A wallet top-up invoice, opened on the website."""
     await h.text(uid, "/start")
     user = await h.svc.repo.get_user(uid)
     result = await h.app.bot_data["shop"].wallet_topup(user, amount)
     assert result["url"].startswith(f"{BASE}/p/")
-    tid = result["url"].rsplit("/", 1)[-1]
-    if message:
-        await h.pay.remember_message(tid, uid, 1)
-    return tid
+    return result["url"].rsplit("/", 1)[-1]
 
 
 VALID_FORM = {"name": "محمد الرشيد", "cc": "SA", "phone": "0501234567", "email": "Mohammed.R@Gmail.com",
@@ -192,17 +188,20 @@ async def test_invoice_page_payment_and_notice_credit_once(p):
     assert "تم شحن محفظتك" in (await web.pay(p.pay, tid, VALID_FORM)).body
     assert len(p.edfa.bodies) == 1
 
-    # The next invoice page already knows the name, phone and email.
+    # The next invoice page already knows the name, phone and email, for its own customer (signed in
+    # to the website in that browser); anyone else with the link sees empty fields.
     tid2 = await open_invoice(p, "20")
-    page2 = await web.invoice(p.pay, tid2)
+    page2 = await web.invoice(p.pay, tid2, viewer=p.pay.repo.user_hash(CUSTOMER))
     assert 'value="محمد الرشيد"' in page2.body and 'value="0501234567"' in page2.body
     assert 'value="Mohammed.R@gmail.com"' in page2.body
+    stranger = (await web.invoice(p.pay, tid2)).body
+    assert "محمد الرشيد" not in stranger and "0501234567" not in stranger and "Mohammed" not in stranger
 
     # Other countries: their own code and length; the 0 written at home is dropped.
     await web.pay(p.pay, tid2, {**VALID_FORM, "cc": "EG", "phone": "01012345678"})
     assert p.edfa.bodies[-1]["customerDetails"]["phone"] == "+201012345678"
     tid3 = await open_invoice(p, "20")
-    page3 = await web.invoice(p.pay, tid3)
+    page3 = await web.invoice(p.pay, tid3, viewer=p.pay.repo.user_hash(CUSTOMER))
     assert '<option value="EG" selected' in page3.body and 'value="1012345678"' in page3.body
 
     await p.text(CUSTOMER, "🧾 سجل المحفظة")
@@ -266,44 +265,6 @@ async def test_expired_invoice_but_late_payment_still_credits(p):
     raw, sig = signed(f"{tid}-1")
     assert (await p.pay.handle_notice(raw, sig))[1]["result"] == "paid"
     assert await balance(p, CUSTOMER) == Decimal("50.00")
-
-
-def _edits(h, chat_id, message_id=None):
-    return [prm for n, prm in h.tg.calls
-            if n == "editMessageText" and "text" in prm and prm.get("chat_id") == chat_id
-            and (message_id is None or prm.get("message_id") == message_id)]
-
-
-def _buttons(params):
-    return [b for row in params["reply_markup"]["inline_keyboard"] for b in row]
-
-
-async def test_invoice_message_says_paid_and_loses_its_pay_button(p):
-    tid = await open_invoice(p, message=True)  # an invoice the bot sent before the move
-    await web.pay(p.pay, tid, VALID_FORM)
-    raw, sig = signed(f"{tid}-1")
-    assert (await p.pay.handle_notice(raw, sig))[1]["result"] == "paid"
-    edit = _edits(p, CUSTOMER, 1)[-1]
-    assert "✅ <b>مدفوعة</b>" in edit["text"] and "بطاقة رصيد 50" in edit["text"]
-    assert not any(b.get("url") for b in _buttons(edit))
-    assert "تم شحن محفظتك" in p.tg.last_text(CUSTOMER)  # the news comes below it
-    assert await p.pay.close_expired(utcnow() + timedelta(hours=1)) == 0  # paid stays paid
-
-
-async def test_invoice_message_says_expired_and_paid_if_money_comes_late(p):
-    tid = await open_invoice(p, message=True)
-    await web.pay(p.pay, tid, VALID_FORM)
-    assert await p.pay.close_expired() == 0  # still running
-    p.store.data["topups"][tid]["expires_at"] = utcnow() - timedelta(minutes=1)
-    assert await p.pay.close_expired() == 1
-    edit = _edits(p, CUSTOMER, 1)[-1]
-    assert "انتهت صلاحية الفاتورة" in edit["text"]
-    assert not any(b.get("url") for b in _buttons(edit))
-    assert "m:top" in [b.get("callback_data") for b in _buttons(edit)]
-    assert await p.pay.close_expired() == 0  # changed once
-    raw, sig = signed(f"{tid}-1")
-    assert (await p.pay.handle_notice(raw, sig))[1]["result"] == "paid"
-    assert "✅ <b>مدفوعة</b>" in _edits(p, CUSTOMER, 1)[-1]["text"]
 
 
 async def test_owner_invoices_list(p):
@@ -397,9 +358,9 @@ def test_parse_notice_and_page_helpers():
     assert event["order_id"] == "abc-1" and event["status"] == "Approved"
     assert event["amount"] == Decimal("12.50")
     assert parse_notice(b"[]") is None
-    assert pages.clean_phone("٠٥٠١٢٣٤٥٦٧") == ("+966501234567", "")
-    assert pages.clean_phone("+201001234567")[0] == "+201001234567"
-    assert pages.clean_phone("12345")[0] == ""
+    assert pages.clean_mobile("SA", "٠٥٠١٢٣٤٥٦٧") == ("+966501234567", "")
+    assert pages.clean_mobile("EG", "01001234567")[0] == "+201001234567"
+    assert pages.clean_mobile("SA", "12345")[0] == ""
     assert pages.clean_name("  عبد   الله ")[0] == "عبد الله"
     assert pages.clean_name("🔥🔥")[0] == ""
     assert pages.item_name(Decimal("12.50")) == "بطاقة رصيد 12.5"

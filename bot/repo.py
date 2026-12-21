@@ -136,10 +136,6 @@ class Topup:
     created_at: datetime | None
     expires_at: datetime | None
     paid_at: datetime | None
-    # The bot's invoice message (chat id, message id), and what it was changed to
-    # once the invoice was paid or ran out ("paid" | "expired").
-    message: tuple[int, int] | None = None
-    message_state: str | None = None
 
     def expired(self, now: datetime) -> bool:
         return self.status != "paid" and self.expires_at is not None and self.expires_at <= now
@@ -858,12 +854,6 @@ class Repo:
         await self.store.merge(USERS, uhash, fields)
 
     def _topup(self, tid: str, d: dict) -> Topup:
-        message = None
-        raw = self._dec(TOPUPS, tid, "msg", d.get("msg_enc"))
-        if raw.count(":") == 1:
-            chat, _, mid = raw.partition(":")
-            if chat.lstrip("-").isdigit() and mid.isdigit():
-                message = (int(chat), int(mid))
         return Topup(
             id=tid,
             user_hash=d["user_hash"],
@@ -875,8 +865,6 @@ class Repo:
             created_at=d.get("created_at"),
             expires_at=d.get("expires_at"),
             paid_at=d.get("paid_at"),
-            message=message,
-            message_state=d.get("msg_state"),
         )
 
     async def create_topup(self, topup_id: str, telegram_id: int, amount: Decimal,
@@ -901,14 +889,6 @@ class Repo:
             return None
         doc = await self.store.get(TOPUPS, topup_id)
         return self._topup(topup_id, doc) if doc else None
-
-    async def set_topup_message(self, topup_id: str, chat_id: int, message_id: int) -> None:
-        """Remember the bot's invoice message, to change it once paid / expired."""
-        await self.store.merge(TOPUPS, topup_id, {
-            "msg_enc": self._enc(TOPUPS, topup_id, "msg", f"{chat_id}:{message_id}")})
-
-    async def set_topup_message_state(self, topup_id: str, state: str) -> None:
-        await self.store.merge(TOPUPS, topup_id, {"msg_state": state})
 
     async def topups_expiring(self, start: datetime, end: datetime, limit: int = 500) -> list[Topup]:
         """Invoices whose time ran out between start and end (one field: no extra index)."""

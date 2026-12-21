@@ -624,21 +624,6 @@ body:has(>.sf)>main{flex:1 0 auto}
 .page:has(.buybar){padding-bottom:0}
 
 /* cart */
-.lines{list-style:none;margin:0;padding:0;display:grid;gap:10px}
-.line{display:flex;gap:12px;justify-content:space-between;padding:14px 16px;border-radius:var(--r-card);background:var(--surface);
-  border:1px solid var(--line);box-shadow:var(--shadow)}
-.line--bad{border-color:var(--bad);box-shadow:0 0 0 3px var(--bad-bg)}
-.line__main{display:grid;gap:2px;min-width:0}
-.line__main b{font:600 16px/24px var(--f-text)}
-.line__main small{color:var(--muted);font-size:13px;line-height:20px}
-.line__main small.ok{color:var(--ok)}
-.line__main small.bad{color:var(--bad);font-weight:600}
-.line__end{display:grid;justify-items:end;align-content:space-between;gap:8px}
-.line__end b{font:700 16px/24px var(--f-num);font-variant-numeric:tabular-nums;white-space:nowrap}
-.x{display:grid;place-items:center;width:40px;height:40px;border-radius:10px;border:1px solid var(--line-2);background:var(--surface);color:var(--muted);
-  cursor:pointer;transition:color .15s,border-color .15s,background-color .15s}
-.x:hover{color:var(--bad);border-color:var(--bad);background:var(--bad-bg)}
-.x .ic{width:16px;height:16px}
 .checkout{margin-top:16px}
 .sum{display:flex;justify-content:space-between;align-items:baseline}
 .sum span{font-weight:600}
@@ -677,6 +662,10 @@ body:has(>.sf)>main{flex:1 0 auto}
 .btn--tg{background:#1877B0;border-color:#1877B0;color:#fff}
 .btn--tg:hover{background:#14659A;border-color:#14659A}
 .code{letter-spacing:.5em;text-align:center;font:700 24px/1 var(--f-num)!important}
+.auth__hint{font-size:13px;line-height:22px}
+.auth__who{display:grid;gap:8px;padding:14px;border-radius:16px;background:var(--sunk);border:1px solid var(--line-2);font-size:15px;line-height:24px}
+.auth__who b{color:var(--ink)}
+.auth__warn{color:var(--warn,#E3B341);font-size:14px;line-height:22px}
 
 /* order cards (my orders, an order, the receipts) */
 .ocards{list-style:none;margin:0;padding:0;display:grid;gap:12px}
@@ -705,7 +694,6 @@ body:has(>.sf)>main{flex:1 0 auto}
 .ocard__open:hover{background:var(--primary-tint)}
 .ocard__open .ic{width:18px;height:18px}
 .more-orders{margin-top:16px}
-.ocard__hint{margin:10px 0 0;color:var(--muted);font-size:13px;line-height:20px}
 .ocard--skip{opacity:.75;border-style:dashed}
 .ocard--skip .ocard__head{justify-content:space-between}
 /* a code is a ticket too: notched, on a copper perforated edge */
@@ -820,14 +808,14 @@ body:has(>.sf)>main{flex:1 0 auto}
   background:radial-gradient(circle at 40% 40%,#D9884F,#A5522A 55%,transparent 72%);opacity:.55}
 .wallet-card>*{position:relative;z-index:1}
 .wallet-card__label{opacity:.8;font-size:14px;display:flex;gap:6px;align-items:center}
+.wallet-card__who{font-size:14px;opacity:.9}
+.wallet-card .wallet-card__who b{font:700 14px/22px var(--f-text);letter-spacing:0}
 .wallet-card__label .ic{width:18px;height:18px;color:#E6A374}
 .wallet-card b{font:700 38px/48px var(--f-num);font-variant-numeric:tabular-nums;letter-spacing:-.01em}
 .wallet-card small{opacity:.72;font-size:13px;line-height:20px}
 .wallet-card .btn{margin-top:14px;justify-self:start}
 .wallet-card .btn--primary{background:#E08A4C;border-color:#E08A4C;color:#2A1E16;box-shadow:none}
 .wallet-card .btn--primary:hover{background:#EFA06A;border-color:#EFA06A}
-.acct{display:grid;gap:18px}
-.acct-links{display:grid;gap:10px;margin-top:24px}
 .wallet-card__acts{display:flex;flex-wrap:wrap;gap:10px;margin-top:14px}
 .wallet-card .wallet-card__acts .btn{margin-top:0}
 /* account: grouped links under the wallet card, like a phone's settings */
@@ -1830,7 +1818,7 @@ APP_JS = r"""
       btn.disabled = true; btn.classList.add("busy");
       api("/api/login/start", { telegram_id: tg }).then(function (d) {
         btn.disabled = false; btn.classList.remove("busy");
-        if (d.ok) { f1.hidden = true; f2.hidden = false; f2.elements.code.focus(); toast("أرسلنا الكود في تيليجرام"); }
+        if (d.ok) { f1.hidden = true; f2.hidden = false; f2.elements.code.focus(); toast("إذا الآيدي مسجّل عندنا يوصلك كود في البوت"); }
         else target.textContent = d.error || "تعذّر الإرسال";
       });
     };
@@ -2181,9 +2169,6 @@ const dust=(n,R,H,seed=1)=>{let s=seed;const rnd=()=>(s=(s*16807)%2147483647)/21
 const dustSpr=(D,t,a=.6)=>D.map(d=>({p:[d.b[0]+Math.sin(t*.3+d.ph)*.3,(d.b[1]+t*d.v*.15)%8-1,d.b[2]],s:d.sz,c:[1,.7,.35],a}));
 const glow=(p,s,c=[1,.62,.25],a=1)=>({p,s,c,a});
 const orbitCam=(ang,el,dist,t,fov=40)=>({e:[t[0]+Math.sin(ang)*Math.cos(el)*dist,t[1]+Math.sin(el)*dist,t[2]+Math.cos(ang)*Math.cos(el)*dist],t,fov});
-const rain=(n,seed)=>{let s=seed;const r=()=>(s=(s*16807)%2147483647)/2147483647;return Array.from({length:n},()=>({x:(r()-.5)*7,z:(r()-.5)*4,d:r()*.5,sp:2+r()*3,rx:r()*6,ry:r()*6}))};
-const coinRain=(root,n,seed,r=.28)=>{const list=rain(n,seed).map(c=>{const k=coin(r,r*.16);k.c=c;root.add(k);return k});
- return (t,y0=6)=>list.forEach(k=>{const c=k.c,tt=clamp(t*1.4-c.d);k.vis=tt>0;k.p=[c.x,Math.max(r*.2,y0-tt*tt*9),c.z];k.r=[c.rx+tt*c.sp*4,c.ry+tt*c.sp,0];if(tt>=1){k.r=[0,c.ry,0];k.p[1]=r*.08}})};
 
 
 

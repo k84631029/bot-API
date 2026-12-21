@@ -22,8 +22,8 @@ from .edfapay import EdfaPay
 from .g4s import G4SClient
 from .handlers import owner, user
 from .handlers.common import BTN_ADMIN, Services
-from .jobs import (cleanup_job, daily_report_job, invoice_messages_job, make_notifiers,
-                   missed_payments_job, price_guard_job, provider_balance_job, reconcile_job,
+from .jobs import (cleanup_job, daily_report_job, make_notifiers, missed_payments_job,
+                   payment_status_job, price_guard_job, provider_balance_job, reconcile_job,
                    verify_log_job)
 from .stats import RIYADH
 from .orders import OrderService
@@ -226,7 +226,7 @@ def build_app(settings: Settings, store: Store | None = None, api: G4SClient | N
     jq.run_repeating(reconcile_job, interval=settings.order_poll_seconds, first=15)
     jq.run_repeating(provider_balance_job, interval=settings.balance_check_seconds, first=30)
     jq.run_repeating(cleanup_job, interval=600, first=600)
-    jq.run_repeating(invoice_messages_job, interval=60, first=45)
+    jq.run_repeating(payment_status_job, interval=60, first=45)
     jq.run_repeating(missed_payments_job, interval=6 * 3600, first=20)
     jq.run_repeating(price_guard_job, interval=300, first=90)
     jq.run_repeating(verify_log_job, interval=6 * 3600, first=300)

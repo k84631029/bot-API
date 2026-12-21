@@ -23,9 +23,8 @@ def test_key_rotation():
     old = Crypto(f"v1:{k1}", h)
     token = old.encrypt("secret", "ctx")
     new = Crypto(f"v2:{k2},v1:{k1}", h)
-    assert new.decrypt(token, "ctx") == "secret"
-    assert new.needs_rotation(token)
-    assert new.encrypt("x", "ctx").startswith("v2:")
+    assert new.decrypt(token, "ctx") == "secret"  # the old key still opens what it wrote
+    assert token.startswith("v1:") and new.encrypt("x", "ctx").startswith("v2:")
 
 
 def test_user_hash_is_stable_and_opaque():

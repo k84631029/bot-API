@@ -49,7 +49,10 @@ def _not_found() -> Response:
 
 # -- page logic -------------------------------------------------------------------
 async def invoice(payments: PaymentService, topup_id: str, error: str = "", form: dict | None = None,
-                  status: int = 200) -> Response:
+                  status: int = 200, viewer: str = "") -> Response:
+    """viewer: the user hash of the customer signed in to the website in this browser. Only the
+    invoice's own customer sees their saved name, mobile and email filled in; anyone else
+    with the link (a link sent to a friend to pay) sees empty fields."""
     topup = await payments.repo.get_topup(topup_id) if TOPUP_ID_RE.match(topup_id) else None
     if topup is None:
         return _not_found()
@@ -60,7 +63,7 @@ async def invoice(payments: PaymentService, topup_id: str, error: str = "", form
     if topup.expired(now):
         return Response(200, pages.expired_page(bot, store))
     if form is None:
-        user = await payments.repo.get_user_by_hash(topup.user_hash)
+        user = await payments.repo.get_user_by_hash(topup.user_hash) if viewer and viewer == topup.user_hash else None
         name, phone, email = await payments.repo.get_payer(user.telegram_id) if user else ("", "", "")
         country, national = pages.split_mobile(phone)
         form = {"name": name, "cc": country, "phone": national, "email": email}
@@ -156,6 +159,8 @@ class _Base(RequestHandler):
         self.set_header("X-Content-Type-Options", "nosniff")
         self.set_header("Referrer-Policy", "no-referrer")
         self.set_header("X-Frame-Options", "DENY")
+        self.set_header("Content-Security-Policy", pages.PAGE_CSP)
+        self.set_header("Strict-Transport-Security", "max-age=31536000")
 
     def send(self, resp: Response) -> None:
         self.set_status(resp.status)
@@ -203,7 +208,27 @@ class PaymentNotice(_Base):
 class InvoicePage(_Base):
     async def get(self, topup_id: str) -> None:
         if not self.limited():
-            self.send(await invoice(self.ctx["payments"], topup_id))
+            self.send(await invoice(self.ctx["payments"], topup_id, viewer=await self.viewer()))
+
+    async def viewer(self) -> str:
+        """Who is signed in to the website in this browser (their user hash), or ""."""
+        shop = self.ctx.get("shop")
+        if shop is None:
+            return ""
+        try:
+            user = await shop.session_user(self.get_cookie("trs"))
+        except Exception:
+            log.exception("Session lookup failed on the invoice page")
+            return ""
+        return user.hash if user is not None else ""
+
+
+class PayJs(_Base):
+    """The payment pages' script (pages.PAY_JS)."""
+    def get(self) -> None:
+        self.set_header("Content-Type", "application/javascript; charset=utf-8")
+        self.set_header("Cache-Control", "public, max-age=31536000, immutable")
+        self.write(pages.PAY_JS)
 
 
 class PayForm(_Base):
@@ -289,6 +314,7 @@ def make_web_app(app: Application, payments: PaymentService, telegram_path: str,
         (rf"/p/{tid}/done/?", DonePage, {"ctx": ctx}),
         (rf"/p/{tid}/state", StateJson, {"ctx": ctx}),
         (r"/(terms|refund|privacy)/?", PolicyPage, {"ctx": ctx}),
+        (r"/s/pay\.js", PayJs, {"ctx": ctx}),
         (r"/robots\.txt", Robots, {"ctx": ctx}),
         (r"/(?:favicon\.ico|icon\.svg)", Favicon, {"ctx": ctx}),
         (r"/healthz", Health, {"ctx": ctx}),
@@ -299,6 +325,7 @@ def make_web_app(app: Application, payments: PaymentService, telegram_path: str,
             from .shop_web import shop_routes
 
             store_routes = shop_routes(shop)
+            ctx["shop"] = shop  # the invoice page knows who is signed in (see InvoicePage.viewer)
         except Exception:
             log.exception("Web store could not load; serving the bot without it")
             payments.web_return = None

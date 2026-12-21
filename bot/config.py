@@ -137,10 +137,6 @@ class Settings:
     def use_webhook(self) -> bool:
         return bool(self.webhook_base_url)
 
-    @property
-    def payments_ready(self) -> bool:
-        return bool(self.edfapay_api_key and self.edfapay_webhook_secret and self.webhook_base_url)
-
 
 def _whole_number(name: str) -> int:
     raw = os.environ.get(name, "").strip()

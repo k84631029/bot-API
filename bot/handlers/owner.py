@@ -463,7 +463,6 @@ async def _order_card(update: Update, context: ContextTypes.DEFAULT_TYPE, order_
 
 @owner_only
 async def refund(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
-    s = svc(context)
     if not context.args or not UUID_RE.match(context.args[0]):
         await reply(update, "الاستخدام: <code>/refund UUID</code>")
         return

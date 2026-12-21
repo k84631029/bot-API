@@ -129,3 +129,128 @@ def test_packages_with_known_holes_are_not_used():
     major = lambda v: tuple(int(x) for x in v.split(".")[:2])  # noqa: E731
     assert major(pins["cryptography"]) >= (50, 0)  # CVE-2026-39892, CVE-2026-26007, its bundled OpenSSL
     assert major(pins["tornado"]) >= (6, 6)  # the 6.5 releases' denial-of-service and redirect fixes
+
+
+# -- the second batch -----------------------------------------------------------------------------
+async def _form(site, path, body: str, cookie: str = ""):
+    return await site.client.fetch(site.url + path, method="POST", body=body, raise_error=False,
+                                   follow_redirects=False,
+                                   headers={"Cookie": cookie, "Content-Type": "application/x-www-form-urlencoded"})
+
+
+async def test_a_bot_link_for_another_account_asks_before_switching(env):  # noqa: F811
+    from urllib.parse import quote
+
+    site, _ = env
+    h = site.h
+    shop = h.app.bot_data["shop"]
+    await h.text(THIEF, "/start")
+    victim = await _signed_in(site, CUSTOMER)
+    # Someone sends the customer their own sign-in link from the bot
+    r = await site.get("/auth/tg/shop?" + tapped(THIEF, first_name="Nasser"), victim)
+    page = r.body.decode()
+    assert r.code == 200 and "تبي تبدّل الحساب؟" in page and "Nasser" in page and str(THIEF) in page
+    assert not cookie_of(r, "trs")  # nothing switched yet
+    assert (await shop.session_user(victim.split("=", 1)[1])).telegram_id == CUSTOMER
+    token = re.search(r'name="t" value="([^"]+)"', page).group(1)
+
+    # «ادخل باسم …» from another page or browser (no session cookie, or another one) does nothing
+    assert (await _form(site, "/auth/tg/switch", "t=" + quote(token))).code == 400
+    other = await _signed_in(site, CUSTOMER)
+    assert (await _form(site, "/auth/tg/switch", "t=" + quote(token), other)).code == 400
+    assert (await _form(site, "/auth/tg/switch", "t=x", victim)).code == 400
+
+    # The customer chooses to switch: signed out of their account here, into the link's
+    r = await _form(site, "/auth/tg/switch", "t=" + quote(token), victim)
+    assert r.code == 302 and r.headers["Location"] == "/"
+    now = cookie_of(r, "trs")
+    assert (await shop.session_user(now.split("=", 1)[1])).telegram_id == THIEF
+    assert await shop.session_user(victim.split("=", 1)[1]) is None
+
+
+async def test_a_bot_link_still_signs_in_straight_away(env):  # noqa: F811
+    site, _ = env
+    r = await site.get("/auth/tg/wallet?" + tapped(CUSTOMER))  # not signed in here: no question
+    assert r.code == 302 and r.headers["Location"] == "/wallet" and cookie_of(r, "trs")
+    me = cookie_of(r, "trs")
+    r = await site.get("/auth/tg/shop?" + tapped(CUSTOMER, auth_date=str(int(__import__("time").time()) - 1)), me)
+    assert r.code == 302 and not cookie_of(r, "trs")  # the same account: nothing to ask
+
+
+async def test_the_top_up_page_names_the_account(env):  # noqa: F811
+    site, _ = env
+    page = (await site.get("/wallet", await _signed_in(site))).body.decode()
+    assert "تشحن حساب:" in page and str(CUSTOMER) in page
+
+
+async def test_player_names_in_the_cart_only_for_signed_in_customers(env):  # noqa: F811
+    site, _ = env
+    h = site.h
+    shop = h.app.bot_data["shop"]
+    await h.svc.repo.set_products_visible([18, 19, 20, 365], True)
+    h.svc.runtime.invalidate()
+    cat, pack = next((c, p) for c in await shop.categories() for p in c["products"] if p.get("delivery") == "id")
+    await h.svc.repo.toggle_name_check(cat["key"])
+    h.svc.runtime.invalidate()
+    shop.runtime.invalidate()
+    me = await _signed_in(site)
+    assert (await _post(site, me, "/api/name", {"pid": pack["id"], "id": "5398770941"}))[1]["state"] == "found"
+    items = {"items": [{"pid": pack["id"], "qty": 1, "values": ["5398770941"]}], "names": 1}
+    _, signed_out = await _post(site, "", "/api/quote", items)
+    _, signed_in = await _post(site, me, "/api/quote", items)
+    assert signed_out["lines"][0]["player_name"] == ""
+    assert signed_in["lines"][0]["player_name"] == "بو゜خالد"
+
+
+async def test_payment_pages_carry_the_sites_protection(env):  # noqa: F811
+    site, _ = env
+    h = site.h
+    shop = h.app.bot_data["shop"]
+    user = await h.svc.repo.get_user(CUSTOMER)
+    url = (await shop.wallet_topup(user, "20"))["url"]
+    tid = url.rsplit("/", 1)[1]
+    for path in (f"/p/{tid}", "/terms", "/refund", "/privacy", f"/p/{tid}/done?r=fail"):
+        r = await site.get(path)
+        csp = r.headers.get("Content-Security-Policy", "")
+        assert "script-src 'self'" in csp and "frame-ancestors 'none'" in csp, path
+        assert r.headers.get("Strict-Transport-Security") == "max-age=31536000", path
+        assert not re.search(r"<script(?![^>]*\bsrc=)", r.body.decode()), path  # no script written into a page
+    page = (await site.get(f"/p/{tid}")).body.decode()
+    assert 'data-left="' in page and '<script src="/s/pay.js?v=' in page
+    js = await site.get("/s/pay.js")
+    assert js.code == 200 and js.headers["Content-Type"].startswith("application/javascript")
+    assert b'getElementById("timer")' in js.body and b'getAttribute("data-state")' in js.body
+
+
+async def test_sign_in_answers_the_same_for_every_telegram_id(env):  # noqa: F811
+    from bot.shop import CODES
+
+    site, _ = env
+    h = site.h
+    await h.text(THIEF, "/start")
+    await h.svc.repo.set_banned(THIEF, True)
+    answers = []
+    for tg in ("987654321", str(THIEF), str(CUSTOMER)):  # nobody, a banned customer, a customer
+        answers.append(await _post(site, "", "/api/login/start", {"telegram_id": tg}))
+    assert answers == [(200, {"ok": True})] * 3
+    assert await h.svc.repo.store.get(CODES, h.svc.repo.user_hash(987654321)) is None  # nothing sent
+    assert await h.svc.repo.store.get(CODES, h.svc.repo.user_hash(THIEF)) is None
+    page = (await site.get("/login")).body.decode()
+    assert "ما وصلك كود؟" in page
+
+
+async def test_an_invoice_fills_in_details_only_for_its_own_customer(env):  # noqa: F811
+    site, _ = env
+    h = site.h
+    shop = h.app.bot_data["shop"]
+    await h.text(THIEF, "/start")
+    await h.svc.repo.set_payer_by_hash(h.svc.repo.user_hash(CUSTOMER), "سارة العتيبي", "+966501234567",
+                                       "sara@example.com")
+    url = (await shop.wallet_topup(await h.svc.repo.get_user(CUSTOMER), "20"))["url"]
+    path = "/p/" + url.rsplit("/", 1)[1]
+    mine = (await site.get(path, await _signed_in(site, CUSTOMER))).body.decode()
+    assert 'value="سارة العتيبي"' in mine and 'value="sara@example.com"' in mine
+    for cookie in ("", await _signed_in(site, THIEF)):  # the link sent to someone else
+        page = (await site.get(path, cookie)).body.decode()
+        assert "سارة" not in page and "501234567" not in page and "sara@example.com" not in page
+        assert "إتمام الدفع" in page  # they can still pay it, typing their own details
