@@ -524,7 +524,7 @@ class QuoteApi(_Api):
         if data is None:
             return
         try:
-            quote = await self.shop.quote(data.get("items"), with_names=bool(data.get("names")), user=self.user)
+            quote = await self.shop.quote(data.get("items"), with_names=bool(data.get("names")))
         except ShopError as exc:
             return self.json({"error": str(exc)}, 400)
         except (G4SError, G4SUnavailable):

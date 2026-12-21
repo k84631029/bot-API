@@ -65,7 +65,8 @@ async def invoice(payments: PaymentService, topup_id: str, error: str = "", form
         country, national = pages.split_mobile(phone)
         form = {"name": name, "cc": country, "phone": national, "email": email}
     lines = await payments.lines_for(topup.id)
-    shown = [{"title": li["title"], "subtitle": li.get("subtitle", ""),
+    shown = [{"title": li["title"], "subtitle": li.get("subtitle", ""), "id": li.get("id", ""),
+              "player": li.get("player", ""),
               "amount": f"{li['total']} ر.س" + (f" × {li['qty']}" if int(li["qty"]) > 1 else "")}
              for li in lines] if lines else None
     return Response(status, pages.invoice_page(

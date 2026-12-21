@@ -1,14 +1,17 @@
-"""PUBG player names: the book that keeps them (found 5 hours, unknown 30 minutes, nothing when
+"""PUBG player names: the book that keeps them (found 24 hours, unknown 30 minutes, nothing when
 the provider can't answer), and who may make us ask the provider: signed-in customers only, 10
-asks an hour per account from the button, the cart, saved IDs and the bot together, none more
+asks an hour per account from the button and the bot together (the website's cart, checkout and
+saved IDs never ask, they show what the button kept), none more
 that hour once 5 found no player (the owner is told), and the whole store 30 a minute, 300 an hour."""
 from __future__ import annotations
 
 import json
 from datetime import timedelta
+from decimal import Decimal
 
 from bot import names as N
 from bot import shop_pages as P
+from bot import shop_web as W
 from bot.catalog import category_key
 from bot.names import NAMES, NameBook
 from bot.repo import utcnow
@@ -45,7 +48,7 @@ async def test_the_book_keeps_answers(env):  # noqa: F811
     docs = h.store.data[NAMES]
     assert len(docs) == 1 and PLAYER not in str(docs) and "خالد" not in str(docs)
     doc = next(iter(docs.values()))
-    assert timedelta(hours=4, minutes=59) < doc["expire_at"] - doc["at"] <= timedelta(hours=5)
+    assert doc["expire_at"] - doc["at"] == timedelta(hours=24)
 
     # no player: kept 30 minutes, then asked again
     assert await book.ask(NOBODY) == ("unknown", "") and asked(h) == 2
@@ -79,43 +82,68 @@ async def test_the_whole_store_asks_at_most_so_many(env, monkeypatch):  # noqa: 
     assert (await book.ask("3333333"))[0] == "unknown" and await book.ask("4444444") == ("busy", "")
 
 
-async def test_signed_out_visitors_never_make_us_ask(env):  # noqa: F811
+async def test_on_the_website_only_the_button_asks(env):  # noqa: F811
+    """The cart, checkout and saved IDs never ask the provider, signed in or not: they show a name
+    only once the customer pressed «تحقق من الاسم» (kept 24 hours)."""
     site, _ = env
     h, shop, user = await _ready(site)
     items = [{"pid": 18, "qty": 1, "values": [PLAYER]}]
-    quote = await shop.quote(items)  # the cart, signed out
-    assert quote.lines[0].player_name == "" and asked(h) == 0
-    assert (await shop.names.lookup_for(None, PLAYER))["state"] == "login"
-    quote = await shop.quote(items, user=user)  # signed in: one of their asks
-    assert quote.lines[0].player_name == "بو゜خالد" and asked(h) == 1
-    assert await shop.names.checks_left(user.hash) == 9
+    assert (await shop.quote(items)).lines[0].player_name == "" and asked(h) == 0
+    await shop.saved_op(user, {"op": "add", "game": category_key(PUBG), "value": PLAYER, "csrf": ""})
+    assert [i["n"] for i in await shop.saved_ids(user)] == [""] and asked(h) == 0
+    assert await shop.names.checks_left(user.hash) == 10  # nothing spent
+    # the button: asked once, kept; then the cart and saved IDs show it, asking nobody
+    assert (await shop.check_player(user, 18, PLAYER))["name"] == "بو゜خالد" and asked(h) == 1
     assert (await shop.quote(items)).lines[0].player_name == "بو゜خالد"
-    assert asked(h) == 1  # now known: everyone sees it, nobody asks again
-    data = shop.quote_json(await shop.quote(items), None)
-    assert data["lines"][0]["player_name"] == "بو゜خالد"
+    assert shop.quote_json(await shop.quote(items), None)["lines"][0]["player_name"] == "بو゜خالد"
+    await shop.saved_op(user, {"op": "add", "game": category_key(PUBG), "value": "7000001", "csrf": ""})
+    assert asked(h) == 1
 
 
-async def test_ten_an_hour_from_every_place_together(env):  # noqa: F811
+async def test_ten_an_hour_from_the_button_and_the_bot_together(env):  # noqa: F811
     site, _ = env
     h, shop, user = await _ready(site)
     for i in range(12):
         h.g4s.player_names[f"80000000{i:02d}"] = f"لاعب {i}"
-    # the button, the cart, saved IDs: one allowance
     assert (await shop.check_player(user, 18, "8000000000"))["left"] == 9
-    await shop.quote([{"pid": 18, "qty": 1, "values": ["8000000001"]}], user=user)
+    assert await h.svc.names.name_for(h.svc.repo.user_hash(CUSTOMER), "8000000001") == "لاعب 1"  # the bot
     assert await shop.names.checks_left(user.hash) == 8
     for i in range(2, 10):
         assert (await shop.check_player(user, 18, f"80000000{i:02d}"))["state"] == "found"
     r = await shop.check_player(user, 18, "8000000010")
     assert r["state"] == "limit" and r["why"] == "count" and r["per_hour"] == 10 and 55 <= r["wait"] <= 61
     assert asked(h) == 10
-    assert (await shop.quote([{"pid": 18, "qty": 1, "values": ["8000000011"]}], user=user)).lines[0].player_name == ""
-    assert asked(h) == 10  # the cart too: no name, the order still goes on
+    assert await h.svc.names.name_for(h.svc.repo.user_hash(CUSTOMER), "8000000011") == ""  # the bot: no name
+    assert asked(h) == 10
     assert (await shop.check_player(user, 18, "8000000005"))["state"] == "found"  # known ones still answer
     # another account has its own 10; an hour later, 10 again
     assert (await shop.check_player(await h.svc.repo.get_user(OWNER), 18, "8000000010"))["state"] == "found"
     h.store.data[N.CHECKS][user.hash]["hour_start"] -= timedelta(hours=1)
     assert (await shop.check_player(user, 18, "8000000011"))["left"] == 9
+
+
+async def test_the_order_keeps_the_name_it_was_paid_with(env):  # noqa: F811
+    """Checked, then paid: the order keeps the name; «طلباتي», the receipt and the receipt check show
+    it on its own line, from the order, even once the book has forgotten it."""
+    site, _ = env
+    h, shop, user = await _ready(site)
+    await h.svc.repo.adjust_balance(CUSTOMER, Decimal("50"), "owner_credit")
+    await shop.check_player(user, 18, PLAYER)
+    items = [{"pid": 18, "qty": 1, "values": [PLAYER]}]
+    quote = await shop.quote(items)
+    cid = "55555555-5555-4555-8555-555555555555"
+    result = await shop.checkout(await h.svc.repo.get_user(CUSTOMER), items, str(quote.total), "wallet", cid)
+    assert result["state"] == "done"
+    h.store.data[NAMES].clear()
+    shop.names._mem.clear()
+    [order] = await h.svc.repo.orders_for_user(CUSTOMER, 5)
+    assert order.player_name == "بو゜خالد" and asked(h) == 1
+    card = P.order_card(order, shop.money, W._params_of, W._flatten)
+    assert '<span>التسليم إلى</span><b dir="ltr">5398770941</b>' in card
+    assert '<span>اسم اللاعب</span><b dir="auto">بو゜خالد</b>' in card
+    details = (await shop.verify(order.receipt_no, OWNER, "1.2.3.4"))["details"]
+    facts = P.receipt_facts(details, shop.money, W._params_of)
+    assert '<span>اسم اللاعب</span><b dir="auto">بو゜خالد</b>' in facts and asked(h) == 1
 
 
 async def test_five_ids_with_no_player_stop_the_hour_and_tell_the_owner(env):  # noqa: F811
@@ -186,3 +214,14 @@ async def test_the_name_api(env):  # noqa: F811
     r = await site.client.fetch(site.url + "/api/name", method="POST", raise_error=False, headers=headers,
                                 body=json.dumps({"pid": "x", "id": PLAYER}))
     assert r.code == 400
+
+
+def test_the_payment_page_shows_the_id_and_the_name_apart():
+    from bot import pages
+
+    lines = [{"title": "UC 60", "subtitle": "التسليم إلى: بو゜خالد · 5398770941", "id": "5398770941",
+              "player": "بو゜خالد", "amount": "1.21 ر.س"},
+             {"title": "UC 325", "subtitle": "التسليم إلى: 7000001", "id": "7000001", "player": "", "amount": "5 ر.س"}]
+    page = pages.invoice_page(topup_id="t" * 32, amount=Decimal("6.21"), seconds_left=600, store="TR", lines=lines)
+    assert '<small>الآيدي: <bdi dir="ltr">5398770941</bdi></small><small>اسم اللاعب: <bdi>بو゜خالد</bdi></small>' in page
+    assert '<small>الآيدي: <bdi dir="ltr">7000001</bdi></small></div>' in page  # not checked: the ID only

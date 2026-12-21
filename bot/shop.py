@@ -175,7 +175,7 @@ class ShopService:
         self.app = app
         self.checkout_limiter = RateLimiter(6)
         self.showcase = Showcase(repo, runtime)
-        self.names = names or NameBook(repo, api)  # player names, kept 5 hours (names.py)
+        self.names = names or NameBook(repo, api)  # player names, kept 24 hours (names.py)
 
     # -- small helpers ----------------------------------------------------------
     def money(self, amount: Decimal) -> str:
@@ -512,23 +512,25 @@ class ShopService:
         return {"ok": True, "count": n}
 
     # -- cart ------------------------------------------------------------------------
-    async def player_name(self, p: Product, values: list[str], user: User | None = None) -> str:
-        """PUBG name behind the player ID, for categories where the owner turned it on. Signed
-        out: only a name the book already has (names.py); signed in: one of the account's asks."""
+    async def player_name(self, p: Product, values: list[str]) -> str:
+        """PUBG name behind the player ID, for categories where the owner turned it on: only a
+        name the book already has (the customer pressed «تحقق من الاسم»); never the provider."""
         if not values:
             return ""
-        return await self._player_name(category_key(p.category_name), values[0], user)
+        return await self._player_name(category_key(p.category_name), values[0])
 
-    async def _player_name(self, cat_key: str, key: str, user: User | None = None) -> str:
+    async def _player_name(self, cat_key: str, key: str) -> str:
         if not await self.runtime.name_check(cat_key):
             return ""
-        return await self.names.name_for(user.hash if user else None, key)
+        return await self.names.known_name(key)
 
     async def check_player(self, user: User | None, product_id: int, raw: str) -> dict:
-        """«تحقق من الاسم» in the order sheet: the PUBG name behind the ID typed for one of the
-        provider's packs, in a game where the owner turned the name check on. Signed-in customers
-        only; an answer the book already has is free, a new one takes one of the account's
-        PER_HOUR checks. {"state": found | unknown | down | busy | limit | login | off, ...}"""
+        """«تحقق من الاسم» in the order sheet, the only place on the website that asks the provider:
+        the PUBG name behind the ID typed for one of the provider's packs, in a game where the owner
+        turned the name check on. Signed-in customers only; an answer the book already has is free,
+        a new one takes one of the account's PER_HOUR checks; the answer is kept 24 hours, so the
+        cart, checkout and the payment page show it. {"state": found | unknown | down | busy |
+        limit | login | off, ...}"""
         if user is None:
             return {"state": "login"}
         value = "".join(ch for ch in str(raw or "").translate(_AR_DIGITS) if ch.isdigit())
@@ -563,7 +565,7 @@ class ShopService:
                           "values": [" ".join(str(v).split()) for v in values][:5]})
         return items
 
-    async def quote(self, raw_items, fresh: bool = False, with_names: bool = True, user: User | None = None) -> Quote:
+    async def quote(self, raw_items, fresh: bool = False, with_names: bool = True) -> Quote:
         """Price every cart line now. fresh=True asks the provider for live prices
         (right before charging); otherwise the cached catalog is used."""
         items = self._clean_items(raw_items)
@@ -611,7 +613,7 @@ class ShopService:
                 category=p.category_name, qty=item["qty"], values=values,
                 labels=[field_label(label, i, is_own_id(p.id)) for i, label in enumerate(p.params)],
                 total=await self.runtime.price(p, item["qty"]),
-                player_name=await self.player_name(p, values, user) if with_names else "",
+                player_name=await self.player_name(p, values) if with_names else "",
                 **await self._looks(p)))
         return out
 
@@ -655,7 +657,7 @@ class ShopService:
             raise ShopError("طلب غير صالح، حدّث الصفحة وحاول مرة ثانية")
         if not self.is_owner(user.telegram_id) and not self.checkout_limiter.allow(user.telegram_id):
             raise ShopError("طلبات كثيرة، انتظر دقيقة")
-        quote = await self.quote(raw_items, fresh=True, user=user)
+        quote = await self.quote(raw_items, fresh=True)
         if quote.errors or not quote.lines:
             return {"state": "price_changed", "quote": self.quote_json(quote, user),
                     "message": "في منتجات تحتاج مراجعة"}
@@ -1161,7 +1163,7 @@ class ShopService:
             if await self.repo.first_blocked([value]) is not None:
                 raise ShopError("هذا الآيدي محظور ولا يمكن الشحن له")
             try:
-                extra["n"] = await self._player_name(game, value, user)
+                extra["n"] = await self._player_name(game, value)
             except Exception:  # the name is a nicety; the ID is saved without it
                 extra["n"] = ""
             extra.update(g=game, v=value)
@@ -1363,12 +1365,14 @@ class ShopService:
             if qty > 1:
                 title = f"{title} × {qty}"
             values = [str(v) for v in item.get("values") or [] if str(v).strip()]
-            subtitle = ""
+            subtitle, player = "", str(item.get("player_name") or "")
             if values:
-                who = f"{item['player_name']} · " if item.get("player_name") else ""
-                subtitle = f"التسليم إلى: {who}{values[0]}"
+                who = f"{player} · " if player else ""
+                subtitle = f"التسليم إلى: {who}{values[0]}"  # EdfaPay's line description
             total = to_decimal(item["total"]).quantize(CENT)
-            lines.append({"title": title, "subtitle": subtitle, "qty": 1, "unit": total, "total": total})
+            # the payment page: the ID and the player's name (kept from checkout) each on its own line
+            lines.append({"title": title, "subtitle": subtitle, "qty": 1, "unit": total, "total": total,
+                          "id": values[0] if values else "", "player": player})
         return lines or None
 
 

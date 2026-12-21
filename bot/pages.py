@@ -225,7 +225,8 @@ def _labelled(text: str) -> str:
 def invoice_page(*, topup_id: str, amount: Decimal, seconds_left: int, store: str,
                  name: str = "", phone: str = "", country: str = "SA", email: str = "",
                  error: str = "", agreed: bool = False, lines: list[dict] | None = None) -> str:
-    """lines: what a website order pays for ({"title", "subtitle", "amount"});
+    """lines: what a website order pays for ({"title", "subtitle", "amount"}, and "id" and
+    "player": the player ID and the name kept from the check, each on its own line);
     none for a wallet top-up."""
     item = "طلب من المتجر" if lines else item_name(amount)
     checked = " checked" if agreed else ""
@@ -237,7 +238,9 @@ def invoice_page(*, topup_id: str, amount: Decimal, seconds_left: int, store: st
     if lines:
         listed = '<div class="lines">' + "".join(
             f'<div class="line"><div><b>{esc(li["title"])}</b>'
-            + (f'<small>{_labelled(li["subtitle"])}</small>' if li.get("subtitle") else "")
+            + ((f'<small>الآيدي: <bdi dir="ltr">{esc(li["id"])}</bdi></small>'
+                + (f'<small>اسم اللاعب: <bdi>{esc(li["player"])}</bdi></small>' if li.get("player") else ""))
+               if li.get("id") else (f'<small>{_labelled(li["subtitle"])}</small>' if li.get("subtitle") else ""))
             + f'</div><span>{esc(li["amount"])}</span></div>' for li in lines) + "</div>"
     kind = "الدفع للطلب" if lines else "شحن محفظة"
     after = ("بعد الدفع يتنفذ طلبك تلقائياً ويوصلك إشعار في تيليجرام" if lines

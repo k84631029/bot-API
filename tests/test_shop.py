@@ -101,11 +101,11 @@ async def test_quote_flags_bad_lines_and_shows_player_name(env):
         {"pid": 365, "qty": 100, "values": [""]},
     ])
     assert [line.product.id for line in quote.lines] == [18]
-    assert quote.lines[0].player_name == ""  # signed out: only names already known (names.py)
+    assert quote.lines[0].player_name == ""  # the cart never asks the provider (names.py)
     assert {e["index"] for e in quote.errors} == {1, 2}
-    await env.login()
-    quote = await env.shop.quote([{"pid": 18, "qty": 1, "values": [PLAYER]}], user=await env.repo.get_user(TG))
-    assert quote.lines[0].player_name
+    assert await env.shop.names.ask(PLAYER) == ("found", "بو゜خالد")  # «تحقق من الاسم» was pressed
+    quote = await env.shop.quote([{"pid": 18, "qty": 1, "values": [PLAYER]}])
+    assert quote.lines[0].player_name == "بو゜خالد"
     with pytest.raises(ShopError):
         await env.shop.quote([])
 
@@ -163,6 +163,7 @@ async def test_card_checkout_places_cart_after_payment(env):
     [line] = await env.shop.invoice_lines(topup_id)
     assert line["total"] == total and "رصيد" not in line["title"]
     assert line["subtitle"].startswith("التسليم إلى: ") and line["subtitle"].endswith(PLAYER)
+    assert line["id"] == PLAYER  # the payment page: the ID, and the name when it was checked
     assert await env.shop.invoice_lines("f" * 32) is None
 
     paid = await env.repo.apply_payment({"order_id": f"{topup_id}-1", "txn": "T1", "type": "PURCHASE",

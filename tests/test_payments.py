@@ -480,7 +480,7 @@ async def test_order_invoice_lists_products_and_who_gets_them(p):
 
     page = (await web.invoice(p.pay, tid)).body
     assert "طلب من المتجر" in page and "بطاقة رصيد" not in page
-    assert "التسليم إلى: " in page and "5398770941" in page
+    assert 'الآيدي: <bdi dir="ltr">5398770941</bdi>' in page  # the ID on its own line
 
     assert (await web.pay(p.pay, tid, VALID_FORM)).status == 303
     sent = p.edfa.bodies[-1]

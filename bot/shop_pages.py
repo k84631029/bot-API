@@ -961,9 +961,9 @@ def order_card(o, money, params_of, flatten, art: dict | None = None, own: bool 
     rows = ""
     for i, (k, v) in enumerate(params_of(o)):
         if i == 0 and not own:
-            who = f"{o.player_name} · " if o.player_name else ""
-            rows += (f'<div class="ocard__row"><span>التسليم إلى</span>'
-                     f'<b dir="ltr">{esc(who)}{esc(v)}</b></div>')
+            rows += f'<div class="ocard__row"><span>التسليم إلى</span><b dir="ltr">{esc(v)}</b></div>'
+            if o.player_name:  # kept on the order when it was paid: never looked up again
+                rows += f'<div class="ocard__row"><span>اسم اللاعب</span><b dir="auto">{esc(o.player_name)}</b></div>'
         else:
             rows += f'<div class="ocard__row"><span>{esc(k)}</span><b dir="auto">{esc(v)}</b></div>'
     rows += f'<div class="ocard__row"><span>المبلغ</span><b class="num">{esc(money(o.amount))}</b></div>'
@@ -1198,6 +1198,8 @@ def receipt_facts(d: dict, money, params_of) -> str:
         label, tone = STATUS.get(o.status, ("قيد التحقق", "wait")) if o is not None else ("ما انطلب", "bad")
         fields = "".join(f'<div class="ocard__row"><span>{esc(k)}</span><b dir="auto">{esc(v)}</b></div>'
                          for k, v in (params_of(o) if o is not None else []))
+        if o is not None and o.player_name:  # kept on the order when it was paid
+            fields += f'<div class="ocard__row"><span>اسم اللاعب</span><b dir="auto">{esc(o.player_name)}</b></div>'
         lines += (f'<li class="vline"><div class="vline__head"><b dir="auto">{esc(line["name"])}'
                   f'{" × " + str(line["qty"]) if line["qty"] > 1 else ""}</b>'
                   f'<span class="badge badge--{tone}">{label}</span></div>'

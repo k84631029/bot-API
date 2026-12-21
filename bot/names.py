@@ -1,14 +1,18 @@
 """PUBG player names behind IDs (the provider's checkName), kept in our own store for a while so
-the provider is not asked about the same ID again and again: a name found is kept 5 hours, "no
+the provider is not asked about the same ID again and again: a name found is kept 24 hours, "no
 player with this ID" 30 minutes, and when the provider could not answer nothing is kept (the next
-try asks again). One book for the bot and the store: the «تحقق من الاسم» button in the order
-sheet, the cart, saved IDs and the bot's order confirmation.
+try asks again). One book for the bot and the store.
+
+On the website only the «تحقق من الاسم» button in the order sheet asks the provider; the cart,
+checkout, the payment page and saved IDs show only what the book has (known_name). In the bot the
+order confirmation asks. An order keeps the name it was paid with (orders.player_name): «طلباتي»,
+the receipt and the receipt check read it from the order, never from here or the provider.
 
 What the provider is sent: the game ("pubgm"), the ID and our API token; nothing about the customer.
 
 Who may make us ask the provider (an answer the book already has is free, for anyone):
   - signed-in customers only: a visitor who is not signed in sees only names the book has;
-  - each account: PER_HOUR asks an hour, from all four places together; and once BAD_PER_HOUR of
+  - each account: PER_HOUR asks an hour, the button and the bot together; and once BAD_PER_HOUR of
     its asks found no player, none more for that hour (someone trying random IDs gets most of them
     wrong); the owner gets a message about it, once an hour;
   - the whole store: at most STORE_PER_MINUTE a minute and STORE_PER_HOUR an hour.
@@ -29,7 +33,7 @@ log = logging.getLogger(__name__)
 
 NAMES = "player_names"   # {tag}: found, name_enc, at, expire_at
 CHECKS = "name_checks"   # {user hash}: hour_start, hour_count, hour_bad, warned, expire_at
-FOUND_FOR = timedelta(hours=5)
+FOUND_FOR = timedelta(hours=24)
 UNKNOWN_FOR = timedelta(minutes=30)
 PER_HOUR = 10
 BAD_PER_HOUR = 5
@@ -115,9 +119,19 @@ class NameBook:
             left = await self.checks_left(user_hash)
         return {"state": state, "name": name, "left": left}
 
+    async def known_name(self, player_id: str, game: str = "pubgm") -> str:
+        """The name the book has ("" when none): the website's cart, checkout and saved IDs. Never
+        asks the provider; never in the way of an order."""
+        try:
+            known = await self.known(player_id, game)
+        except Exception:
+            log.exception("Player name read failed")
+            return ""
+        return known[1] if known and known[0] == "found" else ""
+
     async def name_for(self, user_hash: str | None, player_id: str, game: str = "pubgm") -> str:
-        """Just the name ("" when there is none to show): for the cart, the bot and saved IDs.
-        Never in the way of an order."""
+        """Just the name ("" when there is none to show), asking the provider if need be (one of the
+        account's asks): the bot's order confirmation. Never in the way of an order."""
         try:
             r = await self.lookup_for(user_hash, player_id, game)
         except Exception:

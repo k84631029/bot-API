@@ -76,7 +76,7 @@ class Services:
     action_limiter: RateLimiter
     order_limiter: RateLimiter
     payments: PaymentService | None = None
-    names: NameBook | None = None  # PUBG player names, kept 5 hours (names.py)
+    names: NameBook | None = None  # PUBG player names, kept 24 hours (names.py)
     # telegram_id -> (expires_at, banned)
     user_cache: dict[int, tuple[float, bool]] = field(default_factory=dict)
 
