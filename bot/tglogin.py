@@ -14,6 +14,7 @@ import hashlib
 import hmac
 import json
 import logging
+import re
 import secrets
 import time
 from dataclasses import dataclass
@@ -106,9 +107,13 @@ async def claim_button(repo: Repo, signed: str) -> bool:
     return await repo.store.run_transaction(fn)
 
 
+_SITE_PATH = re.compile(r"/(?![/\\])[!-~]*")  # printable ASCII only: no spaces, tabs or newlines
+
+
 def safe_next(url: str, default: str = "/") -> str:
-    """Only paths on this site (no //other.site, no backslashes)."""
-    if not url or not url.startswith("/") or url.startswith("//") or "\\" in url or len(url) > 200:
+    """Only paths on this site: no //other.site, no backslashes, and no spaces or control
+    characters (a browser drops a tab or a newline, so "/<tab>/other.site" would become //other.site)."""
+    if not url or len(url) > 200 or "\\" in url or not _SITE_PATH.fullmatch(url):
         return default
     return url
 

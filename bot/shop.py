@@ -669,6 +669,9 @@ class ShopService:
             raise ShopError("طلب غير صالح، حدّث الصفحة وحاول مرة ثانية")
         if not self.is_owner(user.telegram_id) and not self.checkout_limiter.allow(user.telegram_id):
             raise ShopError("طلبات كثيرة، انتظر دقيقة")
+        if not await self._checkout_is_free(checkout_id, user):  # another customer's checkout (from a shared link)
+            await self.repo.log_user(user.telegram_id, "web_checkout_taken", checkout_id[:8])
+            raise ShopError("طلب غير صالح، حدّث الصفحة وحاول مرة ثانية")
         quote = await self.quote(raw_items, fresh=True)
         if quote.errors or not quote.lines:
             return {"state": "price_changed", "quote": self.quote_json(quote, user),
@@ -887,6 +890,8 @@ class ShopService:
         receipt = None
         if doc.get("checkout_id"):
             receipt = await self.repo.store.get(RECEIPTS, doc["checkout_id"])
+            if receipt is not None and receipt.get("user_hash") != user.hash:
+                receipt = None
         else:  # a website order from before orders kept their checkout: find it among the receipts
             for checkout_id, r in await self.repo.store.query(RECEIPTS, [("user_hash", "==", user.hash)],
                                                               limit=500):
@@ -1219,12 +1224,31 @@ class ShopService:
         return {"ok": True}
 
     # -- receipts: what the customer sees after paying ---------------------------------
+    async def _checkout_is_free(self, checkout_id: str, user: User) -> bool:
+        """A checkout id is the customer's own: new, or already theirs (a second tap, a retry).
+        It is also the receipt's link (/receipt/<id>), so someone who saw that link must never
+        place a cart under it: the receipt would show them the other customer's orders and codes."""
+        doc = await self.repo.store.get(RECEIPTS, checkout_id)
+        if doc is not None and doc.get("user_hash") != user.hash:
+            return False
+        found = await self.receipts.find(await self.receipts.number_of("checkout", checkout_id))
+        return found is None or found.get("user_hash") == user.hash
+
     async def _receipt(self, user: User, checkout_id: str, quote: Quote, method: str,
                        card: Decimal = ZERO, topup_id: str = "", number: str = "") -> None:
         lines = [{"name": line.name, "total": str(line.total), "qty": line.qty} for line in quote.lines]
-        await self.repo.store.set(RECEIPTS, checkout_id, {
-            "user_hash": user.hash, "method": method, "card": str(card), "total": str(quote.total),
-            "topup_id": topup_id, "lines": lines, "created_at": utcnow(), "receipt_no": number})
+
+        async def fn(tx: Tx):
+            have = await tx.get(RECEIPTS, checkout_id)
+            if have is not None and have.get("user_hash") != user.hash:
+                return False  # never over another customer's receipt
+            tx.set(RECEIPTS, checkout_id, {
+                "user_hash": user.hash, "method": method, "card": str(card), "total": str(quote.total),
+                "topup_id": topup_id, "lines": lines, "created_at": utcnow(), "receipt_no": number})
+            return True
+
+        if not await self.repo.store.run_transaction(fn):
+            raise ShopError("طلب غير صالح، حدّث الصفحة وحاول مرة ثانية")
 
     async def receipt(self, checkout_id: str, user: User) -> dict | None:
         """The receipt of one of the customer's own checkouts, with its orders now."""
@@ -1240,6 +1264,8 @@ class ShopService:
         items = []
         for index, line in enumerate(doc.get("lines") or []):
             order = await self.repo.get_order(line_uuid(checkout_id, index)) if paid else None
+            if order is not None and order.user_hash != user.hash:  # only ever the customer's own orders
+                order = None
             items.append({"name": line["name"], "qty": int(line.get("qty") or 1),
                           "total": to_decimal(line["total"]), "order": order})
         total = to_decimal(doc.get("total", "0"))
@@ -1278,7 +1304,7 @@ class ShopService:
                "method": "wallet", "total": ZERO, "pay": "paid", "lines": [], "user_hash": found.get("user_hash", "")}
         if kind == "checkout":
             doc = await self.repo.store.get(RECEIPTS, ref)
-            if doc is None:
+            if doc is None or doc.get("user_hash") != found.get("user_hash"):  # missing, or not the number's own
                 return out | {"pay": "gone"}
             out.update(method=doc.get("method", "wallet"), total=to_decimal(doc.get("total", "0")))
             if out["method"] == "card":
@@ -1289,6 +1315,8 @@ class ShopService:
                         else "waiting"
             for index, line in enumerate(doc.get("lines") or []):
                 order = await self.repo.get_order(line_uuid(ref, index)) if out["pay"] == "paid" else None
+                if order is not None and order.user_hash != found.get("user_hash"):
+                    order = None
                 out["lines"].append({"name": line["name"], "qty": int(line.get("qty") or 1),
                                      "total": to_decimal(line["total"]), "order": order})
         elif kind == "topup":

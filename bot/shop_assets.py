@@ -1849,7 +1849,8 @@ APP_JS = r"""
         b.disabled = false; b.classList.remove("busy");
         if (!d.ok) { er.textContent = d.error || "تعذّر الدخول"; return; }
         var n = auth.dataset.next || "/";
-        location.href = /^\/(?![\/\\])[^\\]*$/.test(n) ? n : "/";  // this site's paths only: no //x, no /\x
+        // this site's paths only: no //x, no /\x, and no spaces, tabs or newlines (a browser drops them: "/<tab>/x" is //x)
+        location.href = /^\/(?![\/\\])[!-~]*$/.test(n) && n.indexOf("\\") < 0 ? n : "/";
       });
     });
   }

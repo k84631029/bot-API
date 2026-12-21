@@ -755,12 +755,13 @@ async def test_the_login_page_sends_back_to_this_site_only(env):
     """/login?next=…: after signing in, back to a page of this site. //other.site and
     /\\other.site (which browsers read as //other.site) go home instead."""
     site, _ = env
-    for bad in ("//evil.example", "/%5Cevil.example", "/%5C%5Cevil.example", "https://evil.example"):
+    for bad in ("//evil.example", "/%5Cevil.example", "/%5C%5Cevil.example", "https://evil.example",
+                "/%09/evil.example", "/%0A/evil.example"):  # a tab or a newline: browsers drop them
         page = (await site.get(f"/login?next={bad}")).body.decode()
         assert 'data-next="/"' in page, bad
     assert 'data-next="/orders"' in (await site.get("/login?next=/orders")).body.decode()
     js = (await site.get("/s/app.js")).body.decode()
-    assert r'location.href = /^\/(?![\/\\])[^\\]*$/.test(n) ? n : "/";' in js
+    assert r'location.href = /^\/(?![\/\\])[!-~]*$/.test(n) && n.indexOf("\\") < 0 ? n : "/";' in js
     # a pack put in the cart: the next one starts with empty fields (it may be for someone else)
     assert 'else { clearForm(); closeI(); toast("انضاف للسلة ✓"); }' in js
     # and so does shutting the sheet without adding

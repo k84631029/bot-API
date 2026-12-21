@@ -1,6 +1,7 @@
 python-telegram-bot[webhooks,job-queue]==22.8
 google-cloud-firestore==2.21.0
 httpx==0.28.1
-cryptography==45.0.7
+cryptography==50.0.1
 telethon==1.42.0
 pillow==12.3.0
+tornado==6.6.2
