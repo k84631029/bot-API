@@ -68,29 +68,35 @@ BUTTON_MAX_AGE = 600
 BUTTON_USED = "tg_button_logins"
 
 
-def check_button(params: dict[str, str], bot_token: str, now: float | None = None) -> dict | None:
-    """The fields Telegram adds when someone taps a login_url button in the bot,
-    if they are real (signed with this bot's token) and fresh; else None.
-    https://core.telegram.org/widgets/login#checking-authorization"""
+def read_button(params: dict[str, str], bot_token: str, now: float | None = None) -> tuple[dict | None, str]:
+    """The fields Telegram adds when someone taps a login_url button in the bot, if they are real
+    (signed with this bot's token) and fresh: https://core.telegram.org/widgets/login#checking-authorization
+    (the person, "") or (None, why the link was refused): no_login_data (Telegram opened the link
+    without the person's details: «تسجيل الدخول» was left off in its question), bad_signature,
+    bad_fields, or too_old (over 10 minutes). The reason is for the log; the link itself never is."""
     given = params.get("hash", "")
-    if not given or not bot_token or len(params) > 12:
-        return None
+    if not given:
+        return None, "no_login_data"
+    if not bot_token or len(params) > 12:
+        return None, "bad_fields"
     fields = {k: v for k, v in params.items() if k != "hash"}
     check = "\n".join(f"{k}={fields[k]}" for k in sorted(fields))
     secret = hashlib.sha256(bot_token.encode()).digest()
     expected = hmac.new(secret, check.encode(), hashlib.sha256).hexdigest()
     if not hmac.compare_digest(expected, given.lower()):
-        return None
+        return None, "bad_signature"
     try:
         age = (time.time() if now is None else now) - int(fields.get("auth_date", ""))
         telegram_id = int(fields.get("id", ""))
     except ValueError:
-        return None
-    if not -SKEW <= age <= BUTTON_MAX_AGE or telegram_id <= 0:
-        return None
+        return None, "bad_fields"
+    if telegram_id <= 0:
+        return None, "bad_fields"
+    if not -SKEW <= age <= BUTTON_MAX_AGE:
+        return None, "too_old"
     return {"telegram_id": telegram_id, "hash": given.lower(),
             "name": " ".join(filter(None, (fields.get("first_name"), fields.get("last_name"))))[:64],
-            "username": fields.get("username", "")[:32]}
+            "username": fields.get("username", "")[:32]}, ""
 
 
 async def claim_button(repo: Repo, signed: str) -> bool:

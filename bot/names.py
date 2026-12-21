@@ -12,7 +12,8 @@ What the provider is sent: the game ("pubgm"), the ID and our API token; nothing
 
 Who may make us ask the provider (an answer the book already has is free, for anyone):
   - signed-in customers only: a visitor who is not signed in sees only names the book has;
-  - each account: PER_HOUR asks an hour, the button and the bot together; and once BAD_PER_HOUR of
+  - each account: PER_HOUR asks an hour, the button and the bot together (an ask the provider
+    did not answer, or the store's limit stopped, is given back); and once BAD_PER_HOUR of
     its asks found no player, none more for that hour (someone trying random IDs gets most of them
     wrong); the owner gets a message about it, once an hour;
   - the whole store: at most STORE_PER_MINUTE a minute and STORE_PER_HOUR an hour.
@@ -113,8 +114,15 @@ class NameBook:
         ok, left, wait, why = await self._take(user_hash)
         if not ok:
             return {"state": "limit", "name": "", "wait": wait, "why": why}
-        state, name = await self.ask(player_id, game)
-        if state == "unknown":
+        try:
+            state, name = await self.ask(player_id, game)
+        except Exception:
+            await self._give_back(user_hash)
+            raise
+        if state in ("down", "busy"):  # no answer (the provider, or the store's limit): not counted
+            await self._give_back(user_hash)
+            left = await self.checks_left(user_hash)
+        elif state == "unknown":
             await self._wrong(user_hash)
             left = await self.checks_left(user_hash)
         return {"state": state, "name": name, "left": left}
@@ -163,6 +171,23 @@ class NameBook:
             return True, PER_HOUR - count - 1, 0, ""
 
         return await self.repo.store.run_transaction(fn)
+
+    async def _give_back(self, user_hash: str) -> None:
+        """An ask that got no answer: the account has it again (within the same hour)."""
+        now = utcnow()
+
+        async def fn(tx):
+            doc = await tx.get(CHECKS, user_hash) or {}
+            start, count, bad, warned = self._hour(doc, now)
+            if count <= 0 or start != doc.get("hour_start"):
+                return  # a new hour began meanwhile: nothing to give back
+            tx.set(CHECKS, user_hash, {"hour_start": start, "hour_count": count - 1, "hour_bad": bad,
+                                       "warned": warned, "expire_at": start + timedelta(hours=2)})
+
+        try:
+            await self.repo.store.run_transaction(fn)
+        except Exception:
+            log.exception("Could not give a name check back")
 
     async def _wrong(self, user_hash: str) -> None:
         """An ask that found no player; the BAD_PER_HOUR-th stops the account's asks for the hour

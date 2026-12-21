@@ -254,3 +254,25 @@ async def test_an_invoice_fills_in_details_only_for_its_own_customer(env):  # no
         page = (await site.get(path, cookie)).body.decode()
         assert "سارة" not in page and "501234567" not in page and "sara@example.com" not in page
         assert "إتمام الدفع" in page  # they can still pay it, typing their own details
+
+
+async def test_a_refused_bot_link_says_why_in_the_log(env, caplog):  # noqa: F811
+    import logging
+    import time
+
+    site, _ = env
+    caplog.set_level(logging.INFO, logger="bot.tglogin_web")
+    fresh = tapped(CUSTOMER)
+    cases = [("", "no_login_data"),  # Telegram opened it without the person's details
+             (tapped(CUSTOMER, auth_date=str(int(time.time()) - 3600)), "too_old"),
+             (fresh.replace("hash=", "hash=0"), "bad_signature")]
+    for query, why in cases:
+        caplog.clear()
+        r = await site.get("/auth/tg/shop" + ("?" + query if query else ""))
+        assert r.code == 302 and r.headers["Location"] == "/login"
+        assert f"Bot sign-in link refused (shop): {why}" in caplog.text, why
+    assert cookie_of(await site.get("/auth/tg/shop?" + fresh), "trs")  # the first time it signs in
+    caplog.clear()
+    r = await site.get("/auth/tg/shop?" + fresh)  # the same link again
+    assert r.headers["Location"] == "/login" and "refused (shop): used_before" in caplog.text
+    assert "hash" not in caplog.text and str(CUSTOMER) not in caplog.text  # never the link itself

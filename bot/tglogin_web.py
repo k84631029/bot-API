@@ -13,7 +13,7 @@ from .activity import client_ip
 from .admin_web import COOKIE as ADMIN_COOKIE
 from .shop import device_of
 from .shop_web import COOKIE as SHOP_COOKIE
-from .tglogin import TelegramLogin, TelegramLoginError, check_button, claim_button, safe_next
+from .tglogin import TelegramLogin, TelegramLoginError, claim_button, read_button, safe_next
 from .web import _Limiter
 
 log = logging.getLogger(__name__)
@@ -124,9 +124,12 @@ class Button(_Auth):
         if service is None:
             return self.fail(purpose, "الدخول غير متاح", 404)
         params = {k: self.get_query_argument(k, "") for k in self.request.query_arguments}
-        who = check_button(params, self.bot_token)
-        if who is None or not await claim_button(self.repo, who["hash"]):
-            # Old or copied link: the normal sign-in page still works.
+        who, why = read_button(params, self.bot_token)
+        if who is not None and not await claim_button(self.repo, who["hash"]):
+            who, why = None, "used_before"  # each link signs in once
+        if who is None:
+            # the reason only, never the link: it signs someone in. The normal sign-in page still works.
+            log.info("Bot sign-in link refused (%s): %s", where, why)
             return self.redirect("/admin/login" if purpose == "admin" else "/login")
         if purpose == "admin":
             token, error = await self.admin.session_for(who["telegram_id"])

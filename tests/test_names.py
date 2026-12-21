@@ -225,3 +225,37 @@ def test_the_payment_page_shows_the_id_and_the_name_apart():
     page = pages.invoice_page(topup_id="t" * 32, amount=Decimal("6.21"), seconds_left=600, store="TR", lines=lines)
     assert '<small>الآيدي: <bdi dir="ltr">5398770941</bdi></small><small>اسم اللاعب: <bdi>بو゜خالد</bdi></small>' in page
     assert '<small>الآيدي: <bdi dir="ltr">7000001</bdi></small></div>' in page  # not checked: the ID only
+
+
+async def test_a_check_with_no_answer_is_given_back(env, monkeypatch):  # noqa: F811
+    """The provider did not answer (a timeout), or the store's own limit stopped the ask: the
+    customer gets the check back, so «تحقق من الاسم» again costs nothing extra."""
+    site, _ = env
+    h, shop, user = await _ready(site)
+    book = shop.names
+    assert await book.checks_left(user.hash) == N.PER_HOUR
+
+    async def down(game, user_id):
+        return "down", ""
+    book.api = type("Down", (), {"check_name_state": staticmethod(down)})()
+    for _ in range(N.PER_HOUR + 2):  # more tries than an hour allows: none counted
+        out = await book.lookup_for(user.hash, "7654321")
+        assert out["state"] == "down" and out["left"] == N.PER_HOUR
+    assert await book.checks_left(user.hash) == N.PER_HOUR
+
+    async def broken(game, user_id):
+        raise RuntimeError("network")
+    book.api = type("Broken", (), {"check_name_state": staticmethod(broken)})()
+    try:
+        await book.lookup_for(user.hash, "7654321")
+    except RuntimeError:
+        pass
+    assert await book.checks_left(user.hash) == N.PER_HOUR
+
+    book.api = h.svc.api  # the store's limit
+    monkeypatch.setattr(N, "STORE_PER_MINUTE", 0)
+    assert (await book.lookup_for(user.hash, "7654321"))["state"] == "busy"
+    assert await book.checks_left(user.hash) == N.PER_HOUR
+    monkeypatch.setattr(N, "STORE_PER_MINUTE", 30)
+    assert (await book.lookup_for(user.hash, "5398770941"))["state"] == "found"  # an answer counts
+    assert await book.checks_left(user.hash) == N.PER_HOUR - 1
