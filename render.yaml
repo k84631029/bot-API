@@ -8,7 +8,8 @@ services:
     region: frankfurt
     buildCommand: pip install -r requirements.txt
     startCommand: python -m bot.main
-    autoDeploy: true
+    # Deploy main only once its GitHub check (.github/workflows/tests.yml) has passed
+    autoDeployTrigger: checksPass
     envVars:
       - key: PYTHON_VERSION
         value: 3.13.1

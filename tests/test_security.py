@@ -276,3 +276,10 @@ async def test_a_refused_bot_link_says_why_in_the_log(env, caplog):  # noqa: F81
     r = await site.get("/auth/tg/shop?" + fresh)  # the same link again
     assert r.headers["Location"] == "/login" and "refused (shop): used_before" in caplog.text
     assert "hash" not in caplog.text and str(CUSTOMER) not in caplog.text  # never the link itself
+
+
+def test_render_deploys_only_after_the_tests_pass():
+    render = Path("render.yaml").read_text()
+    assert "autoDeployTrigger: checksPass" in render and "autoDeploy: true" not in render
+    flow = Path(".github/workflows/tests.yml").read_text()
+    assert "branches: [main]" in flow and "python -m pytest -q" in flow and "requirements-dev.txt" in flow
