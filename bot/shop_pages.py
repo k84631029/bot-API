@@ -1125,8 +1125,8 @@ def redeem(ctx: dict, enabled: bool, history: list[dict], limits: dict) -> str:
         <div class="rd-tk__cut" aria-hidden="true"></div>
         <div class="rd-tk__half">
           <label class="field"><span class="rd-tk__label">كود UC <small class="rd-count" data-rd-count>0 / 18</small></span>
-            <input class="rd-code" name="code" dir="ltr" autocomplete="off" autocapitalize="characters" spellcheck="false"
-              maxlength="26" placeholder="XXXX XXXX XXXX XXXX XX" data-rd-code{off}></label>
+            <input class="rd-code" name="code" dir="ltr" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false"
+              maxlength="40" placeholder="18 حرف ورقم" data-rd-code{off}></label>
           <p class="form-error" data-error role="alert"></p>
           <button class="btn btn--primary btn--block" type="submit" data-rd-go disabled>{icon("bolt")}شحن</button>
         </div>

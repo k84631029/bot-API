@@ -21,6 +21,10 @@ log = logging.getLogger(__name__)
 
 BASE_URL = "https://api.pubgredeemerbot.com"  # fixed: never taken from settings or a request
 CODE = re.compile(r"[A-Za-z0-9]{18}")
+# what a pasted code may carry that is not part of it: spaces, line breaks, dashes, dots,
+# underscores and invisible direction marks. Nothing else is changed: Midasbuy's codes mix
+# upper and lower case, and the same letters in another case are another (invalid) code.
+NOT_CODE = re.compile(r"[\s\u200b-\u200f\u202a-\u202e\u2066-\u2069\ufeff\-_.\u2010-\u2015]")
 PLAYER_ID = re.compile(r"\d{5,20}")
 
 
@@ -39,8 +43,8 @@ class SparkDown(Exception):
 
 
 def clean_code(raw: str) -> str:
-    """A code as people paste it (spaces, dashes, lower case) as Spark takes it, or ""."""
-    code = re.sub(r"[\s\-_]", "", str(raw or "")).upper()
+    """The code exactly as the customer wrote it, without spaces and dashes (NOT_CODE), or ""."""
+    code = NOT_CODE.sub("", str(raw or ""))
     return code if CODE.fullmatch(code) else ""
 
 
@@ -166,4 +170,4 @@ def job_payload(job: dict) -> tuple[str, list[str]]:
     """(player_id, codes) a job was made for, to find ours among the recent jobs."""
     payload = job.get("payload") if isinstance(job.get("payload"), dict) else {}
     codes = payload.get("codes") or ([payload["code"]] if payload.get("code") else [])
-    return str(payload.get("player_id") or ""), [str(c).upper() for c in codes if c]
+    return str(payload.get("player_id") or ""), [str(c) for c in codes if c]

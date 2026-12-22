@@ -23,6 +23,7 @@ KEY = "spark-test-key"
 PID, NAME = "5123456789", "TR•Sara"
 GOOD = "ABCD1234EFGH5678JK"
 WEBP = b"RIFF\x24\x00\x00\x00WEBPVP8 " + b"\x00" * 24
+REAL = "Nem3DsVa2D2e46H1h2"  # Midasbuy's codes mix cases: the same letters in another case are invalid
 
 
 class FakeSpark:
@@ -30,6 +31,7 @@ class FakeSpark:
         self.players = {PID: NAME, "5000000001": "Other"}
         self.banned = {"5999999999"}
         self.jobs: dict[str, dict] = {}
+        self.received: list[str] = []  # the codes exactly as Spark got them
         self.calls: list[str] = []
         self.forbidden: list[str] = []
         self.drop_after_job = False  # the connection is lost after Spark made the job
@@ -37,6 +39,8 @@ class FakeSpark:
 
     @staticmethod
     def row(code: str) -> dict:
+        if code != REAL and code.upper() == REAL.upper():
+            return {"success": False, "code": code, "err_code": "INVALID_OR_EXPIRED_CODE", "msg": "invalid"}
         if code.startswith("USED"):
             return {"success": False, "code": code, "err_code": "REDEEM_CODE_ALREADY_USED", "msg": "used"}
         if code.startswith("RISK"):
@@ -65,6 +69,7 @@ class FakeSpark:
             return httpx.Response(200, json={"player_id": pid, "player_name": self.players[pid], "openid": "x"})
         if path == "/v1/jobs/instant-redeem":
             body = json.loads(request.content)
+            self.received += body["codes"]
             job_id = f"job{len(self.jobs) + 1}"
             self.jobs[job_id] = {"id": job_id, "payload": {"player_id": body["player_id"], "codes": body["codes"]},
                                  "status": "running", "created_at_stamp": utcnow().timestamp()}
@@ -177,7 +182,7 @@ async def test_a_code_from_the_page_to_the_stamped_result(rd, caplog):
         == "ما لقينا اللاعب"
     assert h.spark.sends() == 0
 
-    code, d = await _post(site, me, "/api/redeem/start", {"player_id": PID, "code": "abcd-1234 efgh-5678 jk"})
+    code, d = await _post(site, me, "/api/redeem/start", {"player_id": PID, "code": "ABCD-1234 EFGH-5678 JK"})
     assert code == 200 and d["state"] == "wait" and h.spark.sends() == 1
     assert "ABCD••••••••••78JK" in d["row"] and GOOD not in json.dumps(d)
     done = await _until_done(site, me, d["id"])
@@ -345,3 +350,30 @@ def test_nothing_in_the_client_buys():
     src = open("bot/spark.py", encoding="utf-8").read()
     calls = re.findall(r'self\._call\("(GET|POST)", f?"([^"]+)"', src)
     assert calls and all("subscription" not in path for _, path in calls)
+
+
+async def test_the_code_goes_exactly_as_the_customer_wrote_it(rd):
+    """Only spaces, dashes and invisible marks are taken out; the letters keep their case."""
+    from bot.spark import clean_code
+    assert clean_code(" Nem3-DsVa 2D2e\u200b46H1_h2\n") == REAL
+    assert clean_code("Nem3DsVa2D2e46H1h") == "" and clean_code("Nem3DsVa2D2e46H1h٢") == ""
+    site, h = rd, rd.h
+    me = await _me(site)
+    code, d = await _post(site, me, "/api/redeem/start", {"player_id": PID, "code": "Nem3 DsVa-2D2e 46H1 h2"})
+    assert code == 200 and h.spark.received == [REAL]
+    assert (await _until_done(site, me, d["id"]))["state"] == "done"
+    assert (await h.store.get(REDEEMS, d["id"]))["masked"] == "Nem3••••••••••H1h2"
+
+    # the same letters in capitals are another code: Midasbuy says invalid, the customer is told
+    # to check the case, and it is not sent again by itself
+    code, d = await _post(site, me, "/api/redeem/start", {"player_id": PID, "code": REAL.upper()})
+    end = await _until_done(site, me, d["id"])
+    assert end["state"] == "failed" and "الكود غير صالح أو منتهي" in end["card"]
+    assert "الحروف الكبيرة والصغيرة" in end["card"] and "data-rd-edit" not in end["card"]
+    await h.store.merge(REDEEMS, d["id"], {"retry_at": utcnow()})
+    await _service(site).follow()
+    assert h.spark.received == [REAL, REAL.upper()]
+    page = (await site.get("/redeem", me)).body.decode()
+    assert 'autocapitalize="off"' in page and "XXXX" not in page
+    js = (await site.get("/s/app.js")).body.decode()
+    assert "toUpperCase" not in js[js.index("var rdForm"):js.index("// waiting for a card checkout")]

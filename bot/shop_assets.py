@@ -1097,9 +1097,10 @@ span.rcpt__face{background:var(--c,#5B2B82);color:#fff}
 .rd-tk__label{display:flex;align-items:baseline;justify-content:space-between;gap:8px}
 .rd-count{font:600 12px/1 var(--f-num);color:var(--muted);font-variant-numeric:tabular-nums}
 .rd-count.is-full{color:var(--ok)}
-.field input.rd-code{height:58px;padding:0 10px;text-align:center;direction:ltr;font:700 17px/1 var(--f-code);letter-spacing:.05em;text-transform:uppercase;
+.rd-count.is-over{color:var(--bad)}
+.field input.rd-code{height:58px;padding:0 10px;text-align:center;direction:ltr;font:700 17px/1 var(--f-code);letter-spacing:.05em;
   background:var(--lit);border-style:dashed;border-color:color-mix(in srgb,var(--primary) 55%,transparent)}
-.field input.rd-code::placeholder{color:#7C6A5B}
+.field input.rd-code::placeholder{color:#7C6A5B;font:500 16px/1 var(--f-text);letter-spacing:0}
 .field input.rd-code:focus{border-style:solid;border-color:var(--primary)}
 .field input[data-rd-pid]{direction:ltr;text-align:right;font:600 18px/1 var(--f-num);letter-spacing:.02em}
 .field input[data-rd-pid]::placeholder{font-weight:400;font-size:16px}
@@ -2093,7 +2094,9 @@ APP_JS = r"""
       rdCount = rdForm.querySelector("[data-rd-count]"), rdConfirm = document.querySelector("[data-rd-confirm]"),
       rdWait = document.querySelector("[data-rd-wait]"), rdResult = document.querySelector("[data-rd-result]"),
       rdList = document.querySelector("[data-rd-list]"), rdBusy = false, rdChecked = "";
-    var rdRaw = function () { return rdCode.value.replace(/[^0-9A-Za-z]/g, "").toUpperCase().slice(0, 18); };
+    // the code as the customer wrote it, without spaces, dashes and invisible marks (as spark.py's NOT_CODE)
+    var rdRaw = function () { return rdCode.value.replace(/[\s\u200b-\u200f\u202a-\u202e\u2066-\u2069\ufeff\-_.\u2010-\u2015]/g, ""); };
+    var rdOk = function (c) { return /^[A-Za-z0-9]{18}$/.test(c); };
     var rdId = function () {
       return rdPid.value.replace(/[\u0660-\u0669\u06F0-\u06F9]/g, function (d) { return String(d.charCodeAt(0) & 15); })
         .replace(/[^0-9]/g, "").slice(0, 20);
@@ -2107,25 +2110,17 @@ APP_JS = r"""
     };
     var rdRefresh = function () {
       var c = rdRaw();
-      rdCount.textContent = c.length + " / 18"; rdCount.classList.toggle("is-full", c.length === 18);
-      rdGo.disabled = !(rdId().length >= 5 && c.length === 18) || rdPid.disabled;
+      rdCount.textContent = c.length + " / 18"; rdCount.classList.toggle("is-full", rdOk(c));
+      rdCount.classList.toggle("is-over", c.length > 18);
+      rdGo.disabled = !(rdId().length >= 5 && rdOk(c)) || rdPid.disabled;
     };
     rdPid.addEventListener("input", function () {
       var v = rdId(); if (rdPid.value !== v) rdPid.value = v;
       rdErr.textContent = ""; rdRefresh();
     });
-    rdCode.addEventListener("input", function () {
-      // keep the caret after the same letter while the spaces move around it
-      var at = rdCode.selectionStart == null ? rdCode.value.length : rdCode.selectionStart;
-      var before = rdCode.value.slice(0, at).replace(/[^0-9A-Za-z]/g, "").length;
-      var c = rdRaw(), out = c.replace(/(.{4})(?=.)/g, "$1 ");
-      if (rdCode.value !== out) {
-        rdCode.value = out;
-        var pos = before + Math.floor(Math.max(before - 1, 0) / 4);
-        if (before && before % 4 === 0 && before < c.length) pos += 1;
-        try { rdCode.setSelectionRange(pos, pos); } catch (e) {}
-      }
-      rdErr.textContent = ""; rdRefresh();
+    rdCode.addEventListener("input", function () {  // what was typed stays as it is
+      rdErr.textContent = /[^A-Za-z0-9]/.test(rdRaw()) ? "الكود حروف إنجليزية وأرقام بس" : "";
+      rdRefresh();
     });
     rdForm.addEventListener("submit", function (e) {
       e.preventDefault();
