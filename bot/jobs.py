@@ -86,6 +86,17 @@ async def cleanup_job(context: ContextTypes.DEFAULT_TYPE) -> None:
         s.user_cache.pop(key, None)
 
 
+async def redeem_follow_job(context: ContextTypes.DEFAULT_TYPE) -> None:
+    """«شحن أكواد UC»: results nobody waited for on the page, and the tries again that are due."""
+    redeem = context.application.bot_data.get("redeem")
+    if redeem is None:
+        return
+    try:
+        await redeem.follow()
+    except Exception:
+        log.exception("Redeem follow-up job failed")
+
+
 async def verify_log_job(context: ContextTypes.DEFAULT_TYPE) -> None:
     """The receipt-check log keeps the owner's days only (receipts.py)."""
     s: Services = context.application.bot_data["svc"]

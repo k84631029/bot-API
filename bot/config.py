@@ -89,6 +89,7 @@ class Settings:
     log_retention_days: int = 180
     support_contact: str = ""
     support_whatsapp: str = ""   # SUPPORT_WHATSAPP: the store's WhatsApp number, for «الدعم» on the website
+    spark_api_key: str = ""      # SPARK_API_KEY: «شحن أكواد UC» through Spark (api.pubgredeemerbot.com); off without it
 
     # Anti-spam: per-user limits.
     actions_per_minute: int = 30
@@ -187,6 +188,7 @@ def load_settings() -> Settings:
         log_retention_days=_int("LOG_RETENTION_DAYS", 180),
         support_contact=os.environ.get("SUPPORT_CONTACT", "").strip(),
         support_whatsapp=os.environ.get("SUPPORT_WHATSAPP", "").strip(),
+        spark_api_key=os.environ.get("SPARK_API_KEY", "").strip(),
         actions_per_minute=_int("ACTIONS_PER_MINUTE", 30),
         orders_per_minute=_int("ORDERS_PER_MINUTE", 5),
         transfer_min=_decimal("TRANSFER_MIN", "4"),

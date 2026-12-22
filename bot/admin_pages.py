@@ -16,7 +16,8 @@ body{padding-bottom:32px}
 .adm-bar{position:sticky;top:0;z-index:20;background:var(--surface);border-bottom:1px solid var(--line)}
 .adm-bar .bar__in{height:60px}
 .adm-title{font:700 24px/32px var(--f-head);margin:20px 0 16px}
-main>.back{margin-top:16px;margin-bottom:0}
+main>.back{display:inline-flex;width:auto;height:auto;margin:16px 0 0;gap:4px;color:var(--muted);font:500 14px/22px var(--f-text)}
+main>.back .ic{width:18px;height:18px}
 main>.back+.adm-title{margin-top:8px}
 .tbl td:first-child{min-width:96px}
 .adm-sub{color:var(--muted);font-size:14px;line-height:22px;margin-bottom:20px}
@@ -163,6 +164,7 @@ TILES = [
     ("الدفع والمتجر", [
         ("/admin/payments", "💳", "الدفع الإلكتروني", "التشغيل والحدود والفواتير", "card"),
         ("/admin/store", "🛍️", "المتجر على الموقع", "الفتح والإغلاق وصور الألعاب", "bag"),
+        ("/admin/redeem", "🎟️", "شحن أكواد UC", "التشغيل والحدود والعمليات", "ticket"),
         ("/admin/logo", "🏷️", "شعار المتجر", "فوق يمين الموقع بدل الاسم", "bag"),
     ]),
     ("النظام", [

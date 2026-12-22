@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 from urllib.parse import urlencode
 
 from tornado.web import RequestHandler
@@ -16,6 +17,7 @@ from . import shop_pages as P
 from .g4s import G4SError, G4SUnavailable
 from .catalog import category_key
 from .own import is_own_id
+from .redeem import RedeemError
 from .shop import PLAYER_ID, PLAYER_ID_LABEL, ShopError, ShopService, device_of, parse_code, parse_tg_id
 from .shop_assets import APP_CSS, APP_JS, PHONE3D_JS
 from .web import _Limiter
@@ -88,6 +90,7 @@ class _Shop(RequestHandler):
         self.logo = None
         self.nav: list[dict] = []
         self.xfer = False
+        self.redeem_on = False
 
     def set_default_headers(self) -> None:
         self.set_header("Cache-Control", "no-store")
@@ -112,6 +115,8 @@ class _Shop(RequestHandler):
             try:
                 self.nav = await self.shop.nav_games()
                 self.xfer = await self.shop.runtime.transfers_enabled()
+                redeem = getattr(self.shop, "redeem", None)
+                self.redeem_on = redeem is not None and await redeem.enabled()
             except Exception:
                 log.exception("Side menu data failed")
 
@@ -123,7 +128,7 @@ class _Shop(RequestHandler):
         return {"store": self.shop.store_name, "bot_username": self.shop.bot_username, "user": user,
                 "tg_login": getattr(self.shop, "tg_login", False), "logo": self.logo, "support": self._support(),
                 "whatsapp": whatsapp_url(getattr(self.shop.settings, "support_whatsapp", "")), "nav": self.nav,
-                "xfer": self.xfer}
+                "xfer": self.xfer, "redeem_on": self.redeem_on}
 
     def _support(self) -> str:
         """Where to talk to the store: SUPPORT_CONTACT if it is a Telegram account, else the bot."""
@@ -479,6 +484,32 @@ class WaitPage(_Shop):
         self.html(P.waiting(self.ctx(), topup_id))
 
 
+class RedeemPage(_Shop):
+    """🎟️ «شحن أكواد UC»: the customer's own code onto a player ID (redeem.py)."""
+    async def get(self) -> None:
+        if self.limited("pages") or await self.closed() or self.need_login():
+            return
+        redeem = getattr(self.shop, "redeem", None)
+        if redeem is None:
+            return self.html(P.message(self.ctx(), "الخدمة غير متاحة", "شحن الأكواد ما هو متاح الحين", "ticket"), 404)
+        self.html(P.redeem(self.ctx(), await redeem.enabled(), await redeem.history(self.user.hash),
+                           await redeem.settings()))
+
+
+class RedeemProof(_Shop):
+    """«صورة الإثبات»: Midasbuy's ORDER DETAILS of the customer's own successful code."""
+    async def get(self, rid: str) -> None:
+        if self.limited("redeem") or self.need_login():
+            return
+        redeem = getattr(self.shop, "redeem", None)
+        picture = await redeem.proof(self.user, rid) if redeem is not None else None
+        if picture is None:
+            return self.html(P.message(self.ctx(), "الصورة غير متاحة", "جرّب بعد شوي", "receipt"), 404)
+        self.set_header("Content-Type", "image/webp")
+        self.set_header("Cache-Control", "private, no-store")
+        self.finish(picture)
+
+
 class Asset(RequestHandler):
     def initialize(self, body: str, content_type: str) -> None:
         self.body = body
@@ -726,10 +757,68 @@ class CheckoutStateApi(_Api):
         self.json({"state": state or "missing"})
 
 
+def _redeem_json(r: dict) -> dict:
+    tone = {"done": "is-ok", "failed": "is-bad", "review": "is-wait"}.get(r.get("state"), "")
+    return {"id": r.get("id", ""), "state": r.get("state", ""), "tone": tone,
+            "row": P.redeem_row(r), "card": P.redeem_result(r) if tone else ""}
+
+
+class _RedeemApi(_Api):
+    """The three steps of «شحن أكواد UC». Neither the ID nor the code is ever logged."""
+    async def ready(self) -> dict | None:
+        if self.limited("redeem", as_json=True):
+            return None
+        data = self.body_json()
+        if data is None:
+            return None
+        if self.user is None:
+            self.json({"error": "سجّل دخول أول", "login": True}, 401)
+            return None
+        if getattr(self.shop, "redeem", None) is None:
+            self.json({"error": "الخدمة غير متاحة الحين"}, 503)
+            return None
+        return data
+
+
+class RedeemNameApi(_RedeemApi):
+    async def post(self) -> None:
+        data = await self.ready()
+        if data is not None:
+            self.json(await self.shop.redeem.name(self.user, str(data.get("player_id") or "")[:30]))
+
+
+class RedeemStartApi(_RedeemApi):
+    async def post(self) -> None:
+        data = await self.ready()
+        if data is None:
+            return
+        try:
+            r = await self.shop.redeem.start(self.user, str(data.get("player_id") or "")[:30],
+                                             str(data.get("code") or "")[:40], owner=self.shop.is_owner(self.user.telegram_id))
+        except RedeemError as exc:
+            return self.json({"error": str(exc)}, 400)
+        self.json(_redeem_json(r))
+
+
+class RedeemStateApi(_RedeemApi):
+    async def post(self) -> None:
+        data = await self.ready()
+        if data is None:
+            return
+        rid = str(data.get("id") or "")
+        if not re.fullmatch(r"[0-9a-f]{32}", rid):
+            return self.json({"error": "طلب غير صالح"}, 400)
+        r = await self.shop.redeem.state(self.user, rid)
+        if r is None:
+            return self.json({"error": "ما لقينا العملية"}, 404)
+        self.json(_redeem_json(r))
+
+
 def shop_routes(shop: ShopService) -> list:
     limits = {"pages": _Limiter(120), "quote": _Limiter(60), "login": _Limiter(6),
               "verify": _Limiter(12), "checkout": _Limiter(10),
-              "check": _Limiter(20), "xfer": _Limiter(20), "names": _Limiter(20)}
+              "check": _Limiter(20), "xfer": _Limiter(20), "names": _Limiter(20),
+              "redeem": _Limiter(40)}
     kw = {"shop": shop, "limits": limits}
     tid = r"([0-9a-f]{32})"
     return [
@@ -751,6 +840,11 @@ def shop_routes(shop: ShopService) -> list:
         (r"/transfer/confirm/?", TransferConfirmPage, kw),
         (r"/transfers/?", TransfersPage, kw),
         (r"/api/transfer", TransferApi, kw),
+        (r"/redeem/?", RedeemPage, kw),
+        (r"/redeem/([0-9a-f]{32})/proof\.webp", RedeemProof, kw),
+        (r"/api/redeem/name", RedeemNameApi, kw),
+        (r"/api/redeem/start", RedeemStartApi, kw),
+        (r"/api/redeem/state", RedeemStateApi, kw),
         (r"/statement/([A-Za-z0-9_-]{1,80})", MovementPage, kw),
         (r"/wallet/?", WalletPage, kw),
         (r"/receipt/([0-9a-f-]{36})", ReceiptPage, kw),

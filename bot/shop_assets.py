@@ -1067,6 +1067,114 @@ span.rcpt__face{background:var(--c,#5B2B82);color:#fff}
 }
 @media (min-width:720px){.tiles{grid-template-columns:repeat(4,minmax(0,1fr));gap:16px}}
 
+/* «شحن أكواد UC»: the customer's own code as a ticket. The ID sits above the perforation, the code
+   below it; confirming shows the account, waiting runs a copper line along the perforation, and the
+   result is stamped onto the ticket (the one moment that moves) */
+.dw-feature{position:relative;display:flex;align-items:center;gap:12px;padding:12px 14px;border-radius:14px;color:var(--ink);
+  background:var(--lit);border:1.5px dashed color-mix(in srgb,var(--primary) 55%,transparent)}
+.dw-feature__ic{display:grid;place-items:center;width:40px;height:40px;flex:none;border-radius:11px;background:var(--primary-tint);color:var(--primary)}
+.dw-feature__t{flex:1;min-width:0;display:grid;line-height:20px}
+.dw-feature__t b{font-size:15px}
+.dw-feature__t small{color:var(--muted);font-size:12.5px}
+.dw-feature>.ic:last-child{width:18px;height:18px;color:var(--muted)}
+.dw-feature:active{background:var(--primary-tint)}
+.rd__grid{display:grid;gap:28px}
+.rd__main{min-width:0}
+.rd__lede{color:var(--ink-2);margin:-8px 0 20px;max-width:52ch}
+.rd-off{display:flex;gap:10px;padding:14px 16px;margin-bottom:16px;border-radius:14px;background:var(--warn-bg);
+  border:1px solid color-mix(in srgb,var(--warn) 35%,transparent)}
+.rd-off>.ic{flex:none;width:20px;height:20px;margin-top:3px;color:var(--warn)}
+.rd-off b{display:block;color:var(--ink)}
+.rd-off p{color:var(--ink-2);font-size:14px;line-height:22px}
+.rd-tk{--notch:11px;position:relative;display:block;margin:0 0 16px;background:var(--surface);border:1px solid var(--line-2);
+  border-radius:var(--r-card);box-shadow:var(--shadow)}
+.rd-tk__half{display:grid;gap:14px;padding:18px}
+.rd-tk__cut{position:relative;height:0;margin:0 18px;border-top:1.5px dashed var(--line-2)}
+.rd-tk__cut::before,.rd-tk__cut::after{content:"";position:absolute;top:calc(var(--notch)*-1 - .75px);width:calc(var(--notch)*2);
+  height:calc(var(--notch)*2);border-radius:50%;background:var(--bg);border:1px solid var(--line-2)}
+.rd-tk__cut::before{right:calc(-18px - var(--notch) - 1px);clip-path:inset(0 50% 0 0)}
+.rd-tk__cut::after{left:calc(-18px - var(--notch) - 1px);clip-path:inset(0 0 0 50%)}
+.rd-tk__label{display:flex;align-items:baseline;justify-content:space-between;gap:8px}
+.rd-count{font:600 12px/1 var(--f-num);color:var(--muted);font-variant-numeric:tabular-nums}
+.rd-count.is-full{color:var(--ok)}
+.field input.rd-code{height:58px;padding:0 10px;text-align:center;direction:ltr;font:700 17px/1 var(--f-code);letter-spacing:.05em;text-transform:uppercase;
+  background:var(--lit);border-style:dashed;border-color:color-mix(in srgb,var(--primary) 55%,transparent)}
+.field input.rd-code::placeholder{color:#7C6A5B}
+.field input.rd-code:focus{border-style:solid;border-color:var(--primary)}
+.field input[data-rd-pid]{direction:ltr;text-align:right;font:600 18px/1 var(--f-num);letter-spacing:.02em}
+.field input[data-rd-pid]::placeholder{font-weight:400;font-size:16px}
+.rd-k{font:600 13px/20px var(--f-text);color:var(--muted)}
+.rd-who{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 12px;margin-top:-8px}
+.rd-who b{font:700 22px/32px var(--f-text);overflow-wrap:anywhere}
+.rd-who bdi{font:600 15px/22px var(--f-num);color:var(--ink-2)}
+.rd-mask{display:block;margin-top:-8px;font:700 18px/26px var(--f-code);letter-spacing:.1em;color:var(--ink);text-align:left}
+.rd-note,.rd-warn{display:flex;gap:8px;font-size:14px;line-height:22px;color:var(--muted)}
+.rd-note .ic,.rd-warn .ic{flex:none;width:18px;height:18px;margin-top:2px;color:var(--primary)}
+.rd-warn{color:var(--warn)}
+.rd-warn .ic{color:var(--warn)}
+.rd-acts{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:10px}
+.rd-acts .btn{white-space:nowrap;padding:0 16px}
+.rd-tk--result .rd-acts{grid-template-columns:repeat(auto-fit,minmax(0,1fr))}
+.rd-tk--confirm{border-color:color-mix(in srgb,var(--primary) 50%,var(--line-2))}
+.rd-tk--confirm .rd-tk__cut,.rd-tk--confirm .rd-tk__cut::before,.rd-tk--confirm .rd-tk__cut::after{border-color:color-mix(in srgb,var(--primary) 50%,var(--line-2))}
+.rd-tk__cut--run i{position:absolute;inset-inline:0;top:-1.75px;height:2px;border-radius:2px;background:var(--primary);
+  transform-origin:right;transform:scaleX(0);animation:rdrun 24s cubic-bezier(.25,.7,.35,1) forwards}
+@keyframes rdrun{to{transform:scaleX(.94)}}
+.rd-steps{list-style:none;margin:0;padding:0;display:grid;gap:12px}
+.rd-steps li{display:flex;align-items:center;gap:10px;color:var(--muted);font-size:15px;line-height:22px}
+.rd-steps li .ic{width:20px;height:20px}
+.rd-steps li.is-done{color:var(--ok)}
+.rd-steps li.is-now{color:var(--ink);font-weight:600}
+.rd-spin{flex:none;width:20px;height:20px;border-radius:50%;border:2px solid var(--primary);border-inline-end-color:transparent;animation:spin .8s linear infinite}
+.rd-tk--result{overflow:hidden}
+.rd-tk--result.is-ok{border-color:color-mix(in srgb,var(--ok) 45%,var(--line-2))}
+.rd-tk--result.is-bad{border-color:color-mix(in srgb,var(--bad) 40%,var(--line-2))}
+.rd-stamp{position:absolute;top:16px;left:16px;display:inline-flex;align-items:center;gap:6px;padding:6px 12px;border:2px solid currentColor;
+  border-radius:10px;font:700 15px/1 var(--f-text);transform:rotate(-7deg);animation:rdstamp .26s cubic-bezier(.2,.9,.3,1.2) both}
+.rd-stamp .ic{width:18px;height:18px}
+.is-ok .rd-stamp{color:var(--ok);background:var(--ok-bg)}
+.is-bad .rd-stamp{color:var(--bad);background:var(--bad-bg)}
+.is-wait .rd-stamp{color:var(--warn);background:var(--warn-bg)}
+@keyframes rdstamp{from{opacity:0;transform:rotate(-7deg) scale(1.35)}}
+.rd-big{font:700 36px/44px var(--f-num);color:var(--gold);font-variant-numeric:tabular-nums lining-nums}
+.rd-title{font:700 20px/30px var(--f-text);padding-inline-end:120px}
+.is-bad .rd-title{color:var(--bad)}
+.rd-hint{color:var(--ink-2);font-size:15px;line-height:24px;margin-top:-6px}
+.rd-facts{margin:0;display:grid;gap:8px}
+.rd-facts div{display:flex;justify-content:space-between;gap:12px;font-size:14px;line-height:22px}
+.rd-facts dt{color:var(--muted)}
+.rd-facts dd{margin:0;font-weight:600;text-align:left;min-width:0;overflow-wrap:anywhere}
+.rd-facts code{font:600 13px/22px var(--f-code);letter-spacing:.05em}
+.rd-hist h2,.rd-tips h2{font-size:19px;line-height:28px;margin-bottom:12px}
+.rd-list{list-style:none;margin:0;padding:0;display:grid;gap:10px}
+.rd-row{display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:12px;padding:12px 14px;
+  background:var(--surface);border:1px solid var(--line);border-radius:14px}
+.rd-row__mark{display:grid;place-items:center;width:36px;height:36px;border-radius:50%;background:var(--sunk);color:var(--muted)}
+.rd-row__mark .ic{width:18px;height:18px}
+.rd-row--ok .rd-row__mark{background:var(--ok-bg);color:var(--ok)}
+.rd-row--bad .rd-row__mark{background:var(--bad-bg);color:var(--bad)}
+.rd-row--wait .rd-row__mark{background:var(--warn-bg);color:var(--warn)}
+.rd-row__body{display:grid;gap:1px;min-width:0}
+.rd-row__who{font-size:14px;line-height:22px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.rd-row__who bdi{color:var(--ink-2);font-family:var(--f-num)}
+.rd-row__code{font:600 12px/18px var(--f-code);color:var(--muted);letter-spacing:.06em;text-align:right}
+.rd-row__what{font:700 13px/20px var(--f-text);color:var(--ink-2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.rd-row--ok .rd-row__what{color:var(--gold);font-family:var(--f-num)}
+.rd-row__end{display:grid;justify-items:end;gap:4px}
+.rd-row__end small{color:var(--muted);font-size:12px;line-height:16px;white-space:nowrap}
+.rd-row__proof{display:inline-flex;align-items:center;gap:4px;color:var(--primary);font:600 12px/16px var(--f-text);white-space:nowrap}
+.rd-row__proof .ic{width:15px;height:15px}
+.rd-row__proof:hover{text-decoration:underline;text-underline-offset:3px}
+.rd-empty{padding:18px;border:1.5px dashed var(--line-2);border-radius:14px;color:var(--muted);font-size:14px;line-height:22px;text-align:center}
+.rd-tips{margin-top:24px;padding:16px 18px;border-radius:var(--r-card);background:var(--sunk);border:1px solid var(--line)}
+.rd-tips ul{list-style:none;margin:0;padding:0;display:grid;gap:12px}
+.rd-tips li{display:flex;gap:10px;color:var(--ink-2);font-size:14px;line-height:22px}
+.rd-tips li .ic{flex:none;width:20px;height:20px;margin-top:1px;color:var(--primary)}
+@media (prefers-reduced-motion:reduce){
+  .rd-tk__cut--run i,.rd-stamp,.rd-spin{animation:none}
+  .rd-tk__cut--run i{transform:scaleX(.5)}
+}
+
 /* desktop: the header carries the links, the page uses the width */
 @media (min-width:960px){
   :root{--wrap:1120px;--tabbar:0px}
@@ -1086,6 +1194,10 @@ span.rcpt__face{background:var(--c,#5B2B82);color:#fff}
   .tiles{grid-template-columns:repeat(6,minmax(0,1fr));gap:18px}
   .tiles--home{grid-template-columns:repeat(4,minmax(0,1fr));gap:20px}  /* the home page: 4 big cards a row */
   .page>.search{max-width:560px}
+  .rd__grid{grid-template-columns:minmax(0,600px) minmax(0,400px);justify-content:space-between;gap:48px;align-items:start}
+  .rd .page__title{margin-bottom:18px}
+  .rd-hist{padding-top:66px}
+  .field input.rd-code{font-size:20px;letter-spacing:.08em}
   .sheet{align-items:center;padding:24px}
   .sheet__panel{border-radius:24px;max-height:min(80vh,680px);opacity:0;transform:translateY(16px);
     transition:transform .22s var(--ease),opacity .22s}
@@ -1970,6 +2082,130 @@ APP_JS = r"""
       dwX = null;
     }, { passive: true });
     window.addEventListener("pageshow", function () { if (!dw.hidden) { closeD(true); dw.hidden = true; } });  // back to a page left open
+  }
+
+  // «شحن أكواد UC»: ID + code → the name to confirm → sent → the stamped result. The code is
+  // grouped in fours as it is typed; a code on its way is followed until it ends, here and in «شحناتي»
+  var rdForm = document.querySelector("[data-redeem]");
+  if (rdForm) {
+    var rdPid = rdForm.querySelector("[data-rd-pid]"), rdCode = rdForm.querySelector("[data-rd-code]"),
+      rdGo = rdForm.querySelector("[data-rd-go]"), rdErr = rdForm.querySelector("[data-error]"),
+      rdCount = rdForm.querySelector("[data-rd-count]"), rdConfirm = document.querySelector("[data-rd-confirm]"),
+      rdWait = document.querySelector("[data-rd-wait]"), rdResult = document.querySelector("[data-rd-result]"),
+      rdList = document.querySelector("[data-rd-list]"), rdBusy = false, rdChecked = "";
+    var rdRaw = function () { return rdCode.value.replace(/[^0-9A-Za-z]/g, "").toUpperCase().slice(0, 18); };
+    var rdId = function () {
+      return rdPid.value.replace(/[\u0660-\u0669\u06F0-\u06F9]/g, function (d) { return String(d.charCodeAt(0) & 15); })
+        .replace(/[^0-9]/g, "").slice(0, 20);
+    };
+    var rdMask = function (c) { return c.slice(0, 4) + "••••••••••" + c.slice(-4); };
+    var rdShow = function (which) {
+      rdForm.hidden = which !== "form"; rdConfirm.hidden = which !== "confirm";
+      rdWait.hidden = which !== "wait"; rdResult.hidden = which !== "result";
+      var el = { form: rdForm, confirm: rdConfirm, wait: rdWait, result: rdResult }[which];
+      if (el && which !== "form" && el.getBoundingClientRect().top < 70) el.scrollIntoView({ block: "start" });
+    };
+    var rdRefresh = function () {
+      var c = rdRaw();
+      rdCount.textContent = c.length + " / 18"; rdCount.classList.toggle("is-full", c.length === 18);
+      rdGo.disabled = !(rdId().length >= 5 && c.length === 18) || rdPid.disabled;
+    };
+    rdPid.addEventListener("input", function () {
+      var v = rdId(); if (rdPid.value !== v) rdPid.value = v;
+      rdErr.textContent = ""; rdRefresh();
+    });
+    rdCode.addEventListener("input", function () {
+      // keep the caret after the same letter while the spaces move around it
+      var at = rdCode.selectionStart == null ? rdCode.value.length : rdCode.selectionStart;
+      var before = rdCode.value.slice(0, at).replace(/[^0-9A-Za-z]/g, "").length;
+      var c = rdRaw(), out = c.replace(/(.{4})(?=.)/g, "$1 ");
+      if (rdCode.value !== out) {
+        rdCode.value = out;
+        var pos = before + Math.floor(Math.max(before - 1, 0) / 4);
+        if (before && before % 4 === 0 && before < c.length) pos += 1;
+        try { rdCode.setSelectionRange(pos, pos); } catch (e) {}
+      }
+      rdErr.textContent = ""; rdRefresh();
+    });
+    rdForm.addEventListener("submit", function (e) {
+      e.preventDefault();
+      if (rdBusy || rdGo.disabled) return;
+      var pid = rdId();
+      rdBusy = true; rdGo.classList.add("busy");
+      api("/api/redeem/name", { player_id: pid }).then(function (d) {
+        rdBusy = false; rdGo.classList.remove("busy");
+        if (d.login) { location.href = "/login?next=/redeem"; return; }
+        var why = {
+          bad: "اكتب آيدي اللاعب صحيح", not_found: "ما لقينا حساب بهذا الآيدي. تأكد منه",
+          banned: "هذا الحساب مقيّد وما يقدر يستقبل UC", off: "الخدمة متوقفة الحين",
+          limit: "تحققت من أسماء كثير. جرّب بعد " + (d.wait || 1) + " دقيقة"
+        }[d.state];
+        if (d.error || why) { rdErr.textContent = d.error || why; return; }
+        rdChecked = pid;
+        rdConfirm.querySelector("[data-rd-cname]").textContent = d.name || "";
+        rdConfirm.querySelector("[data-rd-cid]").textContent = pid;
+        rdConfirm.querySelector("[data-rd-cwarn]").hidden = d.state === "found";
+        rdConfirm.querySelector("[data-rd-cmask]").textContent = rdMask(rdRaw());
+        rdConfirm.querySelector("[data-rd-cerror]").textContent = "";
+        rdShow("confirm");
+        var yes = rdConfirm.querySelector("[data-rd-yes]"); if (yes) yes.focus();
+      });
+    });
+    var rdRow = function (d) {
+      if (!rdList || !d.row) return;
+      var empty = rdList.querySelector("[data-rd-empty]"); if (empty) empty.remove();
+      var old = rdList.querySelector('[data-rd-row][data-id="' + d.id + '"]');
+      var box = document.createElement("ul"); box.innerHTML = d.row;
+      var row = box.firstElementChild; if (!row) return;
+      if (old) old.replaceWith(row); else rdList.insertBefore(row, rdList.firstChild);
+    };
+    var rdEnd = function (d) {
+      rdResult.className = "rd-tk rd-tk--result " + (d.tone || "");
+      rdResult.innerHTML = d.card;
+      rdShow("result");
+      var first = rdResult.querySelector("a,button"); if (first) first.focus({ preventScroll: true });
+    };
+    // one code at a time is watched on screen; the server waits up to 20s for each look
+    var rdFollow = function (id, onScreen, tries) {
+      var t0 = Date.now();
+      api("/api/redeem/state", { id: id }).then(function (d) {
+        if (d.error && d._status !== 429 && d._status) { if (onScreen) { rdShow("form"); rdErr.textContent = d.error; } return; }
+        if (d.row) rdRow(d);
+        if (d.state && d.state !== "wait") { if (onScreen) rdEnd(d); return; }
+        if (tries > 40) { if (onScreen) { rdShow("form"); toast("النتيجة تطلع في «شحناتي»"); } return; }
+        // a look that waited on Spark goes again at once; one that came straight back (a try again later) slows down
+        setTimeout(function () { rdFollow(id, onScreen, tries + 1); }, d.error ? 6000 : (Date.now() - t0 > 5000 ? 300 : 4000));
+      });
+    };
+    rdConfirm.querySelector("[data-rd-yes]").addEventListener("click", function () {
+      var btn = this, err = rdConfirm.querySelector("[data-rd-cerror]");
+      if (rdBusy) return;
+      if (rdChecked !== rdId()) { rdShow("form"); return; }
+      rdBusy = true; btn.classList.add("busy"); err.textContent = "";
+      api("/api/redeem/start", { player_id: rdChecked, code: rdRaw() }).then(function (d) {
+        rdBusy = false; btn.classList.remove("busy");
+        if (d.login) { location.href = "/login?next=/redeem"; return; }
+        if (d.error) { err.textContent = d.error; return; }
+        rdRow(d);
+        if (d.state !== "wait") { rdEnd(d); return; }
+        rdWait.querySelector("[data-rd-wname]").textContent = rdConfirm.querySelector("[data-rd-cname]").textContent;
+        rdWait.querySelector("[data-rd-wid]").textContent = rdChecked;
+        var cut = rdWait.querySelector(".rd-tk__cut--run"); cut.innerHTML = "<i></i>";  // the line starts again
+        rdShow("wait");
+        rdFollow(d.id, true, 0);
+      });
+    });
+    document.addEventListener("click", function (e) {
+      var t = e.target.closest && e.target.closest("[data-rd-edit],[data-rd-again]");
+      if (!t) return;
+      if (t.hasAttribute("data-rd-again")) { rdCode.value = ""; }
+      rdErr.textContent = ""; rdRefresh(); rdShow("form");
+      (t.hasAttribute("data-rd-again") ? rdCode : rdPid).focus();
+    });
+    // codes still on their way when the page opened
+    var waiting = [].slice.call(document.querySelectorAll('[data-rd-row][data-state="wait"]'));
+    (function next(i) { if (i < waiting.length && i < 3) { rdFollow(waiting[i].getAttribute("data-id"), false, 30); setTimeout(function () { next(i + 1); }, 400); } })(0);
+    rdRefresh();
   }
 
   // waiting for a card checkout to be placed

@@ -24,7 +24,7 @@ from .handlers import owner, user
 from .handlers.common import BTN_ADMIN, Services
 from .jobs import (cleanup_job, daily_report_job, make_notifiers, missed_payments_job,
                    payment_status_job, price_guard_job, provider_balance_job, reconcile_job,
-                   verify_log_job)
+                   redeem_follow_job, verify_log_job)
 from .stats import RIYADH
 from .orders import OrderService
 from . import activity
@@ -86,8 +86,9 @@ async def start_userbot(app: Application, settings: Settings) -> None:
 
 def build_app(settings: Settings, store: Store | None = None, api: G4SClient | None = None,
               request: BaseRequest | None = None,
-              pay_transport: httpx.AsyncBaseTransport | None = None) -> Application:
-    """store/api/request/pay_transport are injectable for tests; production builds them here."""
+              pay_transport: httpx.AsyncBaseTransport | None = None,
+              spark_transport: httpx.AsyncBaseTransport | None = None) -> Application:
+    """store/api/request/pay_transport/spark_transport are injectable for tests; production builds them here."""
     crypto = Crypto(settings.encryption_keys, settings.hmac_key)
     if store is None:
         store = FirestoreStore.connect(settings.firebase_credentials_json, settings.google_project_id)
@@ -112,6 +113,8 @@ def build_app(settings: Settings, store: Store | None = None, api: G4SClient | N
             await app.bot_data["userbot"].stop()
         if gateway is not None:
             await gateway.aclose()
+        if "redeem" in app.bot_data:
+            await app.bot_data["redeem"].aclose()
 
     async def post_init(app: Application) -> None:
         # The blue "Menu" button next to the text box opens /start.
@@ -163,6 +166,13 @@ def build_app(settings: Settings, store: Store | None = None, api: G4SClient | N
         payments.invoice_lines = shop.invoice_lines
         payments.is_cart = shop.is_web_checkout
         app.bot_data["shop"] = shop
+        # «شحن أكواد UC»: the page exists with the store; it sends codes only with SPARK_API_KEY
+        from .redeem import RedeemService
+        from .spark import Spark
+
+        spark = Spark(settings.spark_api_key, transport=spark_transport) if settings.spark_api_key else None
+        shop.redeem = RedeemService(repo, runtime, spark, alert=alert_owner)
+        app.bot_data["redeem"] = shop.redeem
     if settings.tg_api_id and settings.tg_api_hash:
         from .tgresolve import UsernameResolver
 
@@ -230,6 +240,8 @@ def build_app(settings: Settings, store: Store | None = None, api: G4SClient | N
     jq.run_repeating(missed_payments_job, interval=6 * 3600, first=20)
     jq.run_repeating(price_guard_job, interval=300, first=90)
     jq.run_repeating(verify_log_job, interval=6 * 3600, first=300)
+    if "redeem" in app.bot_data:
+        jq.run_repeating(redeem_follow_job, interval=30, first=40)
     jq.run_daily(daily_report_job, time=dtime(0, 1, tzinfo=RIYADH), name="daily_report")
     return app
 

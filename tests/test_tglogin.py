@@ -411,7 +411,7 @@ async def test_no_balance_codes_anywhere(env):
                                 headers={"Cookie": me, "Content-Type": "application/json",
                                          "X-Requested-With": "tr", "Origin": site.url})
     assert r.code == 404
-    assert b"/api/redeem" not in (await site.get("/s/app.js")).body
+    assert b'"/api/redeem"' not in (await site.get("/s/app.js")).body  # «شحن أكواد UC» uses /api/redeem/…
 
 
 async def test_card_payment_for_a_cart_is_not_a_wallet_top_up(env):

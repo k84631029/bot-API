@@ -1189,6 +1189,9 @@ def admin_routes(admin: AdminService, with_app_css: bool = False) -> list:
     from .admin_verify import verify_routes
 
     routes += verify_routes(kw)
+    from .admin_redeem import redeem_routes
+
+    routes += redeem_routes(kw)
     if admin.catalog.own is not None:
         from .admin_own import own_routes
 

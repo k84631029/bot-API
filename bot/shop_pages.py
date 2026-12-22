@@ -281,6 +281,7 @@ def shell(ctx: dict, title: str, body: str, tab: str = "", extra_class: str = ""
 
     topnav = "".join([
         top_link("home", "/", "الرئيسية"), top_link("games", "/games", "الألعاب"),
+        top_link("redeem", "/redeem", "شحن أكواد") if ctx.get("redeem_on") else "",
         top_link("orders", "/orders", "طلباتي"),
         top_link("account", "/account" if user else "/login", "حسابي"),
     ])
@@ -371,6 +372,9 @@ def _drawer(ctx: dict) -> str:
         + (f'<img src="{esc(g["image"])}" alt="" loading="lazy">' if g.get("image")
            else f'<span class="dw-game__mark" dir="ltr">{esc(initials(g["name"]))}</span>')
         + f'<span dir="auto">{esc(g["name"])}</span></a></li>' for g in ctx.get("nav") or [])
+    feature = (f'<a class="dw-feature" href="/redeem"><span class="dw-feature__ic" aria-hidden="true">{icon("ticket")}</span>'
+               '<span class="dw-feature__t"><b>شحن أكواد UC</b><small>عندك كود؟ اشحنه على حسابك مجاناً</small></span>'
+               f'{icon("chevron", "flip")}</a>') if ctx.get("redeem_on") else ""
     games_sec = (f'<section class="dw-sec"><h2>ألعابنا</h2><ul class="dw-games" role="list">{games}</ul>'
                  f'<a class="dw-more" href="/games">كل الألعاب{icon("chevron", "flip")}</a></section>') if games else ""
     groups = ""
@@ -397,6 +401,7 @@ def _drawer(ctx: dict) -> str:
     <div class="drawer__head"><b>القائمة</b><button class="iconbtn" type="button" data-drawer-close aria-label="إغلاق">{icon("x")}</button></div>
     <div class="drawer__body">
       {who}
+      {feature}
       {games_sec}
       {groups}
       <nav class="dw-small" aria-label="السياسات">{small}</nav>
@@ -1037,6 +1042,150 @@ def switch_account(ctx: dict, current: tuple[str, int], new: tuple[str, int], to
   </div>
 </div>"""
     return shell(ctx, "تبديل الحساب", body, "account", foot="")
+
+
+REDEEM_STATES = {"done": ("ok", "check", "انشحن"), "failed": ("bad", "x", "ما انشحن"),
+                 "review": ("wait", "clock", "قيد المراجعة"), "wait": ("wait", "clock", "جاري الشحن")}
+
+
+def redeem_row(r: dict) -> str:
+    """One line of «شحناتي»: what, for whom, how it went. app.js draws the same for a new one."""
+    tone, ic, word = REDEEM_STATES.get(r.get("state"), REDEEM_STATES["wait"])
+    who = (f'<b dir="auto">{esc(r["name"])}</b> · ' if r.get("name") else "") + f'<bdi dir="ltr">{esc(r.get("player", ""))}</bdi>'
+    what = (f'<bdi dir="ltr">{esc(r["uc"])}</bdi>' if r.get("uc") else
+            esc(r.get("title") or "") if r.get("state") in ("failed", "review") else "")
+    proof = (f'<a class="rd-row__proof" href="/redeem/{esc(r["id"])}/proof.webp" target="_blank" rel="noopener">'
+             f'{icon("receipt")}صورة الإثبات</a>' if r.get("proof") else "")
+    return (f'<li class="rd-row rd-row--{tone}" data-rd-row data-id="{esc(r["id"])}" data-state="{esc(r.get("state", ""))}">'
+            f'<span class="rd-row__mark" aria-hidden="true">{icon(ic)}</span>'
+            f'<span class="rd-row__body"><span class="rd-row__who">{who}</span>'
+            f'<code class="rd-row__code" dir="ltr">{esc(r.get("code", ""))}</code>'
+            + (f'<span class="rd-row__what">{what}</span>' if what else "")
+            + f'</span><span class="rd-row__end"><span class="badge badge--{tone}" data-rd-badge>{word}</span>'
+            f'<small>{esc(nice_when(r.get("at")))}</small>{proof}</span></li>')
+
+
+def redeem_result(r: dict) -> str:
+    """The ticket stamped with how it went (the inside of [data-rd-result])."""
+    state = r.get("state")
+    who = (f'<p class="rd-who"><b dir="auto">{esc(r["name"])}</b><bdi dir="ltr">{esc(r.get("player", ""))}</bdi></p>'
+           if r.get("name") else f'<p class="rd-who"><bdi dir="ltr">{esc(r.get("player", ""))}</bdi></p>')
+    facts = [("الكود", f'<code dir="ltr">{esc(r.get("code", ""))}</code>')]
+    if r.get("order_no"):
+        facts.append(("رقم الطلب", f'<code dir="ltr">{esc(r["order_no"])}</code>'))
+    if r.get("at"):
+        facts.append(("الوقت", esc(nice_when(r["at"]))))
+    dl = '<dl class="rd-facts">' + "".join(f"<div><dt>{k}</dt><dd>{v}</dd></div>" for k, v in facts) + "</dl>"
+    again = f'<button class="btn" type="button" data-rd-again>{icon("ticket")}اشحن كود ثاني</button>'
+    if state == "done":
+        proof = (f'<a class="btn btn--primary" href="/redeem/{esc(r["id"])}/proof.webp" target="_blank" rel="noopener">'
+                 f'{icon("receipt")}صورة الإثبات</a>' if r.get("proof") else "")
+        top = (f'<span class="rd-stamp">{icon("check")}تم الشحن</span><p class="rd-k">وصل لحساب</p>{who}'
+               + (f'<p class="rd-big" dir="auto">{esc(r["uc"])}</p>' if r.get("uc") else ""))
+        acts = f'<div class="rd-acts">{proof or again}{again if proof else ""}</div>'
+        tone = "is-ok"
+    elif state == "review":
+        top = (f'<span class="rd-stamp">{icon("clock")}قيد المراجعة</span><p class="rd-title">{esc(r.get("title", ""))}</p>'
+               f'<p class="rd-hint">{esc(r.get("hint", ""))}</p>')
+        acts = f'<div class="rd-acts">{again}</div>'
+        tone = "is-wait"
+    else:
+        top = (f'<span class="rd-stamp">{icon("x")}ما انشحن</span><p class="rd-title">{esc(r.get("title", ""))}</p>'
+               f'<p class="rd-hint">{esc(r.get("hint", ""))}</p>{who}')
+        acts = (f'<div class="rd-acts"><button class="btn btn--primary" type="button" data-rd-edit>{icon("undo")}جرّب مرة ثانية</button>'
+                f'{again}</div>' if r.get("again") else
+                f'<div class="rd-acts"><button class="btn btn--primary" type="button" data-rd-again>{icon("ticket")}اشحن كود ثاني</button></div>')
+        tone = "is-bad"
+    return (f'<div class="rd-tk__half" data-tone="{tone}">{top}</div><div class="rd-tk__cut" aria-hidden="true"></div>'
+            f'<div class="rd-tk__half">{dl}{acts}</div>')
+
+
+def redeem(ctx: dict, enabled: bool, history: list[dict], limits: dict) -> str:
+    """«شحن أكواد UC»: the customer's own code onto a player ID (redeem.py). The code is a
+    ticket like everything else in the store: the ID above the perforation, the code below it;
+    confirming shows whose account it goes to, then the ticket is stamped with the result."""
+    rows = "".join(redeem_row(r) for r in history)
+    empty = '<li class="rd-empty" data-rd-empty>ما شحنت أكواد للحين. أول كود تشحنه يطلع هنا.</li>'
+    closed = ("" if enabled else
+              f'<div class="rd-off">{icon("alert")}<div><b>الخدمة متوقفة الحين</b>'
+              '<p>نرجعها قريب إن شاء الله. تقدر تشتري UC مباشرة من صفحة الألعاب</p></div></div>')
+    off = "" if enabled else " disabled"
+    body = f"""
+<div class="wrap page rd rise">
+  <div class="rd__grid">
+    <section class="rd__main" aria-labelledby="rd-title">
+      <h1 class="page__title" id="rd-title">شحن أكواد UC</h1>
+      <p class="rd__lede">عندك كود UC؟ اكتب آيدي حسابك والكود، ونشحنه لك خلال ثواني. الخدمة مجانية.</p>
+      {closed}
+      <form class="rd-tk" data-redeem novalidate>
+        <div class="rd-tk__half">
+          <label class="field"><span>آيدي اللاعب</span>
+            <input name="pid" inputmode="numeric" dir="ltr" autocomplete="off" maxlength="20" placeholder="مثال: 5123456789" data-rd-pid{off}></label>
+        </div>
+        <div class="rd-tk__cut" aria-hidden="true"></div>
+        <div class="rd-tk__half">
+          <label class="field"><span class="rd-tk__label">كود UC <small class="rd-count" data-rd-count>0 / 18</small></span>
+            <input class="rd-code" name="code" dir="ltr" autocomplete="off" autocapitalize="characters" spellcheck="false"
+              maxlength="26" placeholder="XXXX XXXX XXXX XXXX XX" data-rd-code{off}></label>
+          <p class="form-error" data-error role="alert"></p>
+          <button class="btn btn--primary btn--block" type="submit" data-rd-go disabled>{icon("bolt")}شحن</button>
+        </div>
+      </form>
+
+      <section class="rd-tk rd-tk--confirm" data-rd-confirm hidden aria-labelledby="rd-confirm-t">
+        <div class="rd-tk__half">
+          <p class="rd-k" id="rd-confirm-t">بتشحن على حساب</p>
+          <p class="rd-who"><b dir="auto" data-rd-cname></b><bdi dir="ltr" data-rd-cid></bdi></p>
+          <p class="rd-warn" data-rd-cwarn hidden>{icon("alert")}<span>ما قدرنا نتحقق من الاسم الحين. تأكد من الآيدي قبل ما تأكد</span></p>
+        </div>
+        <div class="rd-tk__cut" aria-hidden="true"></div>
+        <div class="rd-tk__half">
+          <p class="rd-k">الكود</p>
+          <code class="rd-mask" dir="ltr" data-rd-cmask></code>
+          <p class="rd-note">{icon("lock")}<span>الشحن ما يتلغى بعد التأكيد، فتأكد إن الحساب حسابك</span></p>
+          <p class="form-error" data-rd-cerror role="alert"></p>
+          <div class="rd-acts"><button class="btn btn--primary" type="button" data-rd-yes>{icon("check")}تأكيد الشحن</button>
+            <button class="btn" type="button" data-rd-edit>{icon("edit")}تعديل</button></div>
+        </div>
+      </section>
+
+      <section class="rd-tk rd-tk--wait" data-rd-wait hidden aria-live="polite">
+        <div class="rd-tk__half">
+          <p class="rd-k">جاري الشحن</p>
+          <p class="rd-who"><b dir="auto" data-rd-wname></b><bdi dir="ltr" data-rd-wid></bdi></p>
+        </div>
+        <div class="rd-tk__cut rd-tk__cut--run" aria-hidden="true"><i></i></div>
+        <div class="rd-tk__half">
+          <ol class="rd-steps">
+            <li class="is-done">{icon("check")}<span>استلمنا الكود</span></li>
+            <li class="is-now"><span class="rd-spin" aria-hidden="true"></span><span>نشحنه في Midasbuy… عادة ياخذ 20 ثانية</span></li>
+            <li>{icon("coin")}<span>يوصل الـ UC لحسابك</span></li>
+          </ol>
+          <p class="rd-note">تقدر تسكر الصفحة، والنتيجة تطلع في «شحناتي»</p>
+        </div>
+      </section>
+
+      <section class="rd-tk rd-tk--result" data-rd-result hidden aria-live="polite"></section>
+    </section>
+
+    <aside class="rd__side">
+      <section class="rd-hist" aria-labelledby="rd-hist-t">
+        <h2 id="rd-hist-t">شحناتي</h2>
+        <ul class="rd-list" data-rd-list role="list">{rows or empty}</ul>
+      </section>
+      <section class="rd-tips" aria-labelledby="rd-tips-t">
+        <h2 id="rd-tips-t">قبل ما تشحن</h2>
+        <ul role="list">
+          <li>{icon("ticket")}<span>أي كود UC أصلي من Midasbuy، وهو 18 حرف ورقم</span></li>
+          <li>{icon("user")}<span>نعرض لك اسم الحساب قبل الشحن، وتأكد إنه حسابك</span></li>
+          <li>{icon("undo")}<span>إذا ما انشحن والكود ما انستخدم، تقدر تشحنه مرة ثانية</span></li>
+          <li>{icon("clock")}<span>تقدر تشحن {int(limits.get("per_hour", 10))} أكواد بالساعة و{int(limits.get("per_day", 30))} باليوم</span></li>
+        </ul>
+      </section>
+    </aside>
+  </div>
+</div>"""
+    return shell(ctx, "شحن أكواد UC", body, "redeem", foot="")
 
 
 def _copy(value: str) -> str:
