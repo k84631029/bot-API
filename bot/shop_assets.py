@@ -1327,6 +1327,187 @@ span.rcpt__face{background:var(--c,#5B2B82);color:#fff}
   .more-orders{max-width:360px;margin-inline:auto}
   .toast{bottom:32px}
 }
+/* ================= v2: the store redrawn, with Magic UI's effects ported to plain CSS =================
+   (magicui.design, MIT License, (c) Magic UI). Same night, same copper; Readex Pro for the headings,
+   and light that answers you: a ring under the pointer (Magic Card), a beam round what you picked
+   (Border Beam), a spark on the button that buys (Shimmer Button), copper dots behind the tops of
+   pages (Dot Pattern), a running tape of prices (Marquee), the home page's top as a Bento Grid. */
+:root{--f-head:"Readex Pro","IBM Plex Sans Arabic",system-ui,-apple-system,"Segoe UI",Tahoma,sans-serif;
+  --beam-a:#FFE2B8;--beam-b:#F0A53A;--copper-deep:#8E4A26}
+h1,h2,.page__title,.head h2,.step__t{font-family:var(--f-head);font-weight:700}
+.brand{font-family:var(--f-head)}
+
+/* Dot Pattern: copper dots fading out from a corner */
+.fx-dots{position:absolute;inset:0;z-index:0;pointer-events:none;
+  background-image:radial-gradient(circle,rgba(240,165,58,.34) 1px,transparent 1.6px);background-size:18px 18px;
+  -webkit-mask-image:radial-gradient(ellipse 75% 85% at 88% 0%,#000 0%,transparent 72%);
+  mask-image:radial-gradient(ellipse 75% 85% at 88% 0%,#000 0%,transparent 72%)}
+
+/* Magic Card: under a mouse, a copper ring on the card's edge and a soft light inside, following it */
+.fx-card,.tile,.tk,.gcard,.pack{--mx:50%;--my:-300px;position:relative;isolation:isolate}
+.fx-card{--bw:1px}
+.fx-spot{position:absolute;inset:calc(var(--bw)*-1);z-index:3;border-radius:inherit;pointer-events:none;opacity:0;
+  background:radial-gradient(260px circle at var(--mx) var(--my),rgba(240,165,58,.12),transparent 70%);transition:opacity .25s}
+.fx-spot::before{content:"";position:absolute;inset:0;border-radius:inherit;padding:calc(var(--bw) + .5px);
+  background:radial-gradient(220px circle at var(--mx) var(--my),var(--beam-a),var(--primary) 30%,transparent 68%);
+  -webkit-mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0);-webkit-mask-composite:xor;mask-composite:exclude}
+@media (hover:hover) and (pointer:fine){:is(.fx-card,.tile,.tk,.gcard,.pack):hover>.fx-spot{opacity:1}}
+
+/* Border Beam: a short light running round the edge */
+@property --fx-a{syntax:"<angle>";inherits:false;initial-value:0deg}
+.fx-beam{position:absolute;inset:calc(var(--bw)*-1);z-index:2;border-radius:inherit;padding:calc(var(--bw) + 1px);pointer-events:none;
+  background:conic-gradient(from var(--fx-a),transparent 0deg 245deg,var(--beam-b) 305deg,var(--beam-a) 350deg,transparent 360deg);
+  -webkit-mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0);-webkit-mask-composite:xor;mask-composite:exclude;
+  animation:fx-beam 5.5s linear infinite}
+@keyframes fx-beam{to{--fx-a:360deg}}
+
+/* Shimmer Button: a spark travels round the edge of the button that buys */
+.btn--shimmer{--spread:90deg;--speed:2.8s;--cut:2px;position:relative;isolation:isolate;overflow:hidden;
+  background:var(--copper-deep);border-color:transparent}
+.btn--shimmer:hover{background:var(--copper-deep);border-color:transparent}
+.btn--shimmer .shim{position:absolute;inset:0;z-index:-2;direction:ltr;container-type:size;overflow:visible;filter:blur(2px);pointer-events:none}
+.btn--shimmer .shim>i{position:absolute;top:0;left:0;height:100cqh;aspect-ratio:1;animation:shim-slide var(--speed) ease-in-out infinite alternate}
+.btn--shimmer .shim>i::before{content:"";position:absolute;inset:-100%;
+  background:conic-gradient(from calc(270deg - var(--spread)*.5),transparent 0,#FFF3E2 var(--spread),transparent var(--spread));
+  animation:shim-spin calc(var(--speed)*2) linear infinite}
+.btn--shimmer .shim__bg{position:absolute;inset:var(--cut);z-index:-1;border-radius:calc(var(--r-btn) - var(--cut));
+  background:linear-gradient(180deg,#EDA977,var(--primary));box-shadow:inset 0 -8px 10px rgba(255,255,255,.12);transition:box-shadow .2s}
+.btn--shimmer:hover .shim__bg{box-shadow:inset 0 -6px 12px rgba(255,255,255,.26)}
+.btn--shimmer:active .shim__bg{box-shadow:inset 0 -10px 12px rgba(255,255,255,.24)}
+@keyframes shim-slide{to{transform:translate(calc(100cqw - 100%),0)}}
+@keyframes shim-spin{0%{transform:rotate(0)}15%,35%{transform:rotate(90deg)}65%,85%{transform:rotate(270deg)}100%{transform:rotate(360deg)}}
+
+/* Blur Fade: the top of the home page comes in once */
+.fx-blur{animation:fx-blur .6s var(--ease) both}
+@keyframes fx-blur{from{opacity:0;filter:blur(8px);transform:translateY(8px)}}
+
+@media (prefers-reduced-motion:reduce){.fx-beam,.btn--shimmer .shim{display:none}}
+
+/* ---- home: the Bento Grid ---- */
+.bento{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.bt{--bw:1px;position:relative;display:grid;align-content:start;gap:2px;min-width:0;padding:16px 14px 14px;border-radius:20px;
+  background:var(--surface);border:1px solid var(--line);color:var(--ink);box-shadow:var(--shadow);transition:border-color .2s,transform .15s var(--ease)}
+a.bt:active{transform:scale(.98)}
+.bt__ic{display:grid;place-items:center;width:38px;height:38px;margin-bottom:10px;border-radius:12px;background:var(--primary-tint);color:var(--primary)}
+.bt__ic .ic{width:21px;height:21px}
+.bt__k{color:var(--muted);font-size:13px;line-height:20px}
+.bt__v{font:700 18px/26px var(--f-head);color:var(--ink);overflow-wrap:anywhere}
+.bt__v.num{font-family:var(--f-num);font-size:20px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.bt__go{display:inline-flex;align-items:center;gap:2px;margin-top:6px;color:var(--primary);font:600 12.5px/18px var(--f-text)}
+.bt__go .ic{width:15px;height:15px;flex:none}
+.bt--main{grid-column:1/-1;overflow:hidden;padding:22px 18px 18px;border-color:var(--line-2);
+  background:radial-gradient(130% 120% at 100% 0%,#43301F 0%,#271D16 48%,var(--surface) 100%)}
+.bt--main>*:not(.fx-dots):not(.bt__glow){position:relative;z-index:1}
+.bt__glow{position:absolute;z-index:0;width:240px;height:240px;top:-120px;inset-inline-start:-90px;border-radius:50%;pointer-events:none;
+  background:radial-gradient(circle,rgba(226,150,95,.32),transparent 65%);filter:blur(10px)}
+.bt__hi{color:#E6C3A5;font-size:14px;line-height:22px}
+.bt__h{margin-top:2px;font:700 31px/46px var(--f-head);color:#FFF8F1}
+.bt__sub{margin-top:4px;color:rgba(251,243,232,.78);font-size:15px;line-height:24px}
+.bt--main .search{margin-top:18px;background:var(--bg);border-color:rgba(226,150,95,.24);box-shadow:0 10px 24px -14px rgba(0,0,0,.8)}
+.bt--main .search:focus-within{border-color:var(--primary);box-shadow:0 0 0 4px rgba(226,150,95,.3)}
+.bt--uc{border-color:#4A3423;background:radial-gradient(120% 120% at 0% 100%,#3A2716,var(--surface) 70%)}
+.bt--uc .bt__ic{background:linear-gradient(140deg,#F3C07E,var(--primary));color:var(--on-primary)}
+.bt--pay{grid-column:1/-1;display:flex;flex-wrap:wrap;align-items:center;gap:10px 12px;padding:12px 14px}
+.bt--pay .bt__ic{margin:0;width:34px;height:34px;border-radius:11px}
+.bt--pay p{display:grid;flex:1;min-width:150px}
+.bt--pay b{font-size:14px;line-height:21px}
+.bt--pay small{color:var(--muted);font-size:12.5px;line-height:18px}
+.bt__pms{display:flex;gap:6px;list-style:none;margin:0;padding:0}
+.bt__pm{display:grid;place-items:center;width:38px;height:38px;border-radius:11px;background:var(--sunk);border:1px solid var(--line-2);color:var(--ink-2)}
+.bt__pm svg{width:21px;height:21px}
+.bt__pm.is-wallet,.bt__pm.is-card{color:var(--primary)}
+@media (hover:hover){a.bt:hover{border-color:var(--line-2)}}
+
+/* ---- home: Marquee of prices ---- */
+.tape{--gap:10px;display:flex;gap:var(--gap);margin:16px -16px 0;padding:4px 0;overflow:hidden;
+  -webkit-mask-image:linear-gradient(90deg,transparent,#000 9%,#000 91%,transparent);mask-image:linear-gradient(90deg,transparent,#000 9%,#000 91%,transparent)}
+.tape__run{flex:none;display:flex;gap:var(--gap);min-width:100%;justify-content:space-around;animation:tape var(--dur,50s) linear infinite}
+.tape:hover .tape__run,.tape:focus-within .tape__run{animation-play-state:paused}
+@keyframes tape{to{transform:translateX(calc(100% + var(--gap)))}}
+.tape__it{display:inline-flex;align-items:center;gap:9px;height:46px;padding:0 6px 0 14px;border-radius:var(--r-pill);
+  background:var(--surface);border:1px solid var(--line);white-space:nowrap;transition:border-color .15s}
+.tape__it:hover{border-color:var(--primary)}
+.tape__it b{font:600 14px/1 var(--f-text);color:var(--ink)}
+.tape__it .num{color:var(--primary);font-size:14px}
+.app-ic--xs{width:34px;height:34px;border-radius:50%;font-size:11px}
+@media (prefers-reduced-motion:reduce){
+  .tape{overflow-x:auto;scrollbar-width:none;-webkit-mask-image:none;mask-image:none;padding-inline:16px}
+  .tape__run[aria-hidden]{display:none}}
+
+/* ---- games as posters (home: a bento with the first one big; /games: an even grid) ---- */
+.tiles{gap:10px}
+.tile{--bw:1px;position:relative;display:block;height:100%;overflow:visible;border-radius:18px;background:var(--surface);
+  border:1px solid var(--line);box-shadow:var(--shadow)}
+.tile:hover{transform:translateY(-2px)}
+.tile__art{display:grid;place-items:center;height:100%;aspect-ratio:3/4;margin:0;border-radius:17px;overflow:hidden;
+  background:radial-gradient(120% 90% at 80% 0%,color-mix(in srgb,var(--c) 70%,#fff 12%),var(--c) 55%,color-mix(in srgb,var(--c) 60%,#000))}
+.tile__mark{font:700 30px/1 var(--f-head);letter-spacing:.02em;margin-bottom:22%}
+.tile__cap{position:absolute;inset:auto 0 0;z-index:1;display:grid;gap:1px;padding:30px 10px 10px;border-radius:0 0 17px 17px;
+  background:linear-gradient(to top,rgba(12,9,7,.94) 0%,rgba(12,9,7,.62) 52%,transparent)}
+.tile__name{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;min-height:0;padding:0;
+  font:700 13.5px/19px var(--f-text);color:#FFF6EC;text-align:start}
+.tile__meta{color:#E6C3A5;font-size:12px;line-height:17px}
+.tile__meta .num{font-weight:600;font-size:12px;color:#F3C9A3}
+.tiles--home{grid-template-columns:repeat(3,minmax(0,1fr));grid-auto-flow:dense}
+.tiles--home>li.is-big{grid-column:span 2;grid-row:span 2}
+.tile--big .tile__mark{font-size:64px}
+.tile--big .tile__cap{padding:60px 16px 16px}
+.tile--big .tile__name{font:700 22px/32px var(--f-head);-webkit-line-clamp:2}
+.tile--big .tile__meta{font-size:13.5px;line-height:20px}
+.tile--big .tile__meta .num{font-size:13.5px}
+.games-top{display:flex;align-items:baseline;justify-content:space-between;gap:12px}
+.games-top__n{color:var(--muted);font-size:14px}
+
+/* ---- the packs on the home page: tickets with the Magic Card's light ---- */
+.tk{--bw:1.5px}
+.shelf__t b{font-family:var(--f-head)}
+
+/* ---- game page: a banner over copper dots; a beam round the picked pack ---- */
+.crumb{display:inline-flex;align-items:center;gap:4px;margin-bottom:12px;color:var(--muted);font:500 14px/22px var(--f-text)}
+.crumb:hover{color:var(--primary)}
+.crumb .ic{width:18px;height:18px}
+.ghero{position:relative;overflow:hidden;display:flex;align-items:center;gap:16px;margin-bottom:26px;padding:18px;border-radius:22px;
+  background:radial-gradient(130% 130% at 100% 0%,#43301F 0%,#271D16 50%,var(--surface) 100%);border:1px solid var(--line-2);
+  box-shadow:0 18px 36px -24px rgba(0,0,0,.9)}
+.ghero>*:not(.fx-dots){position:relative;z-index:1}
+.ghero__t{min-width:0;flex:1}
+[dir=rtl] .ghero h1,[dir=rtl] .tile__name,[dir=rtl] .bt__v{text-align:right}
+.ghero h1{font-size:25px;line-height:36px;overflow-wrap:anywhere}
+.ghero__from{margin-top:2px;color:var(--ink-2);font-size:14px;line-height:22px}
+.ghero__from .num{color:var(--primary);font-size:14px}
+.ghero .app-ic--lg{width:84px;height:84px;border-radius:24px;box-shadow:inset 0 0 0 1px rgba(255,255,255,.16),0 12px 24px -12px rgba(0,0,0,.9)}
+.ghero .tags{margin-top:10px}
+.ghero .tag{background:rgba(21,17,14,.6);-webkit-backdrop-filter:blur(6px);backdrop-filter:blur(6px)}
+.gcard{--bw:1.5px}
+.pack{--bw:1.5px}
+.gcard>.fx-beam,.pack>.fx-beam{display:none}
+.gcard:has(input:checked)>.fx-beam,.pack:has(input:checked)>.fx-beam{display:block}
+.step__n{font-family:var(--f-num)}
+.gcard__num,.tk__amt,.pack__amt,.tk--more b{font-family:var(--f-head);font-weight:600}
+
+/* wider screens */
+@media (min-width:600px){
+  .tiles--home{grid-template-columns:repeat(4,minmax(0,1fr))}
+}
+@media (min-width:960px){
+  .bento{grid-template-columns:minmax(0,2.1fr) minmax(0,1fr) minmax(0,1fr);grid-template-rows:1fr auto;gap:14px}
+  .bt--main{grid-column:1;grid-row:1/span 2;padding:40px 40px 36px;align-content:center}
+  .bt__h{font-size:48px;line-height:70px}
+  .bt__sub{font-size:17px;line-height:28px;max-width:520px}
+  .bt--main .search{margin-top:26px;max-width:560px}
+  .bt{padding:22px 20px 18px;align-content:start}
+  .bt__v{font-size:21px;line-height:30px}
+  .bt__v.num{font-size:26px;line-height:34px}
+  .bt--pay{grid-column:2/span 2;grid-row:2;padding:16px 20px}
+  .tape{margin:22px 0 0}
+  .tiles{gap:16px}
+  .tiles--home{grid-template-columns:repeat(6,minmax(0,1fr))}
+  .tile__name{font-size:14.5px;line-height:21px}
+  .tile--big .tile__name{font-size:28px;line-height:40px}
+  .ghero{gap:24px;padding:28px 32px;margin-bottom:34px}
+  .ghero h1{font-size:36px;line-height:50px}
+  .ghero .app-ic--lg{width:108px;height:108px;border-radius:30px}
+}
 """
 
 APP_JS = r"""
@@ -2310,6 +2491,41 @@ APP_JS = r"""
       });
     };
     poll();
+  }
+  // Magic Card (Magic UI, ported): the copper ring and light follow a mouse over a card
+  if (window.matchMedia && matchMedia("(hover: hover) and (pointer: fine)").matches) {
+    document.addEventListener("pointermove", function (e) {
+      var c = e.target && e.target.closest ? e.target.closest(".fx-card, .tile, .tk, .gcard, .pack") : null;
+      if (!c) return;
+      var r = c.getBoundingClientRect();
+      c.style.setProperty("--mx", Math.round(e.clientX - r.left) + "px");
+      c.style.setProperty("--my", Math.round(e.clientY - r.top) + "px");
+    }, { passive: true });
+  }
+
+  // Number Ticker (Magic UI, ported): the home page's balance counts up to itself the first time it shows
+  var tickers = document.querySelectorAll("[data-ticker]");
+  var still = window.matchMedia && matchMedia("(prefers-reduced-motion: reduce)").matches;
+  if (tickers.length && !still && "IntersectionObserver" in window && window.requestAnimationFrame) {
+    var tick = new IntersectionObserver(function (list) {
+      list.forEach(function (en) {
+        if (!en.isIntersecting) return;
+        tick.unobserve(en.target);
+        var el = en.target, text = el.textContent, m = text.match(/[0-9][0-9,]*(?:\.([0-9]+))?/);
+        if (!m) return;
+        var to = parseFloat(m[0].replace(/,/g, "")), dec = m[1] ? m[1].length : 0, t0 = null;
+        if (!(to > 0)) return;
+        var fmt = { minimumFractionDigits: dec, maximumFractionDigits: dec, useGrouping: m[0].indexOf(",") > -1 };
+        var step = function (t) {
+          if (t0 === null) t0 = t;
+          var k = Math.min(1, (t - t0) / 900);
+          el.textContent = k < 1 ? text.replace(m[0], (to * (1 - Math.pow(1 - k, 3))).toLocaleString("en-US", fmt)) : text;
+          if (k < 1) requestAnimationFrame(step);
+        };
+        requestAnimationFrame(step);
+      });
+    }, { threshold: 0.6 });
+    tickers.forEach(function (el) { tick.observe(el); });
   }
 })();
 """

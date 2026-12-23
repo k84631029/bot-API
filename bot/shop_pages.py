@@ -142,6 +142,15 @@ def packs_word(n: int) -> str:
     return f"{n} باقات" if 3 <= n <= 10 else f"{n} باقة"
 
 
+def games_word(n: int) -> str:
+    """"لعبة وحدة", "لعبتين", "3 ألعاب", "11 لعبة"."""
+    if n == 1:
+        return "لعبة وحدة"
+    if n == 2:
+        return "لعبتين"
+    return f"{n} ألعاب" if 3 <= n <= 10 else f"{n} لعبة"
+
+
 def more_word(n: int) -> str:
     """The words under "+n" on the last ticket of a row."""
     return "باقات ثانية" if 3 <= n <= 10 else ("باقتين ثانيتين" if n == 2 else "باقة ثانية")
@@ -317,7 +326,7 @@ def shell(ctx: dict, title: str, body: str, tab: str = "", extra_class: str = ""
 <meta property="og:description" content="{esc(desc)}">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&family=Readex+Pro:wght@500;600;700&display=swap">
 <link rel="icon" href="/icon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="/s/app.css?v={ASSET_VERSION}">
 </head>
@@ -412,22 +421,39 @@ def _drawer(ctx: dict) -> str:
 </div>"""
 
 
+# Effects ported from Magic UI (magicui.design, MIT License, (c) Magic UI): plain markup that
+# shop_assets.APP_CSS draws, so they run without React and under the strict CSP.
+FX_SPOT = '<i class="fx-spot" aria-hidden="true"></i>'  # Magic Card: a copper ring and light under the pointer
+FX_BEAM = '<i class="fx-beam" aria-hidden="true"></i>'  # Border Beam: a light running round the edge
+FX_DOTS = '<i class="fx-dots" aria-hidden="true"></i>'  # Dot Pattern
+SHIMMER = ('<i class="shim" aria-hidden="true"><i></i></i>'  # Shimmer Button: a spark round the edge
+           '<i class="shim__bg" aria-hidden="true"></i>')
+
+
 def _head(title: str, more: str = "") -> str:
     link = (f'<a class="more" href="{esc(more)}">الكل{icon("chevron", "flip")}</a>' if more else "")
     return f'<div class="head"><h2>{esc(title)}</h2>{link}</div>'
 
 
-def _tile(cat: dict) -> str:
-    """A game as a tall card: the owner's picture (best 3:4) over its name."""
+def _tile(cat: dict, money=None, big: bool = False) -> str:
+    """A game as a poster: the owner's picture (best 3:4) with its name over the foot of it. big: the
+    home page's first game, two cards wide and tall, with its count of packs and lowest price."""
     art = (f'<img src="{esc(cat["image"])}" alt="" loading="lazy">' if cat.get("image")
            else f'<span class="tile__mark" dir="ltr">{esc(initials(cat["name"]))}</span>')
-    return (f'<li><a class="tile" href="/c/{cat["key"]}" data-search="{esc(cat["name"])}" '
-            f'style="--c:{color_of(cat["key"])}"><span class="tile__art">{art}</span>'
-            f'<span class="tile__name" dir="auto">{esc(cat["name"])}</span></a></li>')
+    meta = ""
+    if money is not None and cat.get("products"):
+        meta = (f'<span class="tile__meta">تبدأ من <bdi class="num" dir="rtl">{esc(money(cat["from_price"]))}</bdi></span>'
+                if not big else
+                f'<span class="tile__meta">{packs_word(len(cat["products"]))}، تبدأ من '
+                f'<bdi class="num" dir="rtl">{esc(money(cat["from_price"]))}</bdi></span>')
+    li = ' class="is-big"' if big else ""
+    return (f'<li{li}><a class="tile{" tile--big" if big else ""}" href="/c/{cat["key"]}" '
+            f'data-search="{esc(cat["name"])}" style="--c:{color_of(cat["key"])}">{FX_SPOT}<span class="tile__art">{art}</span>'
+            f'<span class="tile__cap"><span class="tile__name" dir="auto">{esc(cat["name"])}</span>{meta}</span></a></li>')
 
 
-def _tiles(cats: list[dict]) -> str:
-    return f'<ul class="tiles" role="list" data-searchable>{"".join(_tile(c) for c in cats)}</ul>'
+def _tiles(cats: list[dict], money=None) -> str:
+    return f'<ul class="tiles" role="list" data-searchable>{"".join(_tile(c, money) for c in cats)}</ul>'
 
 
 _BOLD = re.compile(r"\*\*(.+?)\*\*")
@@ -496,7 +522,7 @@ def _ticket(p: dict, money, mode: str = "auto") -> str:
     prefix = "من " if p["qty_kind"] != "one" else ""
     top = (f'<b class="tk__amt" dir="ltr">{esc(amount)}</b><small class="tk__unit" dir="auto">{esc(unit)}</small>'
            if amount else f'<b class="tk__name" dir="auto">{esc(unit)}</b>')
-    return (f'<a class="tk" href="/i/{p["id"]}" role="listitem">{top}'
+    return (f'<a class="tk" href="/i/{p["id"]}" role="listitem">{FX_SPOT}{top}'
             f'<span class="tk__price">{prefix}{esc(money(p["price"]))}</span></a>')
 
 
@@ -608,32 +634,81 @@ def _howto(cat: dict, pick: dict, money, flow: dict | None = None) -> str:
   </section>"""
 
 
+TAPE_MAX = 18  # packs on the home page's running tape
+
+
+def _tape(cats: list[dict], money) -> str:
+    """Marquee (Magic UI): the games' first packs and their prices, one game after another, running
+    sideways; a pointer or a focus stops it. The second run is a copy for the loop, hidden from
+    screen readers and the keyboard."""
+    rows = [c["products"][:3] for c in cats]
+    picked = []
+    for i in range(3):
+        picked += [(c, r[i]) for c, r in zip(cats, rows) if len(r) > i]
+    picked = picked[:TAPE_MAX]
+    if len(picked) < 3:
+        return ""
+
+    def run(copy: bool) -> str:
+        tab = ' tabindex="-1"' if copy else ""
+        items = "".join(
+            f'<a class="tape__it" href="/i/{p["id"]}"{tab}>{app_icon(c, "app-ic--xs")}'
+            f'<b dir="auto">{esc(p["name"])}</b><bdi class="num" dir="rtl">{esc(money(p["price"]))}</bdi></a>'
+            for c, p in picked)
+        hidden = ' aria-hidden="true"' if copy else ""
+        return f'<div class="tape__run"{hidden}>{items}</div>'
+    return (f'<div class="tape" style="--dur:{len(picked) * 3.2:.0f}s" data-search-hide '
+            f'role="region" aria-label="أسعار الباقات">{run(False)}{run(True)}</div>')
+
+
+def _bento(ctx: dict, cats: list[dict]) -> str:
+    """The top of the home page, as a Bento Grid (Magic UI): the search in the big cell; the wallet,
+    the UC codes (a Border Beam runs round it) and the ways to pay in the small ones."""
+    user = ctx.get("user")
+    greet = f"أهلاً {esc(user['name'])}" if user and user.get("name") else f"أهلاً بك في {esc(ctx['store'])}"
+    main = f"""<div class="bt bt--main">{FX_DOTS}<i class="bt__glow" aria-hidden="true"></i>
+    <p class="bt__hi" dir="auto">{greet}</p>
+    <h1 class="bt__h">اشحن لعبتك في ثواني</h1>
+    <p class="bt__sub">اختر الباقة، اكتب الآيدي، وادفع بمدى أو Apple Pay أو من رصيدك</p>
+    {_search("ابحث عن لعبة أو باقة") if cats else ""}</div>"""
+    if user:
+        wallet = (f'<a class="bt bt--wallet fx-card" href="/wallet">{FX_SPOT}<span class="bt__ic">{icon("wallet")}</span>'
+                  f'<span class="bt__k">رصيدك</span><b class="bt__v num bal" data-ticker>{esc(user["balance_text"])}</b>'
+                  f'<span class="bt__go">اشحن رصيدك{icon("chevron", "flip")}</span></a>')
+    else:
+        wallet = (f'<a class="bt bt--wallet fx-card" href="/login">{FX_SPOT}<span class="bt__ic">{icon("user")}</span>'
+                  f'<span class="bt__k">حسابك</span><b class="bt__v">ادخل بتيليجرام</b>'
+                  f'<span class="bt__go">رصيدك وطلباتك في مكان واحد{icon("chevron", "flip")}</span></a>')
+    if ctx.get("redeem_on"):
+        side = (f'<a class="bt bt--uc fx-card" href="/redeem">{FX_BEAM}{FX_SPOT}<span class="bt__ic">{icon("ticket")}</span>'
+                f'<span class="bt__k">عندك كود UC؟</span><b class="bt__v">اشحنه على حسابك</b>'
+                f'<span class="bt__go">خلال ثواني{icon("chevron", "flip")}</span></a>')
+    else:
+        side = (f'<a class="bt bt--orders fx-card" href="/orders">{FX_SPOT}<span class="bt__ic">{icon("box")}</span>'
+                f'<span class="bt__k">طلباتك</span><b class="bt__v">تابعها هنا</b>'
+                f'<span class="bt__go">وإيصال لكل طلب{icon("chevron", "flip")}</span></a>')
+    pays = "".join(f'<li title="{esc(name)}"><span class="bt__pm is-{key}">{svg}</span><span class="sr">{name}</span></li>'
+                   for name, key, svg in PAY_METHODS)
+    pay = (f'<div class="bt bt--pay"><span class="bt__ic">{icon("lock")}</span>'
+           f'<p><b>ادفع بالطريقة اللي تناسبك</b><small>البطاقات عن طريق بوابة <bdi dir="ltr">EdfaPay</bdi></small></p>'
+           f'<ul class="bt__pms" role="list" aria-label="طرق الدفع">{pays}</ul></div>')
+    return f'<section class="bento fx-blur" aria-label="ابدأ من هنا">{main}{wallet}{side}{pay}</section>'
+
+
 def home(ctx: dict, cats: list[dict], money) -> str:
-    name = ctx["user"]["name"] if ctx.get("user") else ""
-    greet = f"أهلاً {esc(name)}" if name else f"أهلاً بك في {esc(ctx['store'])}"
     cats = [c for c in cats if c["products"]]
-    hero = f"""
-<section class="hero">
-  <div class="hero__body">
-    <p class="hero__hi" dir="auto">{greet}</p>
-    <h1 class="hero__t">اشحن لعبتك في ثواني</h1>
-    <p class="hero__sub">اختر الباقة، اكتب الآيدي، وادفع بمدى أو Apple Pay أو من رصيدك</p>
-    {_search("ابحث عن لعبة أو باقة") if cats else ""}
-  </div>
-  <span class="hero__coins" aria-hidden="true"><i>{icon("coin")}</i><i>{icon("coin")}</i></span>
-  <ul class="hero__facts" role="list">
-    <li>{icon("bolt")}شحن فوري</li><li>{icon("shield")}دفع آمن</li><li>{icon("headset")}دعم سريع</li>
-  </ul>
-</section>"""
+    top = _bento(ctx, cats)
     if not cats:
-        body = (f'<div class="wrap home rise">{hero}'
+        body = (f'<div class="wrap home">{top}'
                 f'<div class="empty">{icon("box")}<p>ما فيه منتجات معروضة حالياً. ارجع قريب</p></div></div>')
         return shell(ctx, "", body, "home", foot="big")
+    tiles = "".join(_tile(c, money, big=(i == 0 and len(cats) > 2)) for i, c in enumerate(cats))
     body = f"""
-<div class="wrap home rise">
-  {hero}
+<div class="wrap home">
+  {top}
+  {_tape(cats, money)}
   <section class="sec">{_head("الألعاب", "/games")}
-    <ul class="tiles tiles--home" role="list" data-searchable>{"".join(_tile(c) for c in cats)}</ul></section>
+    <ul class="tiles tiles--home" role="list" data-searchable>{tiles}</ul></section>
   <section class="sec">{_head("الباقات والأسعار")}
     <ul class="shelves" role="list" data-searchable>{"".join(_shelf(c, money) for c in cats)}</ul></section>
   {_NO_MATCH}
@@ -646,9 +721,10 @@ def games(ctx: dict, cats: list[dict], money=None) -> str:
     empty = f'<div class="empty">{icon("apps")}<p>ما فيه ألعاب معروضة حالياً</p></div>' if not cats else ""
     body = f"""
 <div class="wrap page rise">
-  <h1 class="page__title">الألعاب</h1>
+  <div class="games-top"><h1 class="page__title">الألعاب</h1>
+    <p class="games-top__n">{games_word(len(cats))}</p></div>
   {_search("ابحث عن لعبة") if cats else ""}
-  <section class="sec games-list">{_tiles(cats)}</section>
+  <section class="sec games-list">{_tiles(cats, money)}</section>
   {_NO_MATCH}{empty}
 </div>"""
     return shell(ctx, "الألعاب", body, "games")
@@ -666,7 +742,7 @@ def _pack(p: dict, money, checked: bool, mode: str = "auto", size: str = "m") ->
     big = (f'<span class="pack__amt" dir="ltr">{esc(amount)}</span><span class="pack__unit" dir="auto">{esc(unit)}</span>'
            if amount else f'<span class="pack__name" dir="auto">{esc(unit)}</span>')
     # The eye button sits beside the label, not in it: tapping it opens the details without picking the pack.
-    return (f'<div class="pack-slot"><label class="pack pack--{size}"><input type="radio" name="pid" value="{p["id"]}" {data}'
+    return (f'<div class="pack-slot"><label class="pack pack--{size}">{FX_BEAM}{FX_SPOT}<input type="radio" name="pid" value="{p["id"]}" {data}'
             f'{" checked" if checked else ""}>'
             f'<span class="pack__coin" aria-hidden="true">{icon("coin")}</span>{big}'
             f'<span class="pack__price">{prefix}{esc(money(p["price"]))}</span>'
@@ -702,7 +778,7 @@ def _gcard(p: dict, money, checked: bool, mode: str = "auto", size: str = "m", i
     off = (f'<span class="gcard__off" dir="ltr">−{round((was - p["price"]) / was * 100)}%</span>' if was else "")
     old = (f'<s class="gcard__was"><span class="sr">بدل </span><bdi dir="rtl">{esc(money(was))}</bdi></s>' if was else "")
     wrap = " gcard--wrap" if is_own_id(p["id"]) else ""  # the owner's products: long names, shown whole
-    return (f'<div class="pack-slot pack-slot--card"><label class="gcard gcard--{size}{wrap}">'
+    return (f'<div class="pack-slot pack-slot--card"><label class="gcard gcard--{size}{wrap}">{FX_BEAM}{FX_SPOT}'
             f'<input type="radio" name="pid" value="{p["id"]}" {data}{" checked" if checked else ""}>{off}'
             f'<span class="gcard__tile">{tile}'
             f'<span class="gcard__tick" aria-hidden="true">{icon("check")}</span></span>'
@@ -881,7 +957,7 @@ def _game(ctx: dict, cat: dict, money, selected: int | None, saved: list[dict] |
           <p class="form-error" data-error role="alert"></p>
         </div>
         <div class="sheet__foot sheet__foot--two">
-          <button class="btn btn--primary" type="submit" name="go" value="buy" data-isheet-go>{icon("bolt")}متابعة للدفع</button>
+          <button class="btn btn--primary btn--shimmer" type="submit" name="go" value="buy" data-isheet-go>{SHIMMER}{icon("bolt")}متابعة للدفع</button>
           <button class="btn" type="submit" name="go" value="add">{icon("bag")}أكمل التسوق</button></div>
       </section></div>"""
     else:
@@ -900,11 +976,12 @@ def _game(ctx: dict, cat: dict, money, selected: int | None, saved: list[dict] |
     # no rising entrance here: a moving page would carry the sheet with it instead of the screen
     body = f"""
 <div class="wrap page{"" if in_sheet else " rise"}">
-  <a class="back" href="/games">{icon("chevron")}الألعاب</a>
-  <div class="game-hero">{app_icon(cat, "app-ic--lg")}
-    <div><h1 dir="auto">{esc(cat["name"])}</h1>
+  <a class="crumb" href="/games">{icon("chevron")}كل الألعاب</a>
+  <section class="ghero">{FX_DOTS}{app_icon(cat, "app-ic--lg")}
+    <div class="ghero__t"><h1 dir="auto">{esc(cat["name"])}</h1>
+      {f'<p class="ghero__from">تبدأ من <bdi class="num" dir="rtl">{esc(money(cat["from_price"]))}</bdi></p>' if cat.get("from_price") is not None and products else ""}
       <div class="tags">{tags}<span class="tag">{icon("box")}{packs_word(len(products))}</span></div></div>
-  </div>
+  </section>
   <form class="buy" data-buy{' data-names="1"' if names_on else ""}{' data-in="1"' if ctx.get("user") else ""} novalidate>
     <section class="step"><h2 class="step__t"><span class="step__n"></span>{"اختر الهيبة" if friend else "اختر الباقة"}</h2>
       <div class="packs{" packs--cards" if cards else ""}" role="radiogroup" aria-label="الباقات">{packs}</div>{f'<div class="qty-under">{qty}</div>' if place == "packs" else ""}</section>
@@ -914,7 +991,7 @@ def _game(ctx: dict, cat: dict, money, selected: int | None, saved: list[dict] |
       <div class="buybar__sum"><small data-sel-name dir="auto">{esc(pick["name"] if pick else "")}</small>
         <b data-price>{esc(money(pick["price"])) if pick else ""}</b></div>
       {"" if in_sheet else f'<button class="iconbtn" type="submit" name="go" value="add" aria-label="أضف للسلة" title="أضف للسلة">{icon("bag")}<b class="plus-dot" aria-hidden="true">+</b></button>'}
-      <button class="btn btn--primary" type="submit" name="go" value="buy">{icon("bolt")}{"اطلب الآن" if friend else "اشحن الآن"}</button>
+      <button class="btn btn--primary btn--shimmer" type="submit" name="go" value="buy">{SHIMMER}{icon("bolt")}{"اطلب الآن" if friend else "اشحن الآن"}</button>
     </div></div>
   </form>
   {phone}
