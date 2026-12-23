@@ -171,7 +171,7 @@ def build_app(settings: Settings, store: Store | None = None, api: G4SClient | N
         from .spark import Spark
 
         spark = Spark(settings.spark_api_key, transport=spark_transport) if settings.spark_api_key else None
-        shop.redeem = RedeemService(repo, runtime, spark, alert=alert_owner)
+        shop.redeem = RedeemService(repo, runtime, spark, alert=alert_owner, money=shop.money)
         app.bot_data["redeem"] = shop.redeem
     if settings.tg_api_id and settings.tg_api_hash:
         from .tgresolve import UsernameResolver

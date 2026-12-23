@@ -50,8 +50,8 @@ STATEMENT_PAGE = 20       # «كشف الحساب»: movements shown at first, a
 STATEMENT_MAX = 500       # the newest movements looked at (filters, totals and search work on these)
 STATEMENT_KINDS = {       # the chips of «كشف الحساب» and the movements each one shows
     "in": frozenset({"topup", "card_pay", "owner_credit", "code_redeem"}),
-    "buy": frozenset({"order"}),
-    "back": frozenset({"refund", "transfer_refund"}),
+    "buy": frozenset({"order", "uc_fee"}),
+    "back": frozenset({"refund", "transfer_refund", "uc_fee_back"}),
     "xfer": frozenset({"transfer_out", "transfer_in"}),
 }
 STATEMENT_DAYS = {"7": 7, "30": 30, "90": 90}

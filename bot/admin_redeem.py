@@ -6,7 +6,7 @@ from __future__ import annotations
 
 from . import admin_pages as A
 from .admin_web import _Admin
-from .redeem import BOUNDS
+from .redeem import BOUNDS, FEE_MAX, clean_fee
 from .shop_pages import esc, when
 
 HOME = "/admin/redeem"
@@ -53,8 +53,12 @@ class RedeemOwner(_Admin):
                       + _num("per_hour", "أكواد بالساعة لكل عميل", st["per_hour"])
                       + _num("per_day", "أكواد باليوم لكل عميل", st["per_day"])
                       + _num("store_day", "أكواد باليوم للمتجر كله", st["store_day"])
-                      + '<p class="hint-box">العميل يكتب آيدي اللاعب والكود، يشوف اسم الحساب ويأكد، وبعدها ينشحن. '
-                        "الخدمة مجانية، وكل كود ينحسب طلب واحد من خطتك في Spark. أنت (المالك) ما عليك حد الساعة واليوم.</p>",
+                      + A.field("fee", f"رسوم الكود من محفظة العميل (0 مجاني، وأقصى {FEE_MAX})", value=str(st["fee"]),
+                                inputmode="decimal", ltr=True)
+                      + '<p class="hint-box">العميل يكتب آيدي اللاعب والكود، يشوف اسم الحساب والرسوم ويأكد، وبعدها ينشحن. '
+                        "الرسوم تنخصم من محفظته وقت التأكيد، وإذا ما انشحن الكود ترجع له تلقائياً، والعمليات اللي تحت "
+                        "المراجعة تظل محجوزة لين تقرر. كل كود ينحسب طلب واحد من خطتك في Spark. "
+                        "أنت (المالك) ما عليك رسوم ولا حد الساعة واليوم.</p>",
                       "حفظ")
         settings = switch + '<div style="margin-top:14px">' + form + "</div>"
 
@@ -101,7 +105,9 @@ class RedeemOwner(_Admin):
             line = [f'<bdi dir="ltr" style="white-space:nowrap">{when(r.get("at"))}</bdi>', who, player,
                     f'<code dir="ltr"{NOWRAP}>{esc(r["code"])}</code>', f'<div style="min-width:180px">{result}</div>',
                     (f'<bdi dir="ltr" style="white-space:nowrap">{esc(r["uc"])}</bdi>' if r.get("uc") else "")
-                    + (f'<br><code dir="ltr"{NOWRAP}>{esc(r["order_no"])}</code>' if r.get("order_no") else "")]
+                    + (f'<br><code dir="ltr"{NOWRAP}>{esc(r["order_no"])}</code>' if r.get("order_no") else "")
+                    + (f'<br><small class="muted"{NOWRAP}>رسوم {esc(r["fee"])}{" · رجعت" if r.get("fee_back") else ""}</small>'
+                       if r.get("fee") else "")]
             table.append(line)
             if r["state"] == "review":
                 review.append(line[:4] + [
@@ -138,6 +144,10 @@ class RedeemOwner(_Admin):
                 values = {k: int(self.arg(k, 6)) for k in ("per_hour", "per_day", "store_day")}
             except ValueError:
                 return self.back(HOME, "bad")
+            fee = clean_fee(self.arg("fee", 8))
+            if fee is None:
+                return self.back(HOME, "bad")
+            values["fee"] = fee
             await redeem.save_settings(st["on"], **values)
             await self.log("redeem_settings", " ".join(f"{k}={v}" for k, v in values.items()))
             return self.back(HOME)

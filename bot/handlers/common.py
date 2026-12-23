@@ -59,6 +59,8 @@ LEDGER_LABELS = {
     "topup": "💳 شحن إلكتروني",
     "code_redeem": "🎟️ شحن بكود",
     "card_pay": "💳 دفع بالبطاقة",
+    "uc_fee": "🎟️ رسوم شحن كود UC",
+    "uc_fee_back": "↩️ استرجاع رسوم كود UC",
 }
 TRANSFER_KINDS = {"transfer_out", "transfer_in", "transfer_refund"}
 # Riyadh time for display.

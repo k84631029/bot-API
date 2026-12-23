@@ -1127,7 +1127,12 @@ span.rcpt__face{background:var(--c,#5B2B82);color:#fff}
 .rd-who b{font:700 22px/32px var(--f-text);overflow-wrap:anywhere}
 .rd-who bdi{font:600 15px/22px var(--f-num);color:var(--ink-2)}
 .rd-mask{display:block;margin-top:-8px;font:700 18px/26px var(--f-code);letter-spacing:.1em;color:var(--ink);text-align:left}
-.rd-note,.rd-warn{display:flex;gap:8px;font-size:14px;line-height:22px;color:var(--muted)}
+.rd-note,.rd-warn,.rd-fee,.rd-back{display:flex;gap:8px;font-size:14px;line-height:22px;color:var(--muted)}
+.rd-fee{color:var(--ink-2)}
+.rd-fee b,.rd-warn b{font-family:var(--f-num);color:var(--ink);white-space:nowrap}
+.rd-fee .ic,.rd-back .ic{flex:none;width:18px;height:18px;margin-top:2px;color:var(--primary)}
+.rd-back{color:var(--ok)}
+.rd-back .ic{color:var(--ok)}
 .rd-note .ic,.rd-warn .ic{flex:none;width:18px;height:18px;margin-top:2px;color:var(--primary)}
 .rd-warn{color:var(--warn)}
 .rd-warn .ic{color:var(--warn)}
@@ -2161,11 +2166,24 @@ APP_JS = r"""
         rdConfirm.querySelector("[data-rd-cwarn]").hidden = d.state === "found";
         rdConfirm.querySelector("[data-rd-cmask]").textContent = rdMask(rdRaw());
         rdConfirm.querySelector("[data-rd-cerror]").textContent = "";
+        // the fee and the wallet after it; a wallet too short for it can't confirm
+        var feeBox = rdConfirm.querySelector("[data-rd-cfee]"), shortBox = rdConfirm.querySelector("[data-rd-cshort]"),
+          topup = rdConfirm.querySelector("[data-rd-topup]"), yes = rdConfirm.querySelector("[data-rd-yes]");
+        rdConfirm.querySelector("[data-rd-cfeev]").textContent = d.fee || "";
+        rdConfirm.querySelector("[data-rd-cfeev2]").textContent = d.fee || "";
+        rdConfirm.querySelector("[data-rd-cafter]").textContent = d.after || "";
+        feeBox.hidden = !d.fee || !!d.short; shortBox.hidden = !d.short; topup.hidden = !d.short;
+        yes.disabled = !!d.short;
         rdShow("confirm");
-        var yes = rdConfirm.querySelector("[data-rd-yes]"); if (yes) yes.focus();
+        (d.short ? topup : yes).focus();
       });
     });
+    var rdBal = function (d) {  // the wallet in the header and the side menu, after the fee (or its return)
+      if (!d.balance) return;
+      document.querySelectorAll(".pill .bal, .dw-who__t small .num").forEach(function (x) { x.textContent = d.balance; });
+    };
     var rdRow = function (d) {
+      rdBal(d);
       if (!rdList || !d.row) return;
       var empty = rdList.querySelector("[data-rd-empty]"); if (empty) empty.remove();
       var old = rdList.querySelector('[data-rd-row][data-id="' + d.id + '"]');
@@ -2199,7 +2217,11 @@ APP_JS = r"""
       api("/api/redeem/start", { player_id: rdChecked, code: rdRaw() }).then(function (d) {
         rdBusy = false; btn.classList.remove("busy");
         if (d.login) { location.href = "/login?next=/redeem"; return; }
-        if (d.error) { err.textContent = d.error; return; }
+        if (d.error) {
+          err.textContent = d.error;
+          if (d.topup) { rdConfirm.querySelector("[data-rd-topup]").hidden = false; btn.disabled = true; }
+          return;
+        }
         rdRow(d);
         if (d.state !== "wait") { rdEnd(d); return; }
         rdWait.querySelector("[data-rd-wname]").textContent = rdConfirm.querySelector("[data-rd-cname]").textContent;

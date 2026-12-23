@@ -51,6 +51,7 @@ LEDGER = {
     "order": "طلب", "refund": "استرجاع", "owner_credit": "شحن", "owner_debit": "خصم",
     "transfer_out": "تحويل", "transfer_in": "تحويل وارد", "transfer_refund": "استرجاع تحويل",
     "topup": "شحن إلكتروني", "code_redeem": "شحن بكود", "card_pay": "دفع بالبطاقة",
+    "uc_fee": "رسوم شحن كود UC", "uc_fee_back": "استرجاع رسوم كود UC",
 }
 # Steady colors for games without an image (white text on each: contrast 4.5:1 or more).
 _COLORS = ["#1F2937", "#7A2E0E", "#0B4A6F", "#155E3B", "#5B2B82", "#8A1C3A", "#3F4A12", "#0F5257", "#6B3A00"]
@@ -1062,9 +1063,11 @@ def redeem_row(r: dict) -> str:
             f'<small>{esc(nice_when(r.get("at")))}</small>{proof}</span></li>')
 
 
-def redeem_result(r: dict) -> str:
+def redeem_result(r: dict, money=None) -> str:
     """The ticket stamped with how it went (the inside of [data-rd-result])."""
     state = r.get("state")
+    fee = r.get("fee") or 0
+    fee_text = esc(money(fee)) if money and fee else ""
     who = (f'<p class="rd-who"><b dir="auto">{esc(r["name"])}</b><bdi dir="ltr">{esc(r.get("player", ""))}</bdi></p>'
            if r.get("name") else f'<p class="rd-who"><bdi dir="ltr">{esc(r.get("player", ""))}</bdi></p>')
     facts = [("الكود", f'<code dir="ltr">{esc(r.get("code", ""))}</code>')]
@@ -1072,6 +1075,8 @@ def redeem_result(r: dict) -> str:
         facts.append(("رقم الطلب", f'<code dir="ltr">{esc(r["order_no"])}</code>'))
     if r.get("at"):
         facts.append(("الوقت", esc(nice_when(r["at"]))))
+    if fee_text and state == "done":
+        facts.append(("رسوم الشحن", f'<bdi>{fee_text}</bdi>'))
     dl = '<dl class="rd-facts">' + "".join(f"<div><dt>{k}</dt><dd>{v}</dd></div>" for k, v in facts) + "</dl>"
     again = f'<button class="btn" type="button" data-rd-again>{icon("ticket")}اشحن كود ثاني</button>'
     if state == "done":
@@ -1083,12 +1088,16 @@ def redeem_result(r: dict) -> str:
         tone = "is-ok"
     elif state == "review":
         top = (f'<span class="rd-stamp">{icon("clock")}قيد المراجعة</span><p class="rd-title">{esc(r.get("title", ""))}</p>'
-               f'<p class="rd-hint">{esc(r.get("hint", ""))}</p>')
+               f'<p class="rd-hint">{esc(r.get("hint", ""))}</p>'
+               + (f'<p class="rd-note">{icon("wallet")}<span>رسوم الشحن (<bdi>{fee_text}</bdi>) محجوزة، '
+                  'وترجع لرصيدك إذا طلع إن الكود ما انشحن</span></p>' if fee_text else ""))
         acts = f'<div class="rd-acts">{again}</div>'
         tone = "is-wait"
     else:
         top = (f'<span class="rd-stamp">{icon("x")}ما انشحن</span><p class="rd-title">{esc(r.get("title", ""))}</p>'
-               f'<p class="rd-hint">{esc(r.get("hint", ""))}</p>{who}')
+               f'<p class="rd-hint">{esc(r.get("hint", ""))}</p>{who}'
+               + (f'<p class="rd-back">{icon("undo")}<span>رجعت رسوم الشحن (<bdi>{fee_text}</bdi>) لرصيدك</span></p>'
+                  if fee_text and r.get("fee_back") else ""))
         acts = (f'<div class="rd-acts"><button class="btn btn--primary" type="button" data-rd-edit>{icon("undo")}جرّب مرة ثانية</button>'
                 f'{again}</div>' if r.get("again") else
                 f'<div class="rd-acts"><button class="btn btn--primary" type="button" data-rd-again>{icon("ticket")}اشحن كود ثاني</button></div>')
@@ -1097,7 +1106,7 @@ def redeem_result(r: dict) -> str:
             f'<div class="rd-tk__half">{dl}{acts}</div>')
 
 
-def redeem(ctx: dict, enabled: bool, history: list[dict], limits: dict) -> str:
+def redeem(ctx: dict, enabled: bool, history: list[dict], limits: dict, money=None) -> str:
     """«شحن أكواد UC»: the customer's own code onto a player ID (redeem.py). The code is a
     ticket like everything else in the store: the ID above the perforation, the code below it;
     confirming shows whose account it goes to, then the ticket is stamped with the result."""
@@ -1107,12 +1116,17 @@ def redeem(ctx: dict, enabled: bool, history: list[dict], limits: dict) -> str:
               f'<div class="rd-off">{icon("alert")}<div><b>الخدمة متوقفة الحين</b>'
               '<p>نرجعها قريب إن شاء الله. تقدر تشتري UC مباشرة من صفحة الألعاب</p></div></div>')
     off = "" if enabled else " disabled"
+    fee = limits.get("fee") or 0
+    fee_text = esc(money(fee)) if money and fee else ""
+    price = (f"رسوم الشحن <bdi>{fee_text}</bdi> لكل كود، تنخصم من رصيدك إذا انشحن." if fee_text else "الخدمة مجانية.")
+    fee_tip = (f'<li>{icon("wallet")}<span>رسوم الشحن <bdi>{fee_text}</bdi> من رصيدك، وإذا ما انشحن الكود ترجع لك</span></li>'
+               if fee_text else "")
     body = f"""
 <div class="wrap page rd rise">
   <div class="rd__grid">
     <section class="rd__main" aria-labelledby="rd-title">
       <h1 class="page__title" id="rd-title">شحن أكواد UC</h1>
-      <p class="rd__lede">عندك كود UC؟ اكتب آيدي حسابك والكود، ونشحنه لك خلال ثواني. الخدمة مجانية.</p>
+      <p class="rd__lede">عندك كود UC؟ اكتب آيدي حسابك والكود، ونشحنه لك خلال ثواني. {price}</p>
       {closed}
       <form class="rd-tk" data-redeem novalidate>
         <div class="rd-tk__half">
@@ -1139,8 +1153,11 @@ def redeem(ctx: dict, enabled: bool, history: list[dict], limits: dict) -> str:
         <div class="rd-tk__half">
           <p class="rd-k">الكود</p>
           <code class="rd-mask" dir="ltr" data-rd-cmask></code>
+          <p class="rd-fee" data-rd-cfee hidden>{icon("wallet")}<span>رسوم الشحن <b data-rd-cfeev></b> · رصيدك بعدها <b data-rd-cafter></b></span></p>
+          <p class="rd-warn" data-rd-cshort hidden>{icon("alert")}<span>رصيدك ما يكفي لرسوم الشحن (<b data-rd-cfeev2></b>)</span></p>
           <p class="rd-note">{icon("lock")}<span>الشحن ما يتلغى بعد التأكيد، فتأكد إن الحساب حسابك</span></p>
           <p class="form-error" data-rd-cerror role="alert"></p>
+          <a class="btn btn--block" href="/wallet" data-rd-topup hidden>{icon("wallet")}شحن الرصيد</a>
           <div class="rd-acts"><button class="btn btn--primary" type="button" data-rd-yes>{icon("check")}تأكيد الشحن</button>
             <button class="btn" type="button" data-rd-edit>{icon("edit")}تعديل</button></div>
         </div>
@@ -1176,6 +1193,7 @@ def redeem(ctx: dict, enabled: bool, history: list[dict], limits: dict) -> str:
           <li>{icon("ticket")}<span>أي كود UC أصلي من Midasbuy، وهو 18 حرف ورقم</span></li>
           <li>{icon("user")}<span>نعرض لك اسم الحساب قبل الشحن، وتأكد إنه حسابك</span></li>
           <li>{icon("undo")}<span>إذا ما انشحن والكود ما انستخدم، تقدر تشحنه مرة ثانية</span></li>
+          {fee_tip}
           <li>{icon("clock")}<span>تقدر تشحن {int(limits.get("per_hour", 10))} أكواد بالساعة و{int(limits.get("per_day", 30))} باليوم</span></li>
         </ul>
       </section>
@@ -1541,6 +1559,7 @@ MOVES = {  # type: (what it is, icon)
     "code_redeem": ("شحن بكود", "ticket"), "order": ("شراء", "bag"), "refund": ("استرجاع", "undo"),
     "transfer_out": ("تحويل مرسل", "swap"), "transfer_in": ("تحويل وارد", "swap"),
     "transfer_refund": ("رجع لك تحويل", "undo"),
+    "uc_fee": ("رسوم شحن كود UC", "ticket"), "uc_fee_back": ("رجعت رسوم كود UC", "undo"),
 }
 
 
@@ -1549,7 +1568,8 @@ def _move(e) -> tuple[str, str, str]:
     title, ic = MOVES.get(e.type, ("حركة", "wallet"))
     note = (e.note or "").strip()
     sub = {"topup": "بالبطاقة", "card_pay": "لطلب من الموقع", "transfer_out": f"إلى {note}",
-           "transfer_in": f"من {note}", "transfer_refund": f"ما وصل {note}"}.get(e.type)
+           "transfer_in": f"من {note}", "transfer_refund": f"ما وصل {note}",
+           "uc_fee": f"الكود {note}", "uc_fee_back": f"الكود {note} ما انشحن"}.get(e.type)
     if sub is None:
         sub = note or "من المتجر"
     return title, sub, ic
@@ -1938,6 +1958,8 @@ def movement(ctx: dict, m: dict, money) -> str:
                                        f'{_copy(str(other["id"]))}</b>'))
     elif e.note and e.type in ("owner_credit", "owner_debit", "code_redeem"):
         rows.append(("ملاحظة", plain(e.note)))
+    elif e.note and e.type in ("uc_fee", "uc_fee_back"):
+        rows.append(("الكود", f'<b><code dir="ltr">{esc(e.note)}</code></b>'))
     if t is not None and e.type == "transfer_out":
         state, mood = TRANSFER_STATES.get(t.status, (t.status, "wait"))
         rows.append(("الحالة", f'<b class="badge--{mood}">{esc(state)}</b>'))

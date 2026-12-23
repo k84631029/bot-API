@@ -1,5 +1,5 @@
 """«شحن أكواد UC» on the website: a signed-in customer puts their own PUBG Mobile UC code on
-a player ID, free, through Spark (spark.py).
+a player ID through Spark (spark.py), for a small fee from the wallet (the owner sets it; 0: free).
 
     1. name(): the player's name for the ID (Spark, kept 24 hours), shown before anything is sent.
     2. start(): one code for one ID, after the customer confirms. The code is locked first, so
@@ -11,6 +11,10 @@ What each answer means, and what is done about it, is in OUTCOMES. A code that w
 a used or expired one stays locked, so it costs nothing next time. An answer that can't be
 read never says "done": it waits for the owner (state "review").
 
+The fee is taken from the wallet when the customer confirms, in the same step that locks the code
+(no code is sent unpaid, none is paid twice), and comes back by itself if the code is not
+redeemed. A code under review keeps it until the owner decides. The owner pays nothing.
+
 Limits, as the owner sets them: codes an hour and a day for each account, and a day for the
 whole store (each code costs one request of the owner's Spark plan). The code itself is
 kept encrypted only until the result, never logged; after that only its mask (ABCD…WXYZ).
@@ -21,17 +25,20 @@ import logging
 import secrets
 import time
 from datetime import timedelta
+from decimal import Decimal, InvalidOperation
 
-from .repo import SETTINGS, utcnow
+from .money import CENT, ZERO, to_decimal
+from .repo import LEDGER, SETTINGS, USERS, utcnow
 from .spark import PLAYER_ID, Spark, SparkDown, SparkError, clean_code, job_code_results, job_payload, mask
-from .store import Tx
+from .store import Tx, new_id
 
 log = logging.getLogger(__name__)
 
 REDEEMS, LOCKS, PEOPLE, NAMES, PROOFS, DAYS = (
     "redeems", "redeem_codes", "redeem_users", "redeem_names", "redeem_proofs", "redeem_days")
 
-DEFAULTS = {"on": True, "per_hour": 10, "per_day": 30, "store_day": 200}
+DEFAULTS = {"on": True, "per_hour": 10, "per_day": 30, "store_day": 200, "fee": Decimal("0.25")}
+FEE_MAX = Decimal("10")  # a fee per code, in the wallet's currency (riyals)
 BOUNDS = {"per_hour": (1, 100), "per_day": (1, 500), "store_day": (1, 20000)}
 LOOKUPS_PER_HOUR = 30          # names asked of Spark for one account (a kept name costs nothing)
 NAME_KEEP = timedelta(hours=24)
@@ -73,17 +80,33 @@ class RedeemError(Exception):
     """A refusal to show the customer as it is."""
 
 
+class NeedBalance(RedeemError):
+    """The wallet can't pay the fee: the page offers «شحن الرصيد»."""
+
+
+def clean_fee(raw) -> Decimal | None:
+    """The owner's fee: 0 to FEE_MAX, to the halala (cent), or None if it isn't a number."""
+    try:
+        fee = Decimal(str(raw).strip().replace("٫", ".").translate(str.maketrans("٠١٢٣٤٥٦٧٨٩", "0123456789")))
+    except (InvalidOperation, ValueError):
+        return None
+    if not fee.is_finite():
+        return None
+    return max(ZERO, min(FEE_MAX, fee)).quantize(CENT)
+
+
 def clean_player(raw) -> str:
     pid = "".join(ch for ch in str(raw or "").translate(str.maketrans("٠١٢٣٤٥٦٧٨٩", "0123456789")) if ch.isdigit())
     return pid if PLAYER_ID.fullmatch(pid) else ""
 
 
 class RedeemService:
-    def __init__(self, repo, runtime=None, spark: Spark | None = None, alert=None):
+    def __init__(self, repo, runtime=None, spark: Spark | None = None, alert=None, money=None):
         self.repo = repo
         self.runtime = runtime
         self.spark = spark
         self.alert = alert
+        self.money = money or (lambda amount: f"{amount} ر.س")
         self._alerted: dict[str, float] = {}
 
     @property
@@ -108,10 +131,16 @@ class RedeemService:
                 out[key] = max(low, min(high, int(saved.get(key, DEFAULTS[key]))))
             except (TypeError, ValueError):
                 pass
+        fee = clean_fee(saved["fee"]) if saved.get("fee") is not None else None
+        out["fee"] = DEFAULTS["fee"] if fee is None else fee
         return out
 
-    async def save_settings(self, on: bool, per_hour: int, per_day: int, store_day: int) -> None:
-        values = {"on": bool(on)}
+    async def save_settings(self, on: bool, per_hour: int, per_day: int, store_day: int,
+                            fee: Decimal | None = None) -> None:
+        """fee None: keep the one set."""
+        if fee is None:
+            fee = (await self.settings(fresh=True))["fee"]
+        values = {"on": bool(on), "fee": str(clean_fee(fee) if clean_fee(fee) is not None else DEFAULTS["fee"])}
         for key, raw in (("per_hour", per_hour), ("per_day", per_day), ("store_day", store_day)):
             low, high = BOUNDS[key]
             values[key] = max(low, min(high, int(raw)))
@@ -213,11 +242,14 @@ class RedeemService:
 
         lock, now, rid = self.repo.crypto.tag("redeem_code", code), utcnow(), secrets.token_hex(16)
         today = now.strftime("%Y-%m-%d")
+        fee = ZERO if owner else st["fee"]
+        entry = new_id()
 
         async def fn(tx: Tx):
             have = await tx.get(LOCKS, lock)
             person = await tx.get(PEOPLE, user.hash) or {}
             day = await tx.get(DAYS, today) or {}
+            wallet = await tx.get(USERS, user.hash) if fee > ZERO else None  # reads before writes
             if have and have.get("state") != "free":  # free: tried before and never used
                 if have.get("state") == "busy" and have.get("user_hash") == user.hash:
                     return "same", have.get("rid", "")  # a second tap: the same code, already on its way
@@ -235,6 +267,15 @@ class RedeemService:
                     return "day", max(1, int((d_start + timedelta(days=1) - now).total_seconds() // 3600) + 1)
             if int(day.get("count") or 0) >= st["store_day"]:
                 return "store", ""
+            if fee > ZERO:  # the fee, paid now; it comes back if the code isn't redeemed (_finish)
+                if wallet is None:
+                    return "money", ""
+                balance = to_decimal(self.repo._dec(USERS, user.hash, "balance", wallet.get("balance_enc"), "0"))
+                if balance < fee:
+                    return "money", ""
+                tx.merge(USERS, user.hash, {"balance_enc": self.repo._enc(USERS, user.hash, "balance", str(balance - fee))})
+                tx.set(LEDGER, entry, self.repo._ledger_doc(entry, user.hash, "uc_fee", -fee, balance - fee, rid,
+                                                            mask(code), None))
             recent = [r for r in (person.get("recent") or []) if r != rid][: RECENT - 1]
             tx.set(LOCKS, lock, {"state": "busy", "rid": rid, "user_hash": user.hash, "at": now})
             tx.set(REDEEMS, rid, {
@@ -242,6 +283,7 @@ class RedeemService:
                 "name_enc": self.repo._enc(REDEEMS, rid, "name", name) if name else "",
                 "code_enc": self.repo._enc(REDEEMS, rid, "code", code), "masked": mask(code), "lock": lock,
                 "state": "sending", "sends": 0, "retries": 0, "unsure": False, "day": today,
+                "fee": str(fee) if fee > ZERO else "", "fee_entry": entry if fee > ZERO else "", "fee_back": False,
                 "created_at": now, "updated_at": now})
             tx.merge(PEOPLE, user.hash, {"h_start": h_start, "h_count": h_count + 1, "d_start": d_start,
                                          "d_count": d_count + 1, "recent": [rid] + recent})
@@ -259,6 +301,8 @@ class RedeemService:
             "day": f"وصلت حد الشحن اليومي ({st['per_day']} كود). جرّب بعد {info} ساعة",
             "store": "الخدمة وصلت حدها اليومي. جرّب بكرة",
         }
+        if what == "money":
+            raise NeedBalance(f"رصيدك ما يكفي لرسوم الشحن ({self.money(fee)}). اشحن رصيدك وارجع")
         if what in refusals:
             raise RedeemError(refusals[what])
         await self.repo.log_user(user.telegram_id, "redeem_start", rid[:8])
@@ -408,7 +452,17 @@ class RedeemService:
                 return None
             lock = rec.get("lock")
             have = await tx.get(LOCKS, lock) if lock and fate == "free" else None  # reads before writes
+            fee = to_decimal(rec.get("fee") or "0")
+            give_back = state == "failed" and fee > ZERO and not rec.get("fee_back")
+            wallet = await tx.get(USERS, rec["user_hash"]) if give_back else None
             change = {"state": state, "outcome": key, "updated_at": now}
+            if give_back and wallet is not None:  # not redeemed: the fee goes back to the wallet
+                uh, back = rec["user_hash"], new_id()
+                balance = to_decimal(self.repo._dec(USERS, uh, "balance", wallet.get("balance_enc"), "0")) + fee
+                tx.merge(USERS, uh, {"balance_enc": self.repo._enc(USERS, uh, "balance", str(balance))})
+                tx.set(LEDGER, back, self.repo._ledger_doc(back, uh, "uc_fee_back", fee, balance, rid,
+                                                           rec.get("masked", ""), None))
+                change["fee_back"] = True
             if err:
                 change["err"] = err
             if uc:
@@ -472,6 +526,7 @@ class RedeemService:
             "title": title, "hint": hint, "at": rec.get("created_at"),
             # never used: the same code can be tried again (a used or expired one can't)
             "again": state == "failed" and OUTCOMES.get(rec.get("outcome") or "", OUTCOMES[""])[2] != "dead",
+            "fee": to_decimal(rec.get("fee") or "0"), "fee_back": bool(rec.get("fee_back")),
             "proof": state == "done" and bool(rec.get("job_id")),
         }
 

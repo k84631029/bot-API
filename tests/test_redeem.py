@@ -8,6 +8,7 @@ import asyncio
 import dataclasses
 import json
 import re
+from decimal import Decimal
 
 import httpx
 import pytest
@@ -110,17 +111,19 @@ class RedeemHarness(StoreHarness):
     def __init__(self, key: str = KEY):
         super().__init__()
         self.spark = FakeSpark()
-        self.settings = dataclasses.replace(self.settings, spark_api_key=key)
+        self.settings = dataclasses.replace(self.settings, spark_api_key=key, currency_symbol="ر.س")
         self.app = build_app(self.settings, store=self.store,
                              api=G4SClient("test-token", transport=self.g4s.transport()),
                              request=self.tg, pay_transport=self.edfa.transport(),
                              spark_transport=httpx.MockTransport(self.spark.handler))
 
 
-async def _site(h):
+async def _site(h, balance: str = "100"):
     await h.app.initialize()
     await h.text(CUSTOMER, "/start")
     await h.text(OWNER, "/start")
+    if Decimal(balance):
+        await h.svc.repo.adjust_balance(CUSTOMER, Decimal(balance), "owner_credit")
     return Site(h, FakeTelegram())
 
 
@@ -171,7 +174,7 @@ async def test_a_code_from_the_page_to_the_stamped_result(rd, caplog):
     assert (await _post(site, me, "/api/redeem/name", {"player_id": "5000000999"}))[1]["state"] == "not_found"
     assert (await _post(site, me, "/api/redeem/name", {"player_id": "5999999999"}))[1]["state"] == "banned"
     code, d = await _post(site, me, "/api/redeem/name", {"player_id": PID})
-    assert code == 200 and d == {"state": "found", "name": NAME}
+    assert code == 200 and d == {"state": "found", "name": NAME, "fee": "0.25 ر.س", "after": "99.75 ر.س", "short": False}
     lookups = len([c for c in h.spark.calls if "lookup" in c])
     await _post(site, me, "/api/redeem/name", {"player_id": PID})
     assert len([c for c in h.spark.calls if "lookup" in c]) == lookups  # kept for a day
@@ -377,3 +380,78 @@ async def test_the_code_goes_exactly_as_the_customer_wrote_it(rd):
     assert 'autocapitalize="off"' in page and "XXXX" not in page
     js = (await site.get("/s/app.js")).body.decode()
     assert "toUpperCase" not in js[js.index("var rdForm"):js.index("// waiting for a card checkout")]
+
+
+async def _balance(h, who=CUSTOMER) -> Decimal:
+    return (await h.svc.repo.get_user(who)).balance
+
+
+async def test_the_fee_is_paid_on_confirm_and_comes_back_if_not_redeemed(rd):
+    """0.25 from the wallet when the customer confirms, with the code's lock; back by itself when the
+    code isn't redeemed; held while the owner reviews; never twice; never for the owner."""
+    site, h = rd, rd.h
+    me = await _me(site)
+    assert await _balance(h) == Decimal("100")
+
+    code, d = await _post(site, me, "/api/redeem/start", {"player_id": PID, "code": GOOD})
+    assert code == 200 and await _balance(h) == Decimal("99.75") and d["balance"] == "99.75 ر.س"
+    assert (await _until_done(site, me, d["id"]))["state"] == "done"
+    assert await _balance(h) == Decimal("99.75")  # redeemed: the fee stays paid
+    done = await _post(site, me, "/api/redeem/state", {"id": d["id"]})
+    assert "رسوم الشحن" in done[1]["card"] and "0.25 ر.س" in done[1]["card"]
+
+    # a used code: the fee comes back
+    code, d = await _post(site, me, "/api/redeem/start", {"player_id": PID, "code": "USED1234EFGH5678JK"})
+    assert await _balance(h) == Decimal("99.50")
+    end = await _until_done(site, me, d["id"])
+    assert end["state"] == "failed" and "رجعت رسوم الشحن" in end["card"] and await _balance(h) == Decimal("99.75")
+    await _service(site).follow()
+    assert await _balance(h) == Decimal("99.75")  # once
+
+    # five taps of the same code: paid once
+    codes = await asyncio.gather(*[_post(site, me, "/api/redeem/start", {"player_id": PID, "code": "WAIT1234FEES5678JK"})
+                                   for _ in range(5)])
+    assert len({d["id"] for c, d in codes if c == 200}) == 1 and await _balance(h) == Decimal("99.50")
+
+    # under review: held; the owner's «ما انشحن» gives it back, «انشحن» keeps it
+    code, d = await _post(site, me, "/api/redeem/start", {"player_id": PID, "code": "ODD11234EFGH5678JK"})
+    assert (await _until_done(site, me, d["id"]))["state"] == "review" and await _balance(h) == Decimal("99.25")
+    assert await _service(site).resolve(d["id"], False) and await _balance(h) == Decimal("99.50")
+    code, d = await _post(site, me, "/api/redeem/start", {"player_id": PID, "code": "ODD21234EFGH5678JK"})
+    await _until_done(site, me, d["id"])
+    assert await _service(site).resolve(d["id"], True) and await _balance(h) == Decimal("99.25")
+
+    statement = (await site.get("/statement", me)).body.decode()
+    assert "رسوم شحن كود UC" in statement and "رجعت رسوم كود UC" in statement and "USED••••••••••78JK" in statement
+
+    owner = await _me(site, OWNER)
+    before = await _balance(h, OWNER)
+    assert (await _post(site, owner, "/api/redeem/start", {"player_id": PID, "code": "PUBG1234OWNR5678JK"}))[0] == 200
+    assert await _balance(h, OWNER) == before  # the owner pays nothing
+    assert "fee" not in (await _post(site, owner, "/api/redeem/name", {"player_id": PID}))[1]
+
+
+async def test_a_wallet_too_short_for_the_fee():
+    h = RedeemHarness()
+    site = await _site(h, balance="0.10")
+    try:
+        me = await _me(site)
+        d = (await _post(site, me, "/api/redeem/name", {"player_id": PID}))[1]
+        assert d["short"] is True and d["fee"] == "0.25 ر.س"
+        code, d = await _post(site, me, "/api/redeem/start", {"player_id": PID, "code": GOOD})
+        assert code == 400 and d["topup"] is True and "رصيدك ما يكفي لرسوم الشحن (0.25 ر.س)" in d["error"]
+        assert h.spark.sends() == 0 and await _balance(h) == Decimal("0.10")
+        assert (await _post(site, me, "/api/redeem/start", {"player_id": PID, "code": GOOD}))[1]["topup"]  # not locked
+
+        await _service(site).save_settings(True, 10, 30, 200, fee=Decimal("0"))  # free
+        page = (await site.get("/redeem", me)).body.decode()
+        assert "الخدمة مجانية" in page
+        assert "fee" not in (await _post(site, me, "/api/redeem/name", {"player_id": PID}))[1]
+        assert (await _post(site, me, "/api/redeem/start", {"player_id": PID, "code": GOOD}))[0] == 200
+        assert await _balance(h) == Decimal("0.10")
+        await _service(site).save_settings(False, 10, 30, 200)  # the switch keeps the fee set
+        assert (await _service(site).settings(fresh=True))["fee"] == Decimal("0")
+    finally:
+        site.server.stop()
+        await site.login.aclose()
+        await h.app.shutdown()

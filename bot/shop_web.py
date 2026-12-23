@@ -17,7 +17,7 @@ from . import shop_pages as P
 from .g4s import G4SError, G4SUnavailable
 from .catalog import category_key
 from .own import is_own_id
-from .redeem import RedeemError
+from .redeem import NeedBalance, RedeemError
 from .shop import PLAYER_ID, PLAYER_ID_LABEL, ShopError, ShopService, device_of, parse_code, parse_tg_id
 from .shop_assets import APP_CSS, APP_JS, PHONE3D_JS
 from .web import _Limiter
@@ -493,7 +493,7 @@ class RedeemPage(_Shop):
         if redeem is None:
             return self.html(P.message(self.ctx(), "الخدمة غير متاحة", "شحن الأكواد ما هو متاح الحين", "ticket"), 404)
         self.html(P.redeem(self.ctx(), await redeem.enabled(), await redeem.history(self.user.hash),
-                           await redeem.settings()))
+                           await redeem.settings(), self.shop.money))
 
 
 class RedeemProof(_Shop):
@@ -758,10 +758,10 @@ class CheckoutStateApi(_Api):
         self.json({"state": state or "missing"})
 
 
-def _redeem_json(r: dict) -> dict:
+def _redeem_json(r: dict, money) -> dict:
     tone = {"done": "is-ok", "failed": "is-bad", "review": "is-wait"}.get(r.get("state"), "")
     return {"id": r.get("id", ""), "state": r.get("state", ""), "tone": tone,
-            "row": P.redeem_row(r), "card": P.redeem_result(r) if tone else ""}
+            "row": P.redeem_row(r), "card": P.redeem_result(r, money) if tone else ""}
 
 
 class _RedeemApi(_Api):
@@ -780,12 +780,24 @@ class _RedeemApi(_Api):
             return None
         return data
 
+    async def _balance(self) -> str:
+        """The wallet now (a fee taken or given back), for the header."""
+        user = await self.shop.repo.get_user(self.user.telegram_id)
+        return self.shop.money(user.balance) if user is not None else ""
+
 
 class RedeemNameApi(_RedeemApi):
     async def post(self) -> None:
         data = await self.ready()
-        if data is not None:
-            self.json(await self.shop.redeem.name(self.user, str(data.get("player_id") or "")[:30]))
+        if data is None:
+            return
+        out = await self.shop.redeem.name(self.user, str(data.get("player_id") or "")[:30])
+        # the fee and the wallet after it, for the confirm step (the owner pays none)
+        fee = (await self.shop.redeem.settings())["fee"]
+        if out.get("state") in ("found", "down") and fee > 0 and not self.shop.is_owner(self.user.telegram_id):
+            out.update(fee=self.shop.money(fee), after=self.shop.money(self.user.balance - fee),
+                       short=self.user.balance < fee)
+        self.json(out)
 
 
 class RedeemStartApi(_RedeemApi):
@@ -796,9 +808,11 @@ class RedeemStartApi(_RedeemApi):
         try:
             r = await self.shop.redeem.start(self.user, str(data.get("player_id") or "")[:30],
                                              str(data.get("code") or "")[:40], owner=self.shop.is_owner(self.user.telegram_id))
+        except NeedBalance as exc:
+            return self.json({"error": str(exc), "topup": True}, 400)
         except RedeemError as exc:
             return self.json({"error": str(exc)}, 400)
-        self.json(_redeem_json(r))
+        self.json(dict(_redeem_json(r, self.shop.money), balance=await self._balance()))
 
 
 class RedeemStateApi(_RedeemApi):
@@ -812,7 +826,7 @@ class RedeemStateApi(_RedeemApi):
         r = await self.shop.redeem.state(self.user, rid)
         if r is None:
             return self.json({"error": "ما لقينا العملية"}, 404)
-        self.json(_redeem_json(r))
+        self.json(dict(_redeem_json(r, self.shop.money), balance=await self._balance()))
 
 
 def shop_routes(shop: ShopService) -> list:
