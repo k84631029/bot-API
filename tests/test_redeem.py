@@ -464,3 +464,14 @@ async def test_a_wallet_too_short_for_the_fee():
         site.server.stop()
         await site.login.aclose()
         await h.app.shutdown()
+
+
+async def test_the_terms_show_the_uc_fee_only_while_the_service_runs(rd):
+    site = rd
+    terms = (await site.get("/terms")).body.decode()
+    assert "شحن أكواد UC" in terms and "0.25" in terms and "ترجع تلقائياً إذا ما انشحن الكود" in terms
+    assert "Spark" in (await site.get("/privacy")).body.decode()
+    assert "رسوم شحن أكواد UC" in (await site.get("/refund")).body.decode()
+    await _service(site).save_settings(False, 10, 30, 200)
+    for path, gone in (("/terms", "شحن أكواد UC"), ("/privacy", "Spark"), ("/refund", "رسوم شحن أكواد UC")):
+        assert gone not in (await site.get(path)).body.decode(), path

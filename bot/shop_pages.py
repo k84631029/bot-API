@@ -979,6 +979,7 @@ def cart(ctx: dict, payments_on: bool, card_min: str = "0", failed: dict | None 
         <span class="opt__t"><b>مدى أو Apple Pay أو بطاقة</b><small data-card-note></small></span></label>
     </fieldset>
     <p class="form-error" data-error role="alert"></p>
+    <p class="consent">بالضغط على «إتمام الدفع» توافق على <a href="/terms">الشروط والأحكام</a> وعلى تنفيذ طلبك فوراً، والطلب بعد تنفيذه ما يُلغى</p>
     <button class="btn btn--primary btn--block" type="button" data-pay-btn>{icon("lock")}إتمام الدفع</button>
     <a class="btn btn--primary btn--block" href="/login?next=/cart" data-login-btn hidden>{icon("user")}سجّل دخولك للدفع</a>
     <p class="secure">{icon("shield")}دفع آمن، وما نحفظ بيانات بطاقتك</p>
@@ -1899,10 +1900,13 @@ def security_page(ctx: dict, data: dict) -> str:
 
 
 FAQ = (
-    ("كم ياخذ الشحن؟", "الشحن فوري، وتقدر تتحقق منه من «طلباتي»"),
+    ("كم ياخذ الشحن؟", "أغلب المنتجات تنشحن فوراً، ومنتجات «بعد الطلب» تنفذ خلال المدة المكتوبة في تفاصيلها. "
+                      "وتتابع طلبك من «طلباتي»"),
     ("كتبت الآيدي غلط، وش أسوي؟", "الشحن يروح للآيدي اللي تكتبه مباشرة، ولو كان غلط ما نقدر نرجعه ولا نحوّله. "
                                   "عشان كذا انسخ الآيدي من ملفك داخل اللعبة، واحفظه في «آيدياتي المحفوظة»"),
-    ("وش طرق الدفع؟", "مدى أو Apple Pay أو من رصيد محفظتك"),
+    ("وش طرق الدفع؟", "مدى وApple Pay وفيزا وماستركارد، أو من رصيد محفظتك"),
+    ("أقدر أسترد رصيدي؟", "الرصيد اللي ما استخدمته من شحنة بالبطاقة تقدر تسترده لبطاقتك خلال 72 ساعة من الشحن، مرة واحدة، "
+                         "إذا كان أكثر من 40 ر.س، وتنخصم منه رسوم بوابة الدفع. التفاصيل في «سياسة الاسترداد»"),
     ("طلبي ما تنفذ؟", "إذا ما تنفذ الطلب يرجع المبلغ لمحفظتك، وتشوفه في «كشف الحساب»"),
     ("كيف أتأكد إن الإيصال حقيقي؟", "من «تحقق من إيصال» تكتب رقم الإيصال ونقول لك إذا كان صادر منّا"),
     ("كيف أحوّل رصيد لصاحبي؟", "من «حسابي» ← «تحويل رصيد»، يوصل لصاحبك بعد موافقة المتجر"),
@@ -1933,6 +1937,38 @@ def support_page(ctx: dict) -> str:
   <section class="menu"><h2 class="menu__h">الأسئلة الشائعة</h2><div class="faqs">{faq}</div></section>
 </div>"""
     return shell(ctx, "الدعم", body, "account")
+
+
+POLICY_TABS = (("terms", "الشروط", "doc"), ("refund", "الاسترداد", "undo"), ("privacy", "الخصوصية", "lock"))
+
+
+def policy(ctx: dict, kind: str, facts) -> str:
+    """/terms, /refund, /privacy: the short version first, then every section, each one linkable."""
+    from .policies import UPDATED, UPDATED_ISO, build
+
+    title, summary, sections = build(kind, facts)
+    here = ' aria-current="page"'
+    tabs = "".join(f'<a href="/{k}"{here if k == kind else ""}>{icon(ic)}<span>{label}</span></a>'
+                   for k, label, ic in POLICY_TABS)
+    short = "".join(f"<li>{icon('check')}<span>{esc(line)}</span></li>" for line in summary)
+    toc = "".join(f'<li><a href="#{sid}">{esc(head)}</a></li>' for sid, head, _ in sections)
+    parts = "".join(f'<section class="pol-sec" id="{sid}" aria-labelledby="{sid}-h">'
+                    f'<h2 id="{sid}-h"><span class="pol-sec__n num">{n}</span><span>{esc(head)}</span></h2>'
+                    f'<div class="rt">{html}</div></section>'
+                    for n, (sid, head, html) in enumerate(sections, 1))
+    body = f"""
+<div class="wrap page rise pol"><div class="pol__layout"><div class="pol__main">
+  <div class="page__bar">{_back("/support", "رجوع للدعم")}<h1 class="page__title">{esc(title)}</h1></div>
+  <nav class="seg seg--3 pol__tabs" aria-label="السياسات">{tabs}</nav>
+  <p class="pol__date">{icon("clock")}<span>آخر تحديث <time datetime="{UPDATED_ISO}">{UPDATED}</time></span></p>
+  <section class="pol-sum" aria-labelledby="pol-sum-h"><h2 id="pol-sum-h">باختصار</h2><ul>{short}</ul></section>
+  <details class="faq pol-toc"><summary>المحتويات{icon("chevron", "faq__go")}</summary><ol>{toc}</ol></details>
+  {parts}
+  <aside class="pol-ask"><span class="pol-ask__ic">{icon("headset")}</span>
+    <div><b>عندك سؤال عن هذي الصفحة؟</b><p>كلمنا، ونوضح لك أي نقطة</p></div>
+    <a class="btn btn--primary" href="/support">الدعم</a></aside>
+</div><nav class="pol__side" aria-label="المحتويات"><b>المحتويات</b><ol>{toc}</ol></nav></div></div>"""
+    return shell(ctx, title, body, "account", desc=f"{title} في {ctx['store']}")
 
 
 TRANSFER_STATES = {"pending": ("بانتظار موافقة المتجر", "wait"), "approved": ("وصل", "ok"),

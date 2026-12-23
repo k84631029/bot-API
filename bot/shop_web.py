@@ -395,6 +395,30 @@ class SecurityPage(_Shop):
         self.html(P.security_page(self.ctx(), await self.shop.security(self.user, self.get_cookie(COOKIE))))
 
 
+class PolicyShop(_Shop):
+    """/terms, /refund, /privacy in the store's own pages, with the store's own figures."""
+    async def get(self, kind: str) -> None:
+        if self.limited("pages"):
+            return
+        from .policies import Facts
+
+        redeem = getattr(self.shop, "redeem", None)
+        uc, fee = False, ""
+        if redeem is not None:
+            uc = await redeem.enabled()
+            if uc:
+                amount = (await redeem.settings())["fee"]
+                fee = self.shop.money(amount) if amount > 0 else ""
+        keep = 30
+        receipts = getattr(self.shop, "receipts", None)
+        if receipts is not None:
+            keep = (await receipts.settings())["keep_days"]
+        ctx = self.ctx()
+        facts = Facts(store=self.shop.store_name, bot=self.shop.bot_username, support=ctx["support"],
+                      whatsapp=ctx["whatsapp"], uc=uc, uc_fee=fee, keep_days=keep)
+        self.html(P.policy(ctx, kind, facts))
+
+
 class SupportPage(_Shop):
     """«الدعم»: how to reach the store, and answers it already gives on its pages."""
     async def get(self) -> None:
@@ -851,6 +875,7 @@ def shop_routes(shop: ShopService) -> list:
         (r"/statement/?", StatementPage, kw),
         (r"/security/?", SecurityPage, kw),
         (r"/support/?", SupportPage, kw),
+        (r"/(terms|refund|privacy)/?", PolicyShop, kw),
         (r"/api/sessions", SessionsApi, kw),
         (r"/ids/?", IdsPage, kw),
         (r"/api/ids", IdsApi, kw),

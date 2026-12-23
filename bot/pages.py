@@ -34,7 +34,8 @@ PAY_JS = """(function () {
     var left = parseInt(box.getAttribute("data-left"), 10) || 0, el = document.getElementById("left");
     var tick = function () {
       if (left <= 0) {
-        el.textContent = "00:00"; box.className = "timer over"; box.firstChild.textContent = "⏱ انتهت المدة ";
+        el.textContent = "00:00"; box.className = "timer over";
+        var lab = box.querySelector("b"); if (lab) lab.textContent = "انتهت المدة";
         go.disabled = true; go.textContent = "انتهت صلاحية الفاتورة"; return;
       }
       var m = Math.floor(left / 60), s = left % 60;
@@ -46,6 +47,7 @@ PAY_JS = """(function () {
   }
   // back from paying: ask every 3 s until the payment is confirmed
   var m = document.getElementById("m"), t = document.getElementById("t"), sp = document.getElementById("spin");
+  var ok = document.getElementById("ok");
   var url = m && m.getAttribute("data-state");
   if (url && t && sp) {
     var n = 0;
@@ -53,12 +55,12 @@ PAY_JS = """(function () {
       n++;
       fetch(url, { cache: "no-store" }).then(function (r) { return r.json(); }).then(function (d) {
         if (d.status === "paid") {
-          sp.style.display = "none"; t.textContent = "✅ تم شحن محفظتك";
+          sp.style.display = "none"; if (ok) ok.hidden = false; t.textContent = "تم شحن محفظتك";
           m.textContent = "انضاف " + d.amount + " ر.س لرصيدك، ووصلك إشعار في البوت"; return;
         }
         if (n < 40) setTimeout(check, 3000);
         else {
-          sp.style.display = "none"; t.textContent = "⏳ التأكيد متأخر شوي";
+          sp.style.display = "none"; t.textContent = "التأكيد متأخر شوي";
           m.textContent = "إذا تمت عملية الدفع ينشحن رصيدك تلقائياً ويوصلك إشعار في البوت";
         }
       }).catch(function () { if (n < 40) setTimeout(check, 3000); });
@@ -168,29 +170,40 @@ def clean_email(raw: str) -> tuple[str, str]:
 
 # -- layout -------------------------------------------------------------------
 _CSS = """
-:root{--bg:#FCF9F3;--surface:#FFFFFF;--sunk:#F6EFE3;--ink:#2A1E16;--ink-2:#5A4636;--muted:#76604E;--line:#ECE2D3;--line-2:#DCCBB4;
-  --primary:#A5522A;--primary-press:#86401F;--primary-tint:#F7E8DB;--accent:#F07A1F;--ok:#2A7045;--ok-bg:#E5F0E7;
-  --warn:#9A5B0B;--warn-bg:#FAEED8;--bad:#B23A2C;--bad-bg:#FAE6E1;
-  --f-text:"IBM Plex Sans Arabic",system-ui,-apple-system,"Segoe UI",Tahoma,sans-serif;--f-head:var(--f-text)}
+:root{color-scheme:dark;--bg:#15110E;--surface:#1F1915;--sunk:#2A221C;--ink:#F5ECE1;--ink-2:#D6C6B4;--muted:#AE9C8B;
+  --line:#2F261F;--line-2:#45382D;--primary:#E2965F;--primary-press:#EDA977;--on-primary:#1C130D;--primary-tint:#33251B;
+  --ok:#6CCB8F;--ok-bg:#17281D;--warn:#F0B560;--warn-bg:#2E2414;--bad:#FF8F7E;--bad-bg:#331B17;
+  --f-text:"IBM Plex Sans Arabic",system-ui,-apple-system,"Segoe UI",Tahoma,sans-serif}
 *{box-sizing:border-box}
-body{margin:0;font:400 16px/26px var(--f-text);background:var(--bg);color:var(--ink);-webkit-font-smoothing:antialiased}
+html{background:var(--bg)}
+body{margin:0;min-height:100vh;font:400 16px/26px var(--f-text);color:var(--ink);-webkit-font-smoothing:antialiased;
+  background:radial-gradient(120% 60% at 50% -10%,#2B1E15 0%,var(--bg) 60%) no-repeat,var(--bg)}
+::selection{background:var(--primary-tint);color:var(--ink)}
+:focus-visible{outline:2.5px solid var(--primary);outline-offset:2px}
 .wrap{max-width:460px;margin:0 auto;padding:22px 16px 44px}
-.card{position:relative;background:var(--surface);border:1px solid var(--line);border-radius:22px;padding:24px 22px;
-  box-shadow:0 1px 0 rgba(42,30,22,.04),0 10px 26px -14px rgba(90,58,30,.28)}
-.brand{display:flex;align-items:center;justify-content:center;gap:10px;margin-bottom:16px;font:700 18px/1 var(--f-head);color:var(--ink)}
+.card{position:relative;overflow:hidden;background:var(--surface);border:1px solid var(--line);border-radius:22px;padding:24px 22px;
+  box-shadow:0 1px 0 rgba(0,0,0,.25),0 18px 40px -18px rgba(0,0,0,.8)}
+.card::before{content:"";position:absolute;inset:0 0 auto;height:3px;background:linear-gradient(90deg,transparent,var(--primary),transparent);opacity:.7}
+.brand{display:flex;align-items:center;justify-content:center;gap:10px;margin-bottom:16px;font:700 18px/1 var(--f-text);color:var(--ink)}
 .brand i{position:relative;display:grid;place-items:center;width:34px;height:34px;border-radius:50%;font:700 12px/1 var(--f-text);
-  font-style:normal;color:#FFF6EC;background:radial-gradient(circle at 35% 30%,#C9743F,var(--primary) 55%,#7A3A1A)}
+  font-style:normal;color:#FFF6EC;background:radial-gradient(circle at 35% 30%,#C9743F,#A5522A 55%,#7A3A1A)}
 .brand i::after{content:"";position:absolute;inset:3px;border-radius:50%;border:1px solid rgba(255,236,214,.55)}
-h1{font:700 23px/34px var(--f-head);margin:0 0 4px}
-.amount{font:700 34px/44px var(--f-text);font-variant-numeric:tabular-nums;margin:14px 0 2px;padding-top:14px;border-top:1.5px dashed var(--line-2)}
+h1{font:700 23px/34px var(--f-text);margin:0 0 4px}
+.kind{display:inline-flex;align-items:center;gap:6px;color:var(--muted);font-size:14px}
+.amount{display:flex;align-items:baseline;gap:8px;margin:16px 0 2px;padding-top:16px;border-top:1.5px dashed var(--line-2);
+  font:700 36px/44px var(--f-text);font-variant-numeric:tabular-nums}
+.amount small{font-size:17px;font-weight:600;color:var(--ink-2)}
 .muted{color:var(--muted);font-size:14px}
+.ic{width:18px;height:18px;flex:none}
 .timer{display:inline-flex;align-items:center;gap:6px;margin:12px 0 4px;background:var(--warn-bg);color:var(--warn);border-radius:999px;
   padding:6px 14px;font-weight:700;font-size:15px;font-variant-numeric:tabular-nums}
+.timer b{font-weight:600}
 .timer.over{background:var(--bad-bg);color:var(--bad)}
 label.f{display:block;font-weight:600;margin:18px 0 6px;font-size:14px;color:var(--ink-2)}
 input[type=text],input[type=tel],input[type=email],select{width:100%;height:52px;padding:0 14px;border:1.5px solid var(--line-2);
-  border-radius:12px;font-size:16px;background:var(--surface);color:inherit;font-family:inherit;transition:border-color .15s,box-shadow .15s}
-input:hover,select:hover{border-color:#C8B394}
+  border-radius:12px;font-size:16px;background:var(--sunk);color:var(--ink);font-family:inherit;transition:border-color .15s,box-shadow .15s}
+input::placeholder{color:#7F6F61}
+input:hover,select:hover{border-color:#5C4A3B}
 input:focus,select:focus{outline:none;border-color:var(--primary);box-shadow:0 0 0 4px var(--primary-tint)}
 .phone{display:flex;gap:8px;direction:ltr}
 .phone select{width:auto;flex:none;padding:0 8px;direction:ltr}
@@ -201,28 +214,59 @@ input:focus,select:focus{outline:none;border-color:var(--primary);box-shadow:0 0
 .line b{display:block;font-size:15px;font-weight:600}
 .line small{display:block;color:var(--muted);font-size:13px;margin-top:2px;word-break:break-all}
 .line span{white-space:nowrap;font-weight:700;font-variant-numeric:tabular-nums}
-.check{display:flex;gap:10px;align-items:flex-start;margin:14px 0 0;font-size:14.5px;line-height:1.6}
+.check{display:flex;gap:10px;align-items:flex-start;margin:14px 0 0;font-size:14.5px;line-height:1.7;color:var(--ink-2)}
 .check input{width:20px;height:20px;margin-top:3px;flex:none;accent-color:var(--primary)}
 a{color:var(--primary);font-weight:600}
-.btn{display:flex;align-items:center;justify-content:center;width:100%;min-height:54px;margin-top:22px;padding:0 16px;border:1px solid var(--primary);
-  border-radius:14px;background:var(--primary);color:#FFF8F1;font:700 17px/1.2 var(--f-text);text-align:center;text-decoration:none;cursor:pointer;
-  box-shadow:0 1px 0 rgba(255,255,255,.18) inset,0 6px 16px -8px rgba(134,64,31,.7);transition:background-color .15s}
+.btn{display:flex;align-items:center;justify-content:center;gap:8px;width:100%;min-height:54px;margin-top:22px;padding:0 16px;
+  border:1px solid var(--primary);border-radius:14px;background:var(--primary);color:var(--on-primary);font:700 17px/1.2 var(--f-text);
+  text-align:center;text-decoration:none;cursor:pointer;box-shadow:0 1px 0 rgba(255,255,255,.2) inset,0 10px 22px -12px rgba(226,150,95,.75);
+  transition:background-color .15s,transform .1s}
 .btn:hover{background:var(--primary-press)}
-.btn[disabled]{background:#D9BFAE;border-color:#D9BFAE;box-shadow:none;cursor:not-allowed}
-.btn.alt{background:var(--surface);color:var(--ink);border-color:var(--line-2);box-shadow:none}
+.btn:active{transform:scale(.98)}
+.btn[disabled]{background:var(--sunk);border-color:var(--line-2);color:var(--muted);box-shadow:none;cursor:not-allowed;transform:none}
+.btn.alt{background:transparent;color:var(--ink);border-color:var(--line-2);box-shadow:none}
+.btn.alt:hover{border-color:var(--primary)}
 .btn+.btn{margin-top:10px}
-.error{display:flex;gap:8px;background:var(--bad-bg);color:var(--bad);border-radius:12px;padding:11px 14px;margin:14px 0 0;font-size:14.5px}
-.note{margin-top:18px;font-size:13px;color:var(--muted);line-height:1.8;text-align:center}
-.big{display:grid;place-items:center;width:78px;height:78px;margin:4px auto 14px;border-radius:50%;font-size:36px;background:var(--primary-tint);
-  box-shadow:0 0 0 8px color-mix(in srgb,var(--primary-tint) 55%,transparent)}
+.error{display:flex;gap:8px;align-items:flex-start;background:var(--bad-bg);color:var(--bad);border-radius:12px;padding:11px 14px;
+  margin:14px 0 0;font-size:14.5px}
+.error .ic{margin-top:4px}
+.note{display:grid;gap:6px;margin-top:18px;font-size:13px;color:var(--muted);line-height:1.8;text-align:center}
+.methods{display:flex;flex-wrap:wrap;justify-content:center;gap:6px}
+.methods span{padding:2px 10px;border-radius:999px;border:1px solid var(--line-2);color:var(--ink-2);font-size:12.5px;font-weight:600}
+.big{display:grid;place-items:center;width:78px;height:78px;margin:6px auto 16px;border-radius:50%;color:var(--on-primary);
+  background:var(--primary);box-shadow:0 0 0 8px color-mix(in srgb,var(--primary) 14%,transparent),0 10px 24px -10px rgba(0,0,0,.7)}
+.big .ic{width:36px;height:36px}
+.big.ok{background:var(--ok);box-shadow:0 0 0 8px color-mix(in srgb,var(--ok) 14%,transparent)}
+.big.bad{background:var(--bad);box-shadow:0 0 0 8px color-mix(in srgb,var(--bad) 14%,transparent)}
+.big.time{background:var(--warn);box-shadow:0 0 0 8px color-mix(in srgb,var(--warn) 14%,transparent)}
+.big[hidden]{display:none}
 .center{text-align:center}
-.policy h2{font:700 18px/28px var(--f-head);margin:24px 0 6px}
+.policy h2{font:700 18px/28px var(--f-text);margin:24px 0 6px}
 .policy p,.policy li{line-height:1.9;font-size:15px;color:var(--ink-2)}
-.spin{width:40px;height:40px;border:4px solid var(--primary-tint);border-top-color:var(--primary);border-radius:50%;
-  margin:12px auto;animation:s 1s linear infinite}
+.policy ul{padding-inline-start:20px}
+.policy li::marker{color:var(--primary)}
+.spin{width:44px;height:44px;border:4px solid var(--primary-tint);border-top-color:var(--primary);border-radius:50%;
+  margin:12px auto 16px;animation:s 1s linear infinite}
 @keyframes s{to{transform:rotate(360deg)}}
-@media (prefers-reduced-motion:reduce){.spin{animation-duration:3s}}
+@media (prefers-reduced-motion:reduce){.spin{animation-duration:3s}.btn{transition:none}}
 """
+
+
+def _ic(name: str) -> str:
+    """The store's line icons (the same drawings as the website)."""
+    paths = {
+        "check": '<path d="m5 12.5 4.5 4.5L19 7.5"/>',
+        "x": '<path d="M6 6l12 12M18 6 6 18"/>',
+        "clock": '<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/>',
+        "search": '<circle cx="11" cy="11" r="6.5"/><path d="m16 16 4 4"/>',
+        "alert": '<path d="M12 4 2.8 19.5h18.4L12 4z"/><path d="M12 10v4.2M12 17.2v.1"/>',
+        "lock": '<rect x="5" y="10.5" width="14" height="9.5" rx="2.2"/><path d="M8.5 10.5V8a3.5 3.5 0 0 1 7 0v2.5"/>',
+        "card": '<rect x="3" y="5.5" width="18" height="13" rx="2.4"/><path d="M3 10h18M7 15h3"/>',
+        "wallet": '<path d="M4 7.5h14.5A1.5 1.5 0 0 1 20 9v9a1.5 1.5 0 0 1-1.5 1.5h-13A1.5 1.5 0 0 1 4 18V7.5z"/>'
+                  '<path d="M4 7.5 15.5 4.5V7.5M15.5 13.5h1.5"/>',
+    }
+    return ('<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" '
+            f'stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">{paths[name]}</svg>')
 
 
 _FONTS = ('<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>'
@@ -237,7 +281,7 @@ def page(title: str, body: str, store: str = "") -> str:
              if store else "")
     return ("<!doctype html><html lang=\"ar\" dir=\"rtl\"><head><meta charset=\"utf-8\">"
             "<meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">"
-            "<meta name=\"theme-color\" content=\"#FCF9F3\">"
+            "<meta name=\"theme-color\" content=\"#15110E\">"
             "<meta name=\"robots\" content=\"noindex\">" + _FONTS +
             f"<title>{esc(title)}</title><style>{_CSS}</style></head>"
             f"<body><div class=\"wrap\">{brand}<div class=\"card\">{body}</div></div></body></html>")
@@ -266,7 +310,7 @@ def invoice_page(*, topup_id: str, amount: Decimal, seconds_left: int, store: st
     none for a wallet top-up."""
     item = "طلب من المتجر" if lines else item_name(amount)
     checked = " checked" if agreed else ""
-    err = f'<div class="error">{esc(error)}</div>' if error else ""
+    err = f'<div class="error" role="alert">{_ic("alert")}<span>{esc(error)}</span></div>' if error else ""
     options = "".join(
         f'<option value="{code}"{" selected" if code == country else ""} title="{esc(cname)}">'
         f'{flag} +{dial}</option>' for code, flag, cname, dial, *_ in COUNTRIES)
@@ -278,15 +322,16 @@ def invoice_page(*, topup_id: str, amount: Decimal, seconds_left: int, store: st
                 + (f'<small>اسم اللاعب: <bdi>{esc(li["player"])}</bdi></small>' if li.get("player") else ""))
                if li.get("id") else (f'<small>{_labelled(li["subtitle"])}</small>' if li.get("subtitle") else ""))
             + f'</div><span>{esc(li["amount"])}</span></div>' for li in lines) + "</div>"
-    kind = "الدفع للطلب" if lines else "شحن محفظة"
+    kind = (f'{_ic("card")}الدفع بالبطاقة' if lines else f'{_ic("wallet")}شحن رصيد المحفظة')
+    executes = "، وعلى تنفيذ طلبي فوراً بعد الدفع، وأعرف إنه ما يُلغى بعد تنفيذه" if lines else ""
     after = ("بعد الدفع يتنفذ طلبك تلقائياً ويوصلك إشعار في تيليجرام" if lines
              else "بعد الدفع ينشحن رصيدك تلقائياً ويوصلك إشعار في تيليجرام")
     body = f"""
 <h1>{esc(item)}</h1>
-<div class="muted">{kind}</div>
+<div class="kind">{kind}</div>
 {listed}
-<div class="amount">{esc(amount.quantize(CENT))} ر.س</div>
-<div class="timer" id="timer" data-left="{max(0, int(seconds_left))}">⏱ متبقي <span id="left">--:--</span></div>
+<div class="amount"><bdi class="num">{esc(amount.quantize(CENT))}</bdi><small>ر.س</small></div>
+<div class="timer" id="timer" data-left="{max(0, int(seconds_left))}">{_ic("clock")}<b>متبقي</b> <span id="left">--:--</span></div>
 {err}
 <form method="post" action="/p/{esc(topup_id)}/pay" id="f">
   <label class="f" for="name">الاسم</label>
@@ -301,33 +346,39 @@ def invoice_page(*, topup_id: str, amount: Decimal, seconds_left: int, store: st
   <input type="email" id="email" name="email" value="{esc(email)}" maxlength="120" placeholder="name@gmail.com"
     autocomplete="email" inputmode="email" dir="ltr" style="text-align:left" required>
   <label class="check"><input type="checkbox" name="agree_terms" value="1"{checked} required>
-    <span>أوافق على <a href="/terms" target="_blank">الشروط والأحكام</a></span></label>
+    <span>أوافق على <a href="/terms" target="_blank">الشروط والأحكام</a>، وعمري 13 سنة أو أكثر</span></label>
   <label class="check"><input type="checkbox" name="agree_refund" value="1"{checked} required>
-    <span>أوافق على <a href="/refund" target="_blank">سياسة الاسترداد</a></span></label>
-  <button class="btn" id="go" type="submit">إتمام الدفع</button>
+    <span>أوافق على <a href="/refund" target="_blank">سياسة الاسترداد</a>{executes}</span></label>
+  <button class="btn" id="go" type="submit">{_ic("lock")}إتمام الدفع</button>
 </form>
-<div class="note">الدفع عبر EdfaPay: مدى · Apple Pay · فيزا · ماستركارد<br>
-{after}</div>
+<div class="note"><span>دفع آمن عبر <bdi dir="ltr">EdfaPay</bdi>، وما نحفظ بيانات بطاقتك</span>
+<div class="methods"><span>مدى</span><span>Apple Pay</span><span>فيزا</span><span>ماستركارد</span></div>
+<span>{after}</span></div>
 {PAY_SCRIPT}"""
     return page(item, body, store)
 
 
+_MOODS = {"ok": "check", "bad": "x", "time": "clock", "search": "search", "alert": "alert"}
+
+
 def message_page(*, icon: str, title: str, text: str, bot_username: str, store: str = "",
                  extra: str = "") -> str:
-    body = (f'<div class="big">{icon}</div><h1 class="center">{esc(title)}</h1>'
+    """icon: ok, bad, time, search or alert."""
+    mood = icon if icon in _MOODS else "alert"
+    body = (f'<div class="big {mood}">{_ic(_MOODS[mood])}</div><h1 class="center">{esc(title)}</h1>'
             f'<p class="center muted" style="line-height:1.8">{esc(text)}</p>{extra}'
             f"{_back(bot_username)}")
     return page(title, body, store)
 
 
 def paid_page(amount: Decimal, bot_username: str, store: str = "") -> str:
-    return message_page(icon="✅", title="تم شحن محفظتك",
+    return message_page(icon="ok", title="تم شحن محفظتك",
                         text=f"انضاف {amount.quantize(CENT)} ر.س لرصيدك، ووصلك إشعار في البوت",
                         bot_username=bot_username, store=store)
 
 
 def expired_page(bot_username: str, store: str = "") -> str:
-    return message_page(icon="⌛", title="انتهت صلاحية الفاتورة",
+    return message_page(icon="time", title="انتهت صلاحية الفاتورة",
                         text="ما انخصم منك شي. سوّ فاتورة جديدة من صفحة شحن الرصيد في الموقع",
                         bot_username=bot_username, store=store)
 
@@ -335,7 +386,7 @@ def expired_page(bot_username: str, store: str = "") -> str:
 def failed_page(topup_id: str, can_retry: bool, bot_username: str, store: str = "") -> str:
     retry = (f'<a class="btn alt" href="/p/{esc(topup_id)}">المحاولة مرة ثانية</a>'
              if can_retry else "")
-    return message_page(icon="❌", title="لم تكتمل عملية الدفع",
+    return message_page(icon="bad", title="لم تكتمل عملية الدفع",
                         text="ما انخصم شي من بطاقتك. تقدر تحاول مرة ثانية بنفس الفاتورة",
                         bot_username=bot_username, store=store, extra=retry)
 
@@ -343,114 +394,23 @@ def failed_page(topup_id: str, can_retry: bool, bot_username: str, store: str = 
 def waiting_page(topup_id: str, bot_username: str, store: str = "") -> str:
     """Shown while the payment notice has not arrived yet; checks every 3 s."""
     body = f"""
-<div class="spin" id="spin"></div>
-<h1 class="center" id="t">⏳ جاري التأكيد...</h1>
+<div class="spin" id="spin"></div><div class="big ok" id="ok" hidden>{_ic("check")}</div>
+<h1 class="center" id="t">جاري التأكيد...</h1>
 <p class="center muted" id="m" style="line-height:1.8" data-state="/p/{esc(topup_id)}/state">نتأكد من عملية الدفع، لحظات بس</p>
 {_back(bot_username)}
 {PAY_SCRIPT}"""
     return page("جاري التأكيد", body, store)
 
 
-# -- policies (draft: the owner reviews the wording) --------------------------------
-TERMS = """
-<h2>1. الخدمة</h2>
-<p>يقدّم البوت شحن رصيد داخل محفظة العميل في البوت، ويُستخدم الرصيد لشراء المنتجات الرقمية المعروضة فيه
-(مثل شحن الألعاب). الرصيد ليس نقداً ولا يمكن سحبه أو تحويله لحساب بنكي.</p>
-<h2>2. الدفع</h2>
-<p>يتم الدفع بالريال السعودي عبر بوابة الدفع EdfaPay (مدى، Apple Pay، فيزا، ماستركارد).
-لا نطّلع على بيانات بطاقتك ولا نحفظها. يُضاف الرصيد تلقائياً بعد تأكيد البوابة لعملية الدفع.</p>
-<h2>3. الفاتورة</h2>
-<p>لكل فاتورة مدة صلاحية تظهر في صفحة الدفع. إذا انتهت المدة دون دفع تُلغى الفاتورة، ويمكنك إنشاء فاتورة جديدة من البوت.</p>
-<h2>4. مسؤولية العميل</h2>
-<ul>
-<li>إدخال اسم ورقم جوال صحيحين.</li>
-<li>التأكد من بيانات الطلب (مثل آيدي اللاعب) قبل الشراء من البوت؛ الطلبات المنفذة على بيانات خاطئة أدخلها العميل لا يمكن استرجاعها.</li>
-<li>عدم استخدام بطاقة لا يملكها أو غير مصرّح له باستخدامها.</li>
-</ul>
-<h2>5. إساءة الاستخدام</h2>
-<p>يحق لنا إيقاف الحساب أو تجميد الرصيد عند الاشتباه في احتيال أو استخدام بطاقة مسروقة أو مخالفة هذه الشروط،
-مع إبلاغ الجهات المختصة عند الحاجة.</p>
-<h2>6. البيانات</h2>
-<p>نحفظ اسمك ورقم جوالك مشفّرين لتسهيل الدفعات القادمة وللرجوع إليها عند أي نزاع، ولا نشاركها إلا مع بوابة الدفع
-لإتمام العملية أو عند طلب جهة رسمية.</p>
-<h2>7. التعديل</h2>
-<p>قد نعدّل هذه الشروط، ويسري التعديل على الفواتير الجديدة فقط.</p>
-"""
-
-REFUND = """
-<h2>1. قبل استخدام الرصيد</h2>
-<p>يمكنك طلب استرداد مبلغ الشحن خلال 48 ساعة من الدفع إذا لم يُستخدم أي جزء منه، بالتواصل مع الدعم من داخل البوت.
-يُعاد المبلغ إلى نفس وسيلة الدفع، وقد يستغرق ظهوره من 5 إلى 14 يوم عمل حسب البنك.</p>
-<h2>2. بعد استخدام الرصيد</h2>
-<p>الرصيد المستخدم في شراء منتجات رقمية منفّذة غير قابل للاسترداد، لأن المنتج يُسلَّم فوراً.
-إذا استُخدم جزء من الرصيد، لا يمكن استرداد الجزء المتبقي.</p>
-<h2>3. الطلبات المرفوضة</h2>
-<p>إذا رُفض طلب من المزوّد يعود مبلغه تلقائياً إلى محفظتك في البوت.</p>
-<h2>4. خصم مبلغ دون شحن الرصيد</h2>
-<p>إذا خُصم المبلغ من بطاقتك ولم يُشحن رصيدك خلال ساعة، تواصل مع الدعم وأرسل رقم العملية أو صورة الإيصال،
-وسنراجعها ونشحن الرصيد أو نعيد المبلغ.</p>
-<h2>5. العمليات المشبوهة</h2>
-<p>لا يُسترد أي مبلغ عن طريق رصيد البوت في حالات الاحتيال أو الاعتراض على عملية سليمة، ويحق لنا خصم الرصيد
-المقابل لأي مبلغ يُسترد عبر البنك.</p>
-"""
-
-
-PRIVACY = """
-<h2>1. البيانات اللي نحفظها</h2>
-<ul>
-<li>بيانات حسابك في تيليجرام: الآيدي والاسم واسم المستخدم، وصورة الحساب إذا كانت ظاهرة للبوتات، وتنجلب لما ترسل /start.</li>
-<li>بيانات طلباتك: اللعبة والباقة وآيدي اللاعب اللي تكتبه واسم اللاعب الظاهر، ومبلغ كل طلب ونتيجته.</li>
-<li>محفظتك: الرصيد وكل حركة عليه، مثل الشحن والشراء والاسترجاع والتحويل.</li>
-<li>بيانات الدفع: الاسم ورقم الجوال والبريد الإلكتروني اللي تكتبها في صفحة الدفع. بيانات بطاقتك تُدخل في صفحة بوابة الدفع، ولا نطّلع عليها ولا نحفظها.</li>
-<li>استخدام الموقع: جلسات الدخول ونوع الجهاز والمتصفح، وسجل مختصر لعمليات الدخول والخروج والتحويل، والآيديات اللي تحفظها بنفسك.</li>
-<li>بيانات تقنية: عنوان IP في سجلات الخادم، لحماية المتجر من الإساءة وتحديد عدد المحاولات.</li>
-</ul>
-<h2>2. ليش نستخدمها</h2>
-<ul>
-<li>تنفيذ طلباتك وإيصال الشحن للآيدي اللي تكتبه.</li>
-<li>إدارة محفظتك وإصدار الإيصالات والتحقق منها.</li>
-<li>تسجيل دخولك وحماية حسابك، مثل تنبيهك في البوت بكل دخول جديد.</li>
-<li>منع الاحتيال وإساءة الاستخدام.</li>
-<li>الرد عليك لما تتواصل مع الدعم.</li>
-</ul>
-<h2>3. مع من نشاركها</h2>
-<ul>
-<li>مزوّد الشحن: آيدي اللاعب والباقة فقط، لإتمام الشحن.</li>
-<li>بوابة الدفع <bdi dir="ltr">EdfaPay</bdi>: بيانات الدفع، لإتمام العملية.</li>
-<li>تيليجرام: لإرسال الرسائل والتنبيهات وأكواد الدخول لك.</li>
-<li>مزوّدو الاستضافة وقاعدة البيانات اللي يعمل عليها المتجر.</li>
-<li>الجهات الرسمية عند طلب نظامي.</li>
-</ul>
-<p>لا نبيع بياناتك ولا نستخدمها للإعلانات.</p>
-<h2>4. حمايتها</h2>
-<p>نشفّر بياناتك قبل حفظها في قاعدة البيانات، مثل الآيدي والاسم والرصيد وآيدي اللاعب وبيانات الدفع، ويتم الاتصال بالموقع بشكل مشفّر (HTTPS).
-كود الدخول يوصلك في تيليجرام فقط، ولا يُحفظ كما هو.</p>
-<h2>5. مدة الاحتفاظ</h2>
-<ul>
-<li>جلسة الدخول في الموقع تنتهي بعد 30 يوماً، أو متى ما سجّلت الخروج.</li>
-<li>سجلات النشاط وسجل التحقق من الإيصالات تُحذف تلقائياً بعد مدة محددة.</li>
-<li>الطلبات وحركات المحفظة نحتفظ بها ما دام حسابك موجوداً، للرجوع إليها عند أي نزاع ولأغراض المحاسبة.</li>
-</ul>
-<h2>6. ما يُحفظ على جهازك</h2>
-<p>يحفظ الموقع ملف تعريف ارتباط (كوكي) لإبقائك مسجّلاً الدخول، ويحفظ في متصفحك محتوى السلة وخيار إخفاء الرصيد.
-لا نستخدم ملفات تعريف ارتباط للإعلانات أو التتبع. ويحمّل الموقع خطوطه من خدمة <bdi dir="ltr">Google Fonts</bdi>.</p>
-<h2>7. حقوقك</h2>
-<ul>
-<li>تشوف طلباتك وكشف حسابك والأجهزة الداخلة على حسابك من «حسابي» في الموقع.</li>
-<li>تقدر تطلّع أي جهاز من صفحة «الأمان»، وتحذف آيدياتك المحفوظة من «آيدياتي المحفوظة».</li>
-<li>تقدر تطلب حذف بياناتك من الدعم، ونحتفظ فقط بما يلزمنا نظاماً مثل سجلات المدفوعات.</li>
-</ul>
-<h2>8. التعديل</h2>
-<p>قد نعدّل هذه السياسة، ونحدّث تاريخها أعلى الصفحة.</p>
-"""
-
-
 def policy_page(kind: str, store: str = "") -> str:
-    title, text = {"terms": ("الشروط والأحكام", TERMS), "refund": ("سياسة الاسترداد", REFUND),
-                   "privacy": ("سياسة الخصوصية", PRIVACY)}[kind]
-    updated = PRIVACY_UPDATED if kind == "privacy" else POLICY_UPDATED
-    body = (f"<h1>{title}</h1><div class=\"muted\">آخر تحديث: {updated}</div>"
-            f"<div class=\"policy\">{text}</div>")
+    """The policies on their own, for a bot with no web store (the store shows them in its own pages)."""
+    from .policies import UPDATED, Facts, build
+
+    title, summary, sections = build(kind, Facts(store=store or "المتجر", uc=False))
+    short = "".join(f"<li>{esc(line)}</li>" for line in summary)
+    parts = "".join(f"<h2>{n}. {esc(head)}</h2>{html}" for n, (_, head, html) in enumerate(sections, 1))
+    body = (f"<h1>{esc(title)}</h1><div class=\"muted\">آخر تحديث: {UPDATED}</div>"
+            f"<div class=\"policy\"><h2>باختصار</h2><ul>{short}</ul>{parts}</div>")
     return page(title, body, store)
 
 

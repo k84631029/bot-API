@@ -385,6 +385,28 @@ async def test_footer_and_privacy_page(env):  # noqa: F811
     assert r.code == 200 and "سياسة الخصوصية" in body and "لا نبيع بياناتك" in body and "آخر تحديث" in body
 
 
+async def test_the_policies_are_store_pages_with_the_stores_rules(env):  # noqa: F811
+    """/terms, /refund and /privacy in the store's own look, saying what the store actually does."""
+    site, _ = env
+    for kind, title in (("terms", "الشروط والأحكام"), ("refund", "سياسة الاسترداد"), ("privacy", "سياسة الخصوصية")):
+        r = await site.get(f"/{kind}")
+        body = r.body.decode()
+        assert r.code == 200 and f'<h1 class="page__title">{title}</h1>' in body, kind
+        assert f'href="/{kind}" aria-current="page"' in body and '<footer class="sf">' in body, kind
+        assert "باختصار" in body and 'datetime="2026-12-23"' in body, kind
+    terms = (await site.get("/terms")).body.decode()
+    assert "13 سنة" in terms and "خلال 24 ساعة" in terms and "وزارة التجارة" in terms and "لا يمكن إلغاؤه" in terms
+    refund = (await site.get("/refund")).body.decode()
+    assert "خلال 72 ساعة" in refund and "أكثر من 40 ر.س" in refund and "رسوم بوابة الدفع" in refund
+    assert "14 يوماً" in refund and "مرة واحدة" in refund
+    privacy = (await site.get("/privacy")).body.decode()
+    assert "7 ساعات بدون استخدام" in privacy and "سدايا" in privacy and "خارج المملكة" in privacy
+    assert "آخر 30 عملية" in privacy and "خلال 30 يوماً" in privacy
+    me = await _signed_in(site)
+    cart = (await site.get("/cart", me)).body.decode()
+    assert "بالضغط على «إتمام الدفع» توافق على" in cart and "ما يُلغى" in cart
+
+
 async def test_a_sign_in_ends_after_7_unused_hours(env):  # noqa: F811
     """Each use renews it; 7 hours without use, or 30 days from signing in, and it ends. A new sign-in
     in the same browser ends the one that browser had."""

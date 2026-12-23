@@ -42,7 +42,7 @@ class Response:
 
 
 def _not_found() -> Response:
-    return Response(404, pages.message_page(icon="🔍", title="الفاتورة غير موجودة",
+    return Response(404, pages.message_page(icon="search", title="الفاتورة غير موجودة",
                                             text="تأكد من الرابط، أو سوّ فاتورة جديدة من البوت.",
                                             bot_username=""))
 
@@ -175,7 +175,7 @@ class _Base(RequestHandler):
     def limited(self, per_minute_key: str = "pages") -> bool:
         if self.ctx["limits"][per_minute_key].allow(activity.client_ip(self)):
             return False
-        self.send(Response(429, pages.message_page(icon="⏳", title="طلبات كثيرة",
+        self.send(Response(429, pages.message_page(icon="time", title="طلبات كثيرة",
                                                     text="انتظر دقيقة وحاول مرة ثانية.",
                                                     bot_username="")))
         return True
@@ -353,7 +353,9 @@ def make_web_app(app: Application, payments: PaymentService, telegram_path: str,
         for service in (shop, admin):
             if service is not None:
                 service.tg_login = False
-    if not store_routes:
+    if store_routes:  # the store shows the policies in its own pages
+        routes = [r for r in routes if r[1] is not PolicyPage]
+    else:
         routes.append((r"/", Health, {"ctx": ctx}))
     return WebApp(panel_routes + login_routes + routes + store_routes, log_function=activity.web)
 

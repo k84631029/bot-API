@@ -140,6 +140,7 @@ async def test_invoice_page_payment_and_notice_credit_once(p):
     page = await web.invoice(p.pay, tid)
     assert page.status == 200
     assert "بطاقة رصيد 50" in page.body and "إتمام الدفع" in page.body and "/terms" in page.body
+    assert "وعمري 13 سنة أو أكثر" in page.body and "🕐" not in page.body and "⏱" not in page.body
     assert 'name="email"' in page.body and '<option value="SA" selected' in page.body
     assert "التسليم إلى" not in page.body  # a wallet top-up lists no products
 
