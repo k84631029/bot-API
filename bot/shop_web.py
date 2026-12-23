@@ -626,6 +626,7 @@ class LoginVerifyApi(_Api):
         token, error = await self.shop.verify_code(tg_id, code, device_of(self.request.headers.get("User-Agent", "")))
         if token is None:
             return self.json({"error": error}, 400)
+        await self.shop.logout(self.get_cookie(COOKIE))  # the sign-in this browser had before ends
         self.set_cookie(COOKIE, token, path="/", httponly=True, secure=True, samesite="Lax",
                         expires_days=30)
         self.json({"ok": True})

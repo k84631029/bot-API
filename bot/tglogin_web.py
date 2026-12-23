@@ -106,6 +106,7 @@ class Callback(_Auth):
                                                    device=device_of(self.request.headers.get("User-Agent", "")))
         if token is None:
             return self.fail("shop", error, 403)
+        await self.shop.logout(self.get_cookie(SHOP_COOKIE))  # the sign-in this browser had before ends
         self.set_cookie(SHOP_COOKIE, token, path="/", httponly=True, secure=True, samesite="Lax",
                         expires_days=30)
         self.redirect(safe_next(who.next_url, "/"))
@@ -148,6 +149,7 @@ class Button(_Auth):
                                                        device=device_of(self.request.headers.get("User-Agent", "")))
             if token is None:
                 return self.fail("shop", error, 403)
+            await self.shop.logout(cookie)  # an ended sign-in this browser still had
             self.set_cookie(SHOP_COOKIE, token, path="/", httponly=True, secure=True, samesite="Lax",
                             expires_days=30)
         self.redirect(landing)

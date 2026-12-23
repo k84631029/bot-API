@@ -1831,9 +1831,11 @@ def security_page(ctx: dict, data: dict) -> str:
                f'{icon("logout")}طلّعه</button>')
         rows.append(f'<li class="mv"><span class="mv__ic">{icon("lock")}</span>'
                     f'<span class="mv__t"><b><bdi>{esc(s["device"] or "جهاز غير معروف")}</bdi></b>'
-                    f'<small>دخل {esc(nice_when(s["at"]))}</small></span>{act}</li>')
+                    f'<small>{"تستخدمه الحين" if s["current"] else "آخر استخدام " + esc(nice_when(s["seen"]))}'
+                    f'</small></span>{act}</li>')
     devices = f'<ul class="mvs" role="list">{"".join(rows)}</ul>' if rows else '<p class="muted">ما فيه أجهزة داخلة</p>'
-    last = sessions[0] if sessions else None
+    last = (max(sessions, key=lambda s: s["at"].timestamp() if hasattr(s["at"], "timestamp") else 0)
+            if sessions else None)  # the latest sign-in
     dev = last["device"] if last else ""
     head = (f'<p>آخر دخول <bdi>{esc(nice_when(last["at"]))}</bdi>{" من <bdi>" + esc(dev) + "</bdi>" if dev else ""}</p>'
             if last else "")

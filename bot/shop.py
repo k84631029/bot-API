@@ -77,6 +77,8 @@ def device_of(user_agent: str) -> str:
     ua = str(user_agent or "")[:400]
     if "Telegram" in ua:
         browser = "تيليجرام"
+    elif "; wv)" in ua:  # an app's own browser on Android (Telegram's opens links in one)
+        browser = "متصفح داخل تطبيق"
     else:
         browser = next((name for mark, name in _BROWSERS if mark in ua), "متصفح")
     system = next((name for mark, name in _SYSTEMS if mark in ua), "")
@@ -96,7 +98,9 @@ CODE_TTL = timedelta(minutes=5)
 CODE_ATTEMPTS = 5
 CODE_RESEND_SECONDS = 60
 CODES_PER_HOUR = 6
-SESSION_TTL = timedelta(days=30)
+SESSION_TTL = timedelta(days=30)  # the longest a sign-in lasts, however much it is used
+SESSION_IDLE = timedelta(hours=7)  # unused this long, a sign-in ends (each use renews it)
+SESSION_RENEW = timedelta(minutes=10)  # its last use is written at most this often
 MAX_ITEMS = 10
 MAX_QTY_CHOICES = 30
 MAX_PARAM_LEN = 120
@@ -388,9 +392,9 @@ class ShopService:
                 tx.merge(CODES, uhash, {"attempts": attempts + 1})
                 return "wrong"
             tx.merge(CODES, uhash, {"used": True, "attempts": attempts + 1})
-            tx.set(SESSIONS, session_id, {"user_hash": uhash, "created_at": now, "device": device[:60],
-                                          "expires_at": now + SESSION_TTL,
-                                          "expire_at": now + SESSION_TTL})
+            tx.set(SESSIONS, session_id, {"user_hash": uhash, "created_at": now, "seen_at": now,
+                                          "device": device[:60], "expires_at": now + SESSION_TTL,
+                                          "expire_at": now + SESSION_IDLE})
             return "ok"
 
         result = await self.repo.store.run_transaction(fn)
@@ -419,8 +423,8 @@ class ShopService:
         token = secrets.token_urlsafe(32)
         now = utcnow()
         await self.repo.store.set(SESSIONS, self.repo.crypto.tag("websession", token), {
-            "user_hash": user.hash, "created_at": now, "device": device[:60], "expires_at": now + SESSION_TTL,
-            "expire_at": now + SESSION_TTL})
+            "user_hash": user.hash, "created_at": now, "seen_at": now, "device": device[:60],
+            "expires_at": now + SESSION_TTL, "expire_at": now + SESSION_IDLE})
         await self.repo.log_user(telegram_id, "web_login_telegram")
         await self.note(user.hash, "login_tg", device)
         if notify:  # a tap on the bot's own store button needs no "was this you?"
@@ -429,15 +433,30 @@ class ShopService:
                                           "إذا ما كنت أنت، اضغط الزر تحت وتواصل مع الدعم", self._signed_in_markup())
         return token, ""
 
+    @staticmethod
+    def _live(doc: dict, now) -> bool:
+        """A sign-in counts until 30 days after it began, and while it was used in the last 7 hours.
+        (Those from before seen_at count from when they began.)"""
+        seen = doc.get("seen_at") or doc.get("created_at")
+        return bool(doc.get("expires_at") and doc["expires_at"] > now and seen and now - seen < SESSION_IDLE)
+
     async def session_user(self, token: str | None) -> User | None:
         if not token or len(token) > 100:
             return None
-        doc = await self.repo.store.get(SESSIONS, self.repo.crypto.tag("websession", token))
-        if doc is None or doc["expires_at"] <= utcnow():
+        sid = self.repo.crypto.tag("websession", token)
+        doc = await self.repo.store.get(SESSIONS, sid)
+        now = utcnow()
+        if doc is None:
+            return None
+        if not self._live(doc, now):
+            await self.repo.store.delete(SESSIONS, sid)  # unused for 7 hours (or 30 days old): sign in again
             return None
         user = await self.repo.get_user_by_hash(doc["user_hash"])
         if user is None or user.banned:
             return None
+        if now - (doc.get("seen_at") or doc["created_at"]) >= SESSION_RENEW:  # in use: 7 more hours
+            await self.repo.store.merge(SESSIONS, sid, {"seen_at": now,
+                                                        "expire_at": min(doc["expires_at"], now + SESSION_IDLE)})
         return user
 
     async def logout(self, token: str | None) -> None:
@@ -449,12 +468,13 @@ class ShopService:
         return self.repo.crypto.tag("websession", token) if token and len(token) <= 100 else ""
 
     async def sessions_of(self, uhash: str) -> list[dict]:
-        """The account's live sign-ins, newest first: {id, device, at}."""
+        """The account's live sign-ins, the latest used first: {id, device, at (signed in), seen (last used)}."""
         now = utcnow()
         rows = await self.repo.store.query(SESSIONS, [("user_hash", "==", uhash)], limit=200)
-        out = [{"id": i, "device": str(d.get("device") or ""), "at": d.get("created_at")}
-               for i, d in rows if d.get("expires_at") and d["expires_at"] > now]
-        return sorted(out, key=lambda s: s["at"] or now, reverse=True)
+        out = [{"id": i, "device": str(d.get("device") or ""), "at": d.get("created_at"),
+                "seen": d.get("seen_at") or d.get("created_at")}
+               for i, d in rows if self._live(d, now)]
+        return sorted(out, key=lambda s: s["seen"] or now, reverse=True)
 
     async def end_sessions(self, uhash: str, keep: str = "", only: str = "") -> int:
         """Sign the account out: of one session (`only`), or of all but `keep`. Returns how many."""

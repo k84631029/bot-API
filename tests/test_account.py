@@ -383,3 +383,58 @@ async def test_footer_and_privacy_page(env):  # noqa: F811
     r = await site.get("/privacy")
     body = r.body.decode()
     assert r.code == 200 and "سياسة الخصوصية" in body and "لا نبيع بياناتك" in body and "آخر تحديث" in body
+
+
+async def test_a_sign_in_ends_after_7_unused_hours(env):  # noqa: F811
+    """Each use renews it; 7 hours without use, or 30 days from signing in, and it ends. A new sign-in
+    in the same browser ends the one that browser had."""
+    import json
+    from datetime import timedelta
+
+    from bot.repo import utcnow
+    from bot.shop import SESSIONS, device_of
+
+    site, _ = env
+    h = site.h
+    shop = h.app.bot_data["shop"]
+    me = await _signed_in(site)
+    sid = shop.session_id(me.split("=", 1)[1])
+
+    await h.store.merge(SESSIONS, sid, {"seen_at": utcnow() - timedelta(hours=6, minutes=50)})
+    assert (await site.get("/account", me)).code == 200
+    assert utcnow() - (await h.store.get(SESSIONS, sid))["seen_at"] < timedelta(minutes=1)  # renewed by the use
+
+    await h.store.merge(SESSIONS, sid, {"seen_at": utcnow() - timedelta(hours=7, minutes=1)})
+    assert (await site.get("/account", me)).headers["Location"].startswith("/login")
+    assert await h.store.get(SESSIONS, sid) is None
+
+    me = cookie_of(await site.get("/auth/tg/shop?" + tapped(CUSTOMER, age=1)), "trs")  # each link signs in once
+    sid = shop.session_id(me.split("=", 1)[1])
+    await h.store.merge(SESSIONS, sid, {"expires_at": utcnow() - timedelta(minutes=1)})  # 30 days old, used today
+    assert (await site.get("/account", me)).headers["Location"].startswith("/login")
+
+    # one from before this change (no seen_at): counts from when it began
+    old, _ = await shop.session_for(CUSTOMER, "", "Sara", notify=False, device="Firefox على Linux")
+    old_id = shop.session_id(old)
+    h.store.data[SESSIONS][old_id].pop("seen_at")
+    h.store.data[SESSIONS][old_id]["created_at"] = utcnow() - timedelta(hours=8)
+    me = cookie_of(await site.get("/auth/tg/shop?" + tapped(CUSTOMER, age=2)), "trs")
+    page = (await site.get("/security", me)).body.decode()
+    assert f'data-id="{old_id}"' not in page and "1 جهاز داخل على حسابك" in page  # (its sign-in stays in «النشاط»)
+    assert await shop.session_user(old) is None
+
+    # signing in again in this browser (the code from the bot) ends the sign-in it had
+    before = shop.session_id(me.split("=", 1)[1])
+    assert (await _post(site, me, "/api/login/start", {"telegram_id": str(CUSTOMER)}))[0] == 200
+    code = re.search(r"\b(\d{6})\b", h.tg.last_text(CUSTOMER)).group(1)
+    r = await site.client.fetch(site.url + "/api/login/verify", method="POST", raise_error=False,
+                                body=json.dumps({"telegram_id": str(CUSTOMER), "code": code}),
+                                headers={"Cookie": me, "Content-Type": "application/json", "X-Requested-With": "tr",
+                                         "Origin": site.url})
+    assert r.code == 200 and await h.store.get(SESSIONS, before) is None
+    fresh = cookie_of(r, "trs")
+    page = (await site.get("/security", fresh)).body.decode()
+    assert "1 جهاز داخل على حسابك" in page and "تستخدمه الحين" in page
+
+    assert device_of("Mozilla/5.0 (Linux; Android 14; SM-S918B Build/UP1A; wv) AppleWebKit/537.36 (KHTML, like Gecko) "
+                     "Version/4.0 Chrome/126.0 Mobile Safari/537.36") == "متصفح داخل تطبيق على Android"
