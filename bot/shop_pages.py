@@ -675,8 +675,8 @@ def _pack(p: dict, money, checked: bool, mode: str = "auto", size: str = "m") ->
 
 
 def _gcard(p: dict, money, checked: bool, mode: str = "auto", size: str = "m", id_at: int = -1) -> str:
-    """A provider's pack as a card: the number of the pack large in a tile, how it is
-    delivered on the tile, the name under it and the price, with the owner's crossed-out
+    """A provider's pack as a card: the number of the pack large in a tile, the name under it
+    and the price (how it is delivered is in its details, the eye button), with the owner's crossed-out
     price and its discount when he set one. Picking it lights the card. id_at: which of its
     fields is a player ID (digits only), like the provider's; -1: none."""
     amount, unit = pack_face(p, mode if mode == "full" else "auto")
@@ -696,8 +696,6 @@ def _gcard(p: dict, money, checked: bool, mode: str = "auto", size: str = "m", i
     else:
         tile = f'<span class="gcard__coin" aria-hidden="true">{icon("coin")}</span>'
     name = p["name"] if image or not amount else unit
-    kind_icon, kind_word = {"id": ("bolt", "فوري"), "code": ("ticket", "كود"), "service": ("clock", "بعد الطلب")}.get(
-        p.get("delivery", "id"), ("bolt", "فوري"))
     prefix = "من " if p["qty_kind"] != "one" else ""
     was = p.get("was")
     off = (f'<span class="gcard__off" dir="ltr">−{round((was - p["price"]) / was * 100)}%</span>' if was else "")
@@ -707,8 +705,7 @@ def _gcard(p: dict, money, checked: bool, mode: str = "auto", size: str = "m", i
             f'<input type="radio" name="pid" value="{p["id"]}" {data}{" checked" if checked else ""}>{off}'
             f'<span class="gcard__tile">{tile}'
             f'<span class="gcard__tick" aria-hidden="true">{icon("check")}</span></span>'
-            f'<span class="gcard__row"><span class="gcard__name" dir="auto">{esc(name)}</span>'
-            f'<span class="gcard__chip">{icon(kind_icon)}{kind_word}</span></span>'
+            f'<span class="gcard__row"><span class="gcard__name" dir="auto">{esc(name)}</span></span>'
             f'<span class="gcard__price"><b><bdi dir="rtl">{prefix}{esc(money(p["price"]))}</bdi></b>{old}</span></label>'
             f'<button class="pack__info" type="button" data-sheet-open="{p["id"]}" aria-label="تفاصيل {esc(p["name"])}">'
             f'{icon("eye")}</button></div>')

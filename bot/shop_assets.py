@@ -459,9 +459,6 @@ body:has(>.sf)>main{flex:1 0 auto}
 .gcard__name{flex:1;min-width:0;font:700 15px/22px var(--f-text);color:var(--ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .gcard--wrap .gcard__row{flex-wrap:wrap;align-items:flex-start;row-gap:6px}
 .gcard--wrap .gcard__name{flex-basis:100%;white-space:normal;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;line-clamp:2}
-.gcard__chip{flex:none;display:inline-flex;align-items:center;gap:3px;padding:1px 8px 1px 7px;border-radius:var(--r-pill);
-  background:var(--sunk);color:var(--ink-2);font:600 12px/20px var(--f-text)}
-.gcard__chip .ic{width:12px;height:12px;color:var(--primary)}
 .gcard__price{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 8px;padding-inline:6px}
 .gcard__price b{font:700 18px/24px var(--f-num);font-variant-numeric:tabular-nums;color:var(--ink);transition:color .18s}
 .gcard__was{color:var(--muted);font:500 13px/18px var(--f-num);text-decoration:line-through;text-decoration-thickness:1.5px}
@@ -479,7 +476,7 @@ body:has(>.sf)>main{flex:1 0 auto}
   -webkit-backdrop-filter:blur(6px);backdrop-filter:blur(6px)}
 .pack-slot--card .pack__info .ic{width:17px;height:17px}
 /* three cards to a row on phones, four on wider screens: a game's packs fit on one screen.
-   The card keeps its parts, smaller; the tag («فوري») drops under the name when they don't fit */
+   The card keeps its parts, smaller; how a pack is delivered is in its details (the eye) */
 .packs--cards{grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;row-gap:18px}
 .packs--cards .gcard{gap:5px;padding:5px 5px 9px;border-radius:16px}
 .packs--cards .gcard__tile{border-radius:12px}
@@ -490,8 +487,6 @@ body:has(>.sf)>main{flex:1 0 auto}
 .packs--cards .gcard__coin .ic{width:22px;height:22px}
 .packs--cards .gcard__row{flex-wrap:wrap;gap:2px 4px;padding-inline:3px}
 .packs--cards .gcard__name{font-size:13px;line-height:18px}
-.packs--cards .gcard__chip{padding:1px 6px;font-size:11px;line-height:16px}
-.packs--cards .gcard__chip .ic{width:11px;height:11px}
 .packs--cards .gcard__price{padding-inline:3px;gap:0 6px}
 .packs--cards .gcard__price b{font-size:14px;line-height:20px}
 .packs--cards .gcard__was{font-size:11px;line-height:16px}
