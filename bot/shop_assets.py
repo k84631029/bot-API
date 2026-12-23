@@ -478,6 +478,28 @@ body:has(>.sf)>main{flex:1 0 auto}
   background:rgba(21,17,14,.72);border:1px solid rgba(255,255,255,.1);box-shadow:0 2px 8px -3px rgba(0,0,0,.7);
   -webkit-backdrop-filter:blur(6px);backdrop-filter:blur(6px)}
 .pack-slot--card .pack__info .ic{width:17px;height:17px}
+/* three cards to a row on phones, four on wider screens: a game's packs fit on one screen.
+   The card keeps its parts, smaller; the tag («فوري») drops under the name when they don't fit */
+.packs--cards{grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;row-gap:18px}
+.packs--cards .gcard{gap:5px;padding:5px 5px 9px;border-radius:16px}
+.packs--cards .gcard__tile{border-radius:12px}
+.packs--cards .gcard__num{font-size:28px}
+.packs--cards .gcard--s .gcard__num{font-size:24px}
+.packs--cards .gcard--l .gcard__num{font-size:31px}
+.packs--cards .gcard__coin{width:40px;height:40px}
+.packs--cards .gcard__coin .ic{width:22px;height:22px}
+.packs--cards .gcard__row{flex-wrap:wrap;gap:2px 4px;padding-inline:3px}
+.packs--cards .gcard__name{font-size:13px;line-height:18px}
+.packs--cards .gcard__chip{padding:1px 6px;font-size:11px;line-height:16px}
+.packs--cards .gcard__chip .ic{width:11px;height:11px}
+.packs--cards .gcard__price{padding-inline:3px;gap:0 6px}
+.packs--cards .gcard__price b{font-size:14px;line-height:20px}
+.packs--cards .gcard__was{font-size:11px;line-height:16px}
+.packs--cards .gcard__off{top:-11px;padding:2px 8px;border-radius:8px;font-size:12px;line-height:17px}
+.packs--cards .gcard__tick{top:5px;inset-inline-start:5px;width:22px;height:22px}
+.packs--cards .gcard__tick .ic{width:13px;height:13px}
+.packs--cards .pack-slot--card .pack__info{top:9px;inset-inline-end:9px;width:26px;height:26px}
+.packs--cards .pack-slot--card .pack__info .ic{width:14px;height:14px}
 /* the ID sheet: on the provider's games after «اشحن الحين», and in the cart to change an ID.
    Three quarters of a phone's height, the pack on top, the warning under the field */
 .sheet--id .sheet__panel{height:95dvh;max-height:95dvh}
@@ -1063,6 +1085,7 @@ span.rcpt__face{background:var(--c,#5B2B82);color:#fff}
 .narrow .packs{grid-template-columns:repeat(2,1fr)!important}
 @media (min-width:600px){
   .packs{grid-template-columns:repeat(3,1fr)}
+  .packs--cards{grid-template-columns:repeat(4,minmax(0,1fr))}
   .buybar{margin-inline:0;border-radius:var(--r-card) var(--r-card) 0 0;border:1px solid var(--line);border-bottom:0}
 }
 @media (min-width:720px){.tiles{grid-template-columns:repeat(4,minmax(0,1fr));gap:16px}}
@@ -1245,6 +1268,7 @@ span.rcpt__face{background:var(--c,#5B2B82);color:#fff}
     backdrop-filter:none;-webkit-backdrop-filter:none}
   .buy>:not(:first-child){grid-column:2}
   .packs{grid-template-columns:repeat(3,1fr)}
+  .packs--cards{grid-template-columns:repeat(4,minmax(0,1fr))}
   /* cart: the lines, and the payment beside them */
   .cart-grid{display:grid;grid-template-columns:minmax(0,1.6fr) minmax(0,1fr);gap:28px;align-items:start}
   .cart-grid .checkout{margin-top:0;position:sticky;top:94px}
