@@ -374,7 +374,7 @@ def _drawer(ctx: dict) -> str:
            else f'<span class="dw-game__mark" dir="ltr">{esc(initials(g["name"]))}</span>')
         + f'<span dir="auto">{esc(g["name"])}</span></a></li>' for g in ctx.get("nav") or [])
     feature = (f'<a class="dw-feature" href="/redeem"><span class="dw-feature__ic" aria-hidden="true">{icon("ticket")}</span>'
-               '<span class="dw-feature__t"><b>شحن أكواد UC</b><small>عندك كود؟ اشحنه على حسابك مجاناً</small></span>'
+               '<span class="dw-feature__t"><b>شحن أكواد UC</b><small>عندك كود؟ اشحنه على حسابك خلال ثواني</small></span>'
                f'{icon("chevron", "flip")}</a>') if ctx.get("redeem_on") else ""
     games_sec = (f'<section class="dw-sec"><h2>ألعابنا</h2><ul class="dw-games" role="list">{games}</ul>'
                  f'<a class="dw-more" href="/games">كل الألعاب{icon("chevron", "flip")}</a></section>') if games else ""
