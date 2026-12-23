@@ -1541,6 +1541,43 @@ a.bt:active{transform:scale(.98)}
   .checkout{--pad:24px;padding:24px var(--pad)}
 }
 
+/* ---- account: the wallet card with dots and a beam, shortcuts as a bento, the links beside them ---- */
+.wallet-card{--bw:1px;isolation:isolate}
+.wallet-card>.fx-dots,.wallet-card>.fx-beam{position:absolute}
+.wallet-card>.fx-dots{-webkit-mask-image:radial-gradient(ellipse 70% 90% at 0% 100%,#000,transparent 70%);
+  mask-image:radial-gradient(ellipse 70% 90% at 0% 100%,#000,transparent 70%)}
+.wallet-card>.fx-beam{z-index:2;animation-duration:8s}
+.wallet-card b.bal{margin-top:2px}
+.wallet-card__me{display:flex;align-items:center;gap:8px;margin-top:6px;font-size:14px;line-height:22px;opacity:.92}
+.wallet-card__me .who__av{width:28px;height:28px;font-size:11px}
+.quick{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin-top:12px}
+.qa{--bw:1px;position:relative;isolation:isolate;display:grid;align-content:start;gap:2px;padding:14px;border-radius:18px;
+  background:var(--surface);border:1px solid var(--line);box-shadow:var(--shadow);transition:transform .15s var(--ease),border-color .15s}
+.qa:active{transform:scale(.97)}
+.qa__ic{display:grid;place-items:center;width:40px;height:40px;margin-bottom:8px;border-radius:13px;background:var(--primary-tint);color:var(--primary)}
+.qa__ic .ic{width:21px;height:21px}
+.qa:last-child:nth-child(odd){grid-column:1/-1;grid-template-columns:auto minmax(0,1fr);column-gap:12px;align-items:center}
+.qa:last-child:nth-child(odd) .qa__ic{grid-row:1/span 2;margin:0}
+.qa:first-child .qa__ic{background:linear-gradient(140deg,#F3C07E,var(--primary));color:var(--on-primary)}
+.qa b{font:600 15px/22px var(--f-head)}
+.qa small{color:var(--muted);font-size:12.5px;line-height:18px}
+@media (hover:hover){.qa:hover{border-color:var(--line-2)}}
+.acct .menu:first-child{margin-top:24px}
+/* the wallet top-up: three amounts to a row, each a small ticket */
+.narrow .packs.packs--amounts{grid-template-columns:repeat(3,minmax(0,1fr))!important;gap:10px}
+.packs--amounts .pack{padding:12px 12px 12px;justify-items:start}
+.packs--amounts .pack::before,.packs--amounts .pack::after{display:none}
+.packs--amounts .pack__coin{width:26px;height:26px;margin-bottom:8px}
+.packs--amounts .pack__coin .ic{width:15px;height:15px}
+.packs--amounts .pack__amt{font-size:17px;line-height:24px;white-space:nowrap}
+.packs--amounts .pack__check{top:8px;width:22px;height:22px}
+@media (min-width:960px){
+  .acct{max-width:1000px}
+  .acct__grid{display:grid;grid-template-columns:minmax(0,1.05fr) minmax(0,1fr);gap:40px;align-items:start}
+  .acct .menu:first-child{margin-top:64px}
+  .quick{grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+}
+
 /* wider screens */
 @media (min-width:600px){
   .tiles--home{grid-template-columns:repeat(4,minmax(0,1fr))}
@@ -2567,15 +2604,20 @@ APP_JS = r"""
       list.forEach(function (en) {
         if (!en.isIntersecting) return;
         tick.unobserve(en.target);
-        var el = en.target, text = el.textContent, m = text.match(/[0-9][0-9,]*(?:\.([0-9]+))?/);
-        if (!m) return;
+        // the text that holds the number (the element may wrap it, e.g. in a <bdi>): only it changes
+        var walk = document.createTreeWalker(en.target, NodeFilter.SHOW_TEXT), el = null, m = null, text = "";
+        while (walk.nextNode()) {
+          m = walk.currentNode.nodeValue.match(/[0-9][0-9,]*(?:\.([0-9]+))?/);
+          if (m) { el = walk.currentNode; text = el.nodeValue; break; }
+        }
+        if (!el) return;
         var to = parseFloat(m[0].replace(/,/g, "")), dec = m[1] ? m[1].length : 0, t0 = null;
         if (!(to > 0)) return;
         var fmt = { minimumFractionDigits: dec, maximumFractionDigits: dec, useGrouping: m[0].indexOf(",") > -1 };
         var step = function (t) {
           if (t0 === null) t0 = t;
           var k = Math.min(1, (t - t0) / 900);
-          el.textContent = k < 1 ? text.replace(m[0], (to * (1 - Math.pow(1 - k, 3))).toLocaleString("en-US", fmt)) : text;
+          el.nodeValue = k < 1 ? text.replace(m[0], (to * (1 - Math.pow(1 - k, 3))).toLocaleString("en-US", fmt)) : text;
           if (k < 1) requestAnimationFrame(step);
         };
         requestAnimationFrame(step);

@@ -1612,28 +1612,40 @@ def _menu(groups) -> str:
 
 
 def account(ctx: dict, user, money, transfers_on: bool = False) -> str:
+    """The wallet as a card (its balance counts up once), four shortcuts beside it as a Bento Grid
+    (Magic UI), then the rest of the account as grouped links."""
+    quick = [("/wallet", "plus", "شحن رصيد", "بالبطاقة أو Apple Pay")]
+    if transfers_on:
+        quick.append(("/transfer", "swap", "تحويل رصيد", "لعميل ثاني في المتجر"))
+    quick += [("/statement", "receipt", "كشف الحساب", "كل حركات محفظتك"),
+              ("/ids", "gamepad", "آيدياتي", "تختار منها وقت الشراء")]
+    tiles = "".join(f'<a class="qa" href="{h}">{FX_SPOT}<span class="qa__ic">{icon(ic)}</span>'
+                    f'<b>{t}</b><small>{hint}</small></a>' for h, ic, t, hint in quick)
     groups = [
-        ("المحفظة", [("/statement", "receipt", "كشف الحساب", "كل حركات محفظتك، الداخل والطالع"),
-                     ("/transfers", "swap", "التحويلات", "اللي أرسلتها واللي وصلتك")]),
-        ("الشحن", [("/ids", "gamepad", "آيدياتي المحفوظة", "تختار منها بضغطة وقت الشراء"),
-                   ("/orders", "box", "طلباتي", "حالة طلباتك وأكوادك")]),
+        ("الشحن", [("/orders", "box", "طلباتي", "حالة طلباتك وأكوادك"),
+                   ("/transfers", "swap", "التحويلات", "اللي أرسلتها واللي وصلتك")]),
         ("الحساب", [("/security", "shield", "الأمان", "الأجهزة الداخلة على حسابك وسجل النشاط"),
                     ("/support", "headset", "الدعم", "تواصل معنا، والأسئلة الشائعة")]),
     ]
-    xfer = (f'<a class="btn btn--sm btn--ghost" href="/transfer">{icon("swap")}تحويل رصيد</a>' if transfers_on else "")
+    name = user.first_name or ""
     body = f"""
-<div class="wrap page narrow rise">
-  <h1 class="page__title">حسابي</h1>
-  <div class="wallet-card">
-    <span class="wallet-card__label">{icon("wallet")}رصيد المحفظة</span>
-    <button class="wallet-card__eye" type="button" data-hide-bal aria-pressed="false" aria-label="إخفاء الرصيد">{icon("eye")}</button>
-    <b class="bal">{esc(money(user.balance))}</b>
-    <small><bdi>{esc(user.first_name or "")}</bdi> <bdi dir="ltr">#{user.telegram_id}</bdi></small>
-    <div class="wallet-card__acts"><a class="btn btn--primary btn--sm" href="/wallet">{icon("plus")}شحن رصيد</a>{xfer}</div>
+<div class="wrap page acct rise"><div class="acct__grid">
+  <div class="acct__main">
+    <h1 class="page__title">حسابي</h1>
+    <div class="wallet-card">{FX_DOTS}{FX_BEAM}
+      <span class="wallet-card__label">{icon("wallet")}رصيد المحفظة</span>
+      <button class="wallet-card__eye" type="button" data-hide-bal aria-pressed="false" aria-label="إخفاء الرصيد">{icon("eye")}</button>
+      <b class="bal" data-ticker>{esc(money(user.balance))}</b>
+      <span class="wallet-card__me"><span class="who__av" style="--c:{color_of(str(user.telegram_id))}">{esc(initials(name or str(user.telegram_id)))}</span>
+        <span><bdi>{esc(name)}</bdi> <bdi dir="ltr">#{user.telegram_id}</bdi></span></span>
+    </div>
+    <nav class="quick" aria-label="اختصارات المحفظة">{tiles}</nav>
   </div>
-  {_menu(groups)}
-  <button class="btn btn--block btn--quiet acct-out" type="button" data-logout>{icon("logout")}تسجيل الخروج</button>
-</div>"""
+  <div class="acct__side">
+    {_menu(groups)}
+    <button class="btn btn--block btn--quiet acct-out" type="button" data-logout>{icon("logout")}تسجيل الخروج</button>
+  </div>
+</div></div>"""
     return shell(ctx, "حسابي", body, "account")
 
 
@@ -1726,9 +1738,9 @@ def statement(ctx: dict, data: dict, money) -> str:
         listing = (f'<div class="empty">{icon("receipt")}<p>ما فيه حركات على محفظتك للحين</p>'
                    f'<a class="btn btn--primary btn--sm" href="/wallet">{icon("plus")}شحن رصيد</a></div>')
     summary = (f'<div class="stmt__sum"><div class="sumbox sumbox--in"><span>{icon("down")}دخل محفظتك</span>'
-               f'<b class="num">{_amt("+", data["total_in"], money)}</b></div>'
+               f'<b class="num" data-ticker>{_amt("+", data["total_in"], money)}</b></div>'
                f'<div class="sumbox"><span>{icon("up")}طلع منها</span>'
-               f'<b class="num">{_amt("−", data["total_out"], money)}</b></div></div>') if days else ""
+               f'<b class="num" data-ticker>{_amt("−", data["total_out"], money)}</b></div></div>') if days else ""
     more = (f'<a class="btn btn--block stmt__more" href="{esc(_stmt_url(kind, period, query, data["next"]))}">'
             f'تحميل المزيد</a>' if data["more"] else "")
     body = f"""
@@ -2123,7 +2135,7 @@ def wallet(ctx: dict, user, money, presets: list, low, high, enabled: bool, fail
                 'من «➕ شحن الرصيد» في البوت</p>')
     else:
         packs = "".join(
-            f'<label class="pack"><input type="radio" name="amount" value="{esc(p)}"{" checked" if i == 0 else ""}>'
+            f'<label class="pack">{FX_BEAM}{FX_SPOT}<input type="radio" name="amount" value="{esc(p)}"{" checked" if i == 0 else ""}>'
             f'<span class="pack__coin" aria-hidden="true">{icon("wallet")}</span>'
             f'<span class="pack__amt" dir="rtl">{esc(money(p))}</span>'
             f'<span class="pack__check" aria-hidden="true">{icon("check")}</span></label>'
@@ -2131,18 +2143,18 @@ def wallet(ctx: dict, user, money, presets: list, low, high, enabled: bool, fail
         form = f"""
   <form class="sec" data-topup novalidate>
     {_head("اختر المبلغ")}
-    {f'<div class="packs" role="radiogroup" aria-label="المبالغ">{packs}</div>' if packs else ""}
+    {f'<div class="packs packs--amounts" role="radiogroup" aria-label="المبالغ">{packs}</div>' if packs else ""}
     <label class="field" style="margin-top:14px"><span>أو اكتب مبلغ (من <bdi dir="rtl">{esc(money(low))}</bdi> إلى <bdi dir="rtl">{esc(money(high))}</bdi>)</span>
       <input name="custom" inputmode="decimal" autocomplete="off" placeholder="مثال: 75" dir="ltr"></label>
     <p class="form-error" data-error role="alert"></p>
-    <button class="btn btn--primary btn--block" type="submit" style="margin-top:14px">{icon("card")}متابعة للدفع</button>
-    <p class="muted" style="text-align:center;font-size:13px;margin-top:10px">مدى · Apple Pay · فيزا · ماستركارد</p>
+    <button class="btn btn--primary btn--block btn--shimmer" type="submit" style="margin-top:14px">{SHIMMER}{icon("card")}متابعة للدفع</button>
+    <ul class="checkout__pms" role="list" aria-label="طرق الدفع" style="margin-top:12px">{"".join(f'<li title="{esc(n)}"><span class="bt__pm is-{k}">{svg}</span><span class="sr">{n}</span></li>' for n, k, svg in PAY_METHODS if k != "wallet")}</ul>
   </form>"""
     body = f"""
 <div class="wrap page narrow rise">
   <h1 class="page__title">شحن الرصيد</h1>
   {_failed_box(failed, money, "تقدر تحاول بنفس المبلغ أو تختار مبلغ ثاني")}
-  <div class="wallet-card">
+  <div class="wallet-card">{FX_DOTS}
     <span class="wallet-card__label">{icon("wallet")}رصيدك الحالي</span>
     <b class="bal">{esc(money(user.balance))}</b>
     <span class="wallet-card__who">تشحن حساب: <b dir="auto">{esc(user.first_name or user.telegram_id)}</b> · <bdi dir="ltr">{esc(user.telegram_id)}</bdi></span>
