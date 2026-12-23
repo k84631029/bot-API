@@ -1578,6 +1578,40 @@ a.bt:active{transform:scale(.98)}
   .quick{grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
 }
 
+/* ---- UC codes, orders, support, sign in ---- */
+.rd-tk--wait{--bw:1px}
+.rd-tk--wait>.fx-beam{border-radius:inherit}
+.btn--shimmer:disabled .shim{display:none}
+.btn--shimmer:disabled .shim__bg{background:var(--sunk);box-shadow:none}
+.btn--shimmer:disabled{background:var(--sunk);color:var(--muted);opacity:1}
+.ocard{--bw:1px;position:relative;isolation:isolate}
+.ocard>.fx-beam{z-index:3}
+/* copper dots behind the top of the receipt-style heroes (security, support, receipts) */
+.rcpt__hero{position:relative;isolation:isolate}
+.rcpt__hero::before{content:"";position:absolute;inset:0;z-index:-1;pointer-events:none;
+  background-image:radial-gradient(circle,rgba(240,165,58,.3) 1px,transparent 1.6px);background-size:18px 18px;
+  -webkit-mask-image:radial-gradient(ellipse 70% 90% at 50% 0%,#000,transparent 72%);mask-image:radial-gradient(ellipse 70% 90% at 50% 0%,#000,transparent 72%)}
+.help-tile{--bw:1px;position:relative;isolation:isolate}
+.auth{position:relative;isolation:isolate;overflow:hidden;border-color:var(--line-2)}
+.auth::before{content:"";position:absolute;inset:0 0 auto;height:200px;z-index:-1;pointer-events:none;
+  background-image:radial-gradient(circle,rgba(240,165,58,.28) 1px,transparent 1.6px);background-size:18px 18px;
+  -webkit-mask-image:radial-gradient(ellipse 70% 100% at 85% 0%,#000,transparent 70%);mask-image:radial-gradient(ellipse 70% 100% at 85% 0%,#000,transparent 70%)}
+.auth__ic{background:linear-gradient(140deg,#F3C07E,var(--primary));color:var(--on-primary);box-shadow:0 0 0 6px var(--primary-tint)}
+.login-split{max-width:460px}
+.login-side{display:none}
+@media (min-width:960px){
+  .login-split{max-width:1000px;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,460px);gap:28px;align-items:stretch}
+  .login-side{position:relative;overflow:hidden;display:grid;align-content:center;gap:10px;padding:44px;border-radius:24px;
+    border:1px solid var(--line-2);background:radial-gradient(130% 120% at 100% 0%,#43301F 0%,#271D16 48%,var(--surface) 100%)}
+  .login-side>*:not(.fx-dots):not(.bt__glow){position:relative;z-index:1}
+  .login-side__k{color:var(--primary);font:600 15px/22px var(--f-text)}
+  .login-side__h{font:700 34px/50px var(--f-head);color:#FFF8F1;max-width:420px}
+  .login-side ul{display:grid;gap:12px;list-style:none;margin:14px 0 0;padding:0}
+  .login-side li{display:flex;align-items:center;gap:10px;color:var(--ink-2);font-size:15px;line-height:24px}
+  .login-side li .ic{width:20px;height:20px;color:var(--primary)}
+}
+.confetti{position:fixed;inset:0;width:100%;height:100%;pointer-events:none;z-index:90}
+
 /* wider screens */
 @media (min-width:600px){
   .tiles--home{grid-template-columns:repeat(4,minmax(0,1fr))}
@@ -2521,6 +2555,7 @@ APP_JS = r"""
       rdResult.className = "rd-tk rd-tk--result " + (d.tone || "");
       rdResult.innerHTML = d.card;
       rdShow("result");
+      if (d.state === "done") fxConfetti(rdResult);  // the code went through
       var first = rdResult.querySelector("a,button"); if (first) first.focus({ preventScroll: true });
     };
     // one code at a time is watched on screen; the server waits up to 20s for each look
@@ -2585,6 +2620,39 @@ APP_JS = r"""
     };
     poll();
   }
+  // Confetti (as Magic UI's, drawn here without a library): a short burst of copper and gold from
+  // an element when something lands (a UC code redeemed). Not with reduced motion.
+  function fxConfetti(from) {
+    if (window.matchMedia && matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    var c = document.createElement("canvas"), x = c.getContext && c.getContext("2d");
+    if (!x || !window.requestAnimationFrame) return;
+    var k = Math.min(window.devicePixelRatio || 1, 2), W = innerWidth, H = innerHeight;
+    c.width = W * k; c.height = H * k; c.className = "confetti"; c.setAttribute("aria-hidden", "true");
+    document.body.appendChild(c); x.scale(k, k);
+    var r = from && from.getBoundingClientRect ? from.getBoundingClientRect() : null;
+    var ox = r ? r.left + r.width / 2 : W / 2, oy = r ? Math.max(40, Math.min(H - 40, r.top + 60)) : H / 3;
+    var colors = ["#E2965F", "#F0A53A", "#FFE2B8", "#6CCB8F", "#F5ECE1", "#C9743F"], bits = [];
+    for (var i = 0; i < 120; i++) {
+      var a = -Math.PI / 2 + (Math.random() - 0.5) * 2.4, v = 5 + Math.random() * 8;
+      bits.push({ x: ox, y: oy, vx: Math.cos(a) * v, vy: Math.sin(a) * v, r: Math.random() * 6.3, vr: (Math.random() - 0.5) * 0.4,
+        w: 5 + Math.random() * 6, h: 3 + Math.random() * 4, c: colors[i % colors.length] });
+    }
+    var t0 = null;
+    var frame = function (t) {
+      if (t0 === null) t0 = t;
+      var age = (t - t0) / 1000;
+      x.clearRect(0, 0, W, H);
+      x.globalAlpha = Math.max(0, 1 - Math.max(0, age - 1.4) / 0.8);
+      bits.forEach(function (b) {
+        b.vy += 0.28; b.vx *= 0.985; b.vy *= 0.985; b.x += b.vx; b.y += b.vy; b.r += b.vr;
+        x.save(); x.translate(b.x, b.y); x.rotate(b.r); x.fillStyle = b.c;
+        x.fillRect(-b.w / 2, -b.h / 2, b.w, b.h * Math.abs(Math.cos(b.r * 2))); x.restore();
+      });
+      if (age < 2.2) requestAnimationFrame(frame); else c.remove();
+    };
+    requestAnimationFrame(frame);
+  }
+
   // Magic Card (Magic UI, ported): the copper ring and light follow a mouse over a card
   if (window.matchMedia && matchMedia("(hover: hover) and (pointer: fine)").matches) {
     document.addEventListener("pointermove", function (e) {

@@ -1076,7 +1076,14 @@ def login(ctx: dict, next_url: str) -> str:
     open_bot = (f'<a class="btn btn--block" href="https://t.me/{esc(bot)}?start=id" target="_blank" rel="noopener">'
                 f'{icon("send")}افتح البوت <bdi dir="ltr">@{esc(bot)}</bdi></a>') if bot else ""
     body = f"""
-<div class="wrap page narrow">
+<div class="wrap page login-split">
+  <aside class="login-side" aria-hidden="true">{FX_DOTS}<i class="bt__glow"></i>
+    <p class="login-side__k">حساب واحد</p>
+    <p class="login-side__h">نفس محفظتك وطلباتك في البوت والموقع</p>
+    <ul><li>{icon("wallet")}رصيدك نفسه، تشحن من هنا وتشتري من هناك</li>
+      <li>{icon("box")}طلباتك وإيصالاتها في مكان واحد</li>
+      <li>{icon("shield")}ما نطلب كلمة سر، الكود يوصلك في تيليجرام</li></ul>
+  </aside>
   <div class="auth rise" data-login data-next="{esc(next_url)}">
     <span class="auth__ic">{icon("user")}</span>
     <div><h1>تسجيل الدخول</h1><p class="muted">نفس حسابك ومحفظتك في البوت</p></div>
@@ -1225,7 +1232,7 @@ def redeem(ctx: dict, enabled: bool, history: list[dict], limits: dict, money=No
             <input class="rd-code" name="code" dir="ltr" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false"
               maxlength="40" placeholder="18 حرف ورقم" data-rd-code{off}></label>
           <p class="form-error" data-error role="alert"></p>
-          <button class="btn btn--primary btn--block" type="submit" data-rd-go disabled>{icon("bolt")}شحن</button>
+          <button class="btn btn--primary btn--block btn--shimmer" type="submit" data-rd-go disabled>{SHIMMER}{icon("bolt")}شحن</button>
         </div>
       </form>
 
@@ -1245,12 +1252,12 @@ def redeem(ctx: dict, enabled: bool, history: list[dict], limits: dict, money=No
           <p class="rd-note">{icon("lock")}<span>الشحن ما يتلغى بعد التأكيد، فتأكد إن الحساب حسابك</span></p>
           <p class="form-error" data-rd-cerror role="alert"></p>
           <a class="btn btn--block" href="/wallet" data-rd-topup hidden>{icon("wallet")}شحن الرصيد</a>
-          <div class="rd-acts"><button class="btn btn--primary" type="button" data-rd-yes>{icon("check")}تأكيد الشحن</button>
+          <div class="rd-acts"><button class="btn btn--primary btn--shimmer" type="button" data-rd-yes>{SHIMMER}{icon("check")}تأكيد الشحن</button>
             <button class="btn" type="button" data-rd-edit>{icon("edit")}تعديل</button></div>
         </div>
       </section>
 
-      <section class="rd-tk rd-tk--wait" data-rd-wait hidden aria-live="polite">
+      <section class="rd-tk rd-tk--wait" data-rd-wait hidden aria-live="polite">{FX_BEAM}
         <div class="rd-tk__half">
           <p class="rd-k">جاري الشحن</p>
           <p class="rd-who"><b dir="auto" data-rd-wname></b><bdi dir="ltr" data-rd-wid></bdi></p>
@@ -1324,7 +1331,7 @@ def order_card(o, money, params_of, flatten, art: dict | None = None, own: bool 
     href = f"/order/{o.uuid}"
     opener = (f'<a class="ocard__open" href="{href}">عرض الإيصال{icon("chevron", "flip")}</a>' if link else "")
     return (f'<li class="ocard{" ocard--link" if link else ""}"{f" data-href={chr(34)}{href}{chr(34)}" if link else ""}>'
-            f'<div class="ocard__head">{app_icon(art)}'
+            f'{FX_BEAM if tone == "wait" else ""}<div class="ocard__head">{app_icon(art)}'
             f'<div class="ocard__title"><b dir="auto">{esc(o.product_name)}{" × " + str(o.qty) if o.qty > 1 else ""}</b>'
             f'<small>{icon("clock")}<bdi>{nice_when(o.created_at)}</bdi></small></div>'
             f'<span class="badge badge--{tone}">{label}</span></div>'
@@ -2016,7 +2023,7 @@ def support_page(ctx: dict) -> str:
     where = " أو ".join(name for href, name in ((link, "تيليجرام"), (wa, "واتساب")) if href)
     tiles = (("/v", "receipt", "تحقق من إيصال"), ("/orders", "box", "طلباتي"),
              ("/terms", "shield", "الشروط والأحكام"), ("/refund", "undo", "سياسة الاسترداد"))
-    grid = "".join(f'<a class="help-tile" href="{h}">{icon(i)}<span>{t}</span></a>' for h, i, t in tiles)
+    grid = "".join(f'<a class="help-tile fx-card" href="{h}">{FX_SPOT}{icon(i)}<span>{t}</span></a>' for h, i, t in tiles)
     faq = "".join(f'<details class="faq"><summary>{esc(q)}{icon("chevron", "faq__go")}</summary><p>{esc(a)}</p></details>'
                   for q, a in FAQ)
     body = f"""
