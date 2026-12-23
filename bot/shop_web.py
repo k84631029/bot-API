@@ -493,7 +493,7 @@ class RedeemPage(_Shop):
         if redeem is None:
             return self.html(P.message(self.ctx(), "الخدمة غير متاحة", "شحن الأكواد ما هو متاح الحين", "ticket"), 404)
         self.html(P.redeem(self.ctx(), await redeem.enabled(), await redeem.history(self.user.hash),
-                           await redeem.settings(), self.shop.money))
+                           await redeem.settings(), self.shop.money, self.shop.is_owner(self.user.telegram_id)))
 
 
 class RedeemProof(_Shop):
@@ -794,9 +794,12 @@ class RedeemNameApi(_RedeemApi):
         out = await self.shop.redeem.name(self.user, str(data.get("player_id") or "")[:30])
         # the fee and the wallet after it, for the confirm step (the owner pays none)
         fee = (await self.shop.redeem.settings())["fee"]
-        if out.get("state") in ("found", "down") and fee > 0 and not self.shop.is_owner(self.user.telegram_id):
-            out.update(fee=self.shop.money(fee), after=self.shop.money(self.user.balance - fee),
-                       short=self.user.balance < fee)
+        if out.get("state") in ("found", "down") and fee > 0:
+            if self.shop.is_owner(self.user.telegram_id):
+                out.update(owner=True)
+            else:
+                out.update(fee=self.shop.money(fee), after=self.shop.money(self.user.balance - fee),
+                           short=self.user.balance < fee)
         self.json(out)
 
 

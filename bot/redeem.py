@@ -561,6 +561,23 @@ class RedeemService:
         return [dict(self._public(rid, rec), user_hash=rec.get("user_hash", ""), raw_state=rec.get("state", ""),
                      err=rec.get("err", "")) for rid, rec in rows]
 
+    async def today(self) -> dict:
+        """The owner's day so far (Riyadh's day is a few hours ahead of UTC; counted by UTC day):
+        codes, redeemed, not redeemed, under review, the fees kept and those given back."""
+        day = utcnow().strftime("%Y-%m-%d")
+        rows = await self.store.query(REDEEMS, [("day", "==", day)], limit=2000)
+        out = {"codes": len(rows), "done": 0, "failed": 0, "review": 0, "fees": ZERO, "back": ZERO}
+        for _, rec in rows:
+            state = rec.get("state", "")
+            fee = to_decimal(rec.get("fee") or "0")
+            if state in ("done", "failed", "review"):
+                out[state] += 1
+            if rec.get("fee_back"):
+                out["back"] += fee
+            elif state == "done":
+                out["fees"] += fee
+        return out
+
     async def resolve(self, rid: str, delivered: bool) -> bool:
         """The owner's answer for a code under review: it arrived, or it didn't (unlocked)."""
         rec = await self.store.get(REDEEMS, rid)

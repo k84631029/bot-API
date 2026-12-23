@@ -1106,7 +1106,7 @@ def redeem_result(r: dict, money=None) -> str:
             f'<div class="rd-tk__half">{dl}{acts}</div>')
 
 
-def redeem(ctx: dict, enabled: bool, history: list[dict], limits: dict, money=None) -> str:
+def redeem(ctx: dict, enabled: bool, history: list[dict], limits: dict, money=None, owner: bool = False) -> str:
     """«شحن أكواد UC»: the customer's own code onto a player ID (redeem.py). The code is a
     ticket like everything else in the store: the ID above the perforation, the code below it;
     confirming shows whose account it goes to, then the ticket is stamped with the result."""
@@ -1119,6 +1119,9 @@ def redeem(ctx: dict, enabled: bool, history: list[dict], limits: dict, money=No
     fee = limits.get("fee") or 0
     fee_text = esc(money(fee)) if money and fee else ""
     price = (f"رسوم الشحن <bdi>{fee_text}</bdi> لكل كود، تنخصم من رصيدك إذا انشحن." if fee_text else "الخدمة مجانية.")
+    if owner and fee_text:  # the owner pays no fee: said here, so a test from his account isn't read as a fault
+        price = (f"رسوم الشحن للعملاء <bdi>{fee_text}</bdi> لكل كود. أنت المالك، فما ينخصم من رصيدك شي "
+                 "(جرّب الرسوم من حساب عميل).")
     fee_tip = (f'<li>{icon("wallet")}<span>رسوم الشحن <bdi>{fee_text}</bdi> من رصيدك، وإذا ما انشحن الكود ترجع لك</span></li>'
                if fee_text else "")
     body = f"""
@@ -1153,6 +1156,7 @@ def redeem(ctx: dict, enabled: bool, history: list[dict], limits: dict, money=No
         <div class="rd-tk__half">
           <p class="rd-k">الكود</p>
           <code class="rd-mask" dir="ltr" data-rd-cmask></code>
+          <p class="rd-fee" data-rd-cfree hidden>{icon("wallet")}<span>بدون رسوم: أنت المالك</span></p>
           <p class="rd-fee" data-rd-cfee hidden>{icon("wallet")}<span>رسوم الشحن <b data-rd-cfeev></b> · رصيدك بعدها <b data-rd-cafter></b></span></p>
           <p class="rd-warn" data-rd-cshort hidden>{icon("alert")}<span>رصيدك ما يكفي لرسوم الشحن (<b data-rd-cfeev2></b>)</span></p>
           <p class="rd-note">{icon("lock")}<span>الشحن ما يتلغى بعد التأكيد، فتأكد إن الحساب حسابك</span></p>

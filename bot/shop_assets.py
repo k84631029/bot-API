@@ -2173,6 +2173,7 @@ APP_JS = r"""
         rdConfirm.querySelector("[data-rd-cfeev2]").textContent = d.fee || "";
         rdConfirm.querySelector("[data-rd-cafter]").textContent = d.after || "";
         feeBox.hidden = !d.fee || !!d.short; shortBox.hidden = !d.short; topup.hidden = !d.short;
+        rdConfirm.querySelector("[data-rd-cfree]").hidden = !d.owner;
         yes.disabled = !!d.short;
         rdShow("confirm");
         (d.short ? topup : yes).focus();

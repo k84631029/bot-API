@@ -427,8 +427,17 @@ async def test_the_fee_is_paid_on_confirm_and_comes_back_if_not_redeemed(rd):
     owner = await _me(site, OWNER)
     before = await _balance(h, OWNER)
     assert (await _post(site, owner, "/api/redeem/start", {"player_id": PID, "code": "PUBG1234OWNR5678JK"}))[0] == 200
-    assert await _balance(h, OWNER) == before  # the owner pays nothing
-    assert "fee" not in (await _post(site, owner, "/api/redeem/name", {"player_id": PID}))[1]
+    assert await _balance(h, OWNER) == before  # the owner pays nothing, and is told so
+    d = (await _post(site, owner, "/api/redeem/name", {"player_id": PID}))[1]
+    assert "fee" not in d and d["owner"] is True
+    assert "أنت المالك، فما ينخصم من رصيدك شي" in (await site.get("/redeem", owner)).body.decode()
+    assert "أنت المالك، فما ينخصم" not in (await site.get("/redeem", me)).body.decode()
+
+    day = await _service(site).today()
+    assert day["codes"] == 6 and day["fees"] == Decimal("0.50") and day["back"] == Decimal("0.50")
+    panel = cookie_of(await site.get("/auth/tg/admin?" + tapped(OWNER, age=1)), "tra")  # each link signs in once
+    page = (await site.get("/admin/redeem", panel)).body.decode()
+    assert "رسوم محصّلة" in page and "0.50 ر.س" in page
 
 
 async def test_a_wallet_too_short_for_the_fee():

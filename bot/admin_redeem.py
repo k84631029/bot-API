@@ -117,7 +117,18 @@ class RedeemOwner(_Admin):
                              size="btn--xs") + "</div>"])
         review_note = ('<p class="hint-box" style="margin-top:10px">عمليات ما وصل فيها رد واضح من Midasbuy. تأكد من حساب '
                        "اللاعب أو من Spark، وبعدها اختر: «انشحن» يقفل الكود، «ما انشحن» يفكه والعميل يقدر يشحنه مرة ثانية.</p>")
+        shop = self.s.app.bot_data.get("shop")
+        money = shop.money if shop is not None else (lambda x: f"{x}")
+        day = await redeem.today()
+        today = ('<div class="kpis kpis--flat">' + "".join(
+            f'<div class="kpi"><small>{label}</small><b>{esc(value)}</b></div>' for label, value in (
+                ("أكواد اليوم", day["codes"]), ("انشحن", day["done"]), ("ما انشحن", day["failed"]),
+                ("رسوم محصّلة", money(day["fees"])))) + "</div>"
+            + f'<p class="hint-box" style="margin-top:10px">رجعت رسوم {esc(money(day["back"]))} للعملاء على أكواد ما انشحنت'
+            + (f"، و{day['review']} تحت المراجعة" if day["review"] else "")
+            + ". أكوادك أنت ما عليها رسوم. (اليوم بتوقيت UTC، يبدأ 3 الفجر بتوقيت الرياض)</p>")
         body = (A.panel("الإعدادات", settings)
+                + A.panel("اليوم", today)
                 + A.panel("حساب Spark", spark)
                 + (A.panel(f"تحتاج مراجعتك ({len(review)})",
                            A.table(["الوقت", "العميل", "اللاعب", "الكود", ""], review) + review_note) if review else "")
