@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import hashlib
 
-from .shop_pages import esc, icon
+from .shop_pages import ASSET_VERSION, FX_BEAM, FX_DOTS, esc, icon
 
 ADMIN_CSS = r"""
 .field textarea{width:100%;padding:12px 14px;border:1px solid var(--line);border-radius:var(--r-field);background:var(--surface);
@@ -126,6 +126,43 @@ details.more-box summary::-webkit-details-marker{display:none}
 .tbl summary{white-space:nowrap;cursor:pointer}
 .logo-preview{display:inline-block;padding:14px 18px;border-radius:14px;background:#15110E}
 .logo-preview img{display:block;height:56px;width:auto;max-width:100%}
+/* ---- v2: the panel in the store's new look (no scripts here: every effect is CSS) ---- */
+.adm-bar{background:color-mix(in srgb,var(--bg) 90%,transparent);-webkit-backdrop-filter:blur(12px);backdrop-filter:blur(12px)}
+.adm-bar .brand__mark{background:linear-gradient(140deg,#F3C07E,var(--primary));color:var(--on-primary)}
+.adm-bar .brand__mark .ic{width:20px;height:20px}
+.adm-title{font-size:26px;line-height:38px}
+.kpis--home{grid-template-columns:repeat(3,minmax(0,1fr))}
+.kpi{--bw:1px;position:relative;isolation:isolate;overflow:hidden;border:1px solid var(--line);border-radius:18px;padding:14px 14px 12px}
+.kpi small{display:block;font-size:12.5px;line-height:18px}
+.kpi b{font-size:19px;line-height:28px}
+.kpis--home .kpi:first-child{grid-column:1/-1;overflow:visible;padding:20px 18px;border-color:var(--line-2);
+  background:radial-gradient(130% 130% at 100% 0%,#43301F 0%,#271D16 55%,var(--surface) 100%)}
+.kpi>.fx-dots{-webkit-mask-image:radial-gradient(ellipse 60% 100% at 0% 50%,#000,transparent 75%);
+  mask-image:radial-gradient(ellipse 60% 100% at 0% 50%,#000,transparent 75%)}
+.kpis--home .kpi:first-child>*:not(.fx-dots):not(.fx-beam){position:relative;z-index:1}
+.kpis--home .kpi:first-child small{color:#E6C3A5;font-size:14px}
+.kpis--home .kpi:first-child b{font:700 34px/46px var(--f-num)}
+.group{display:flex;align-items:center;gap:10px;font:600 13.5px/20px var(--f-head);color:var(--ink-2)}
+.group::after{content:"";flex:1;height:1px;background:var(--line)}
+.tile{border:1px solid var(--line);border-radius:18px;min-height:118px}
+.tile:hover{border-color:color-mix(in srgb,var(--primary) 55%,var(--line));box-shadow:0 0 0 3px var(--primary-tint),var(--shadow-lift)}
+.tile b{font-family:var(--f-head)}
+.tile--warn{border-color:color-mix(in srgb,var(--bad) 45%,var(--line))}
+.panel{border:1px solid var(--line);border-radius:20px;padding:18px}
+.panel h2{display:flex;align-items:center;gap:8px;font-family:var(--f-head)}
+.panel h2::before{content:"";flex:none;width:8px;height:8px;border-radius:50%;background:var(--primary);box-shadow:0 0 0 4px var(--primary-tint)}
+.tbl thead th{background:var(--sunk)}
+.tbl thead th:first-child{border-start-start-radius:10px;border-end-start-radius:10px}
+.tbl thead th:last-child{border-start-end-radius:10px;border-end-end-radius:10px}
+.tbl tbody tr:hover td{background:color-mix(in srgb,var(--sunk) 55%,transparent)}
+input[type=file]{color:var(--muted);font:500 13px/1 var(--f-text);max-width:100%}
+input[type=file]::file-selector-button{margin-inline-end:10px;height:36px;padding:0 14px;border-radius:10px;border:1px solid var(--line-2);
+  background:var(--sunk);color:var(--ink);font:600 13px/1 var(--f-text);cursor:pointer}
+input[type=file]::file-selector-button:hover{border-color:var(--primary);color:var(--primary)}
+@media (min-width:640px){
+  .kpis--home{grid-template-columns:minmax(0,1.6fr) repeat(3,minmax(0,1fr))}
+  .kpis--home .kpi:first-child{grid-column:auto}
+}
 """
 
 ADMIN_CSS_VERSION = hashlib.sha1(ADMIN_CSS.encode()).hexdigest()[:10]
@@ -228,9 +265,9 @@ def shell(title: str, body: str, *, signed_in: bool = True, csrf: str = "", home
 <title>{esc(title)} | لوحة المالك</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&family=Readex+Pro:wght@500;600;700&display=swap">
 <link rel="icon" href="/icon.svg" type="image/svg+xml">
-<link rel="stylesheet" href="/s/app.css">
+<link rel="stylesheet" href="/s/app.css?v={ASSET_VERSION}">
 <link rel="stylesheet" href="/s/admin.css?v={ADMIN_CSS_VERSION}">
 </head>
 <body>
@@ -244,7 +281,9 @@ def shell(title: str, body: str, *, signed_in: bool = True, csrf: str = "", home
 
 
 def home(kpis: list[tuple[str, str]], maintenance: bool, csrf: str, flash: str = "") -> str:
-    k = "".join(f'<div class="kpi"><small>{esc(a)}</small><b>{esc(b)}</b></div>' for a, b in kpis)
+    # the first figure (the sales) is the big cell of a Bento Grid, over copper dots, a beam running round it
+    k = "".join(f'<div class="kpi">{FX_DOTS + FX_BEAM if i == 0 else ""}<small>{esc(a)}</small><b>{esc(b)}</b></div>'
+                for i, (a, b) in enumerate(kpis))
     groups = ""
     for title, items in TILES:
         cells = ""
@@ -254,7 +293,7 @@ def home(kpis: list[tuple[str, str]], maintenance: bool, csrf: str, flash: str =
             cells += (f'<li><a class="tile{warn}" href="{href}"><span class="tile__ic">{icon(ic)}</span>'
                       f'<b>{esc(name)}</b><small>{esc(sub_text)}</small></a></li>')
         groups += f'<p class="group">{esc(title)}</p><ul class="tiles" role="list">{cells}</ul>'
-    body = f'<p class="adm-sub">آخر 24 ساعة</p><div class="kpis">{k}</div>{groups}'
+    body = f'<p class="adm-sub">آخر 24 ساعة</p><div class="kpis kpis--home">{k}</div>{groups}'
     return shell("لوحة المالك", body, csrf=csrf, home=True, flash=flash)
 
 
