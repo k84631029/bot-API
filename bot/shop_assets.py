@@ -1485,6 +1485,62 @@ a.bt:active{transform:scale(.98)}
 .step__n{font-family:var(--f-num)}
 .gcard__num,.tk__amt,.pack__amt,.tk--more b{font-family:var(--f-head);font-weight:600}
 
+/* ---- cart: the steps, lines that sit beside their picture, the summary as a ticket ---- */
+.cart-head{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px 16px;margin-bottom:18px}
+.cart-head .page__title{margin:0}
+.csteps{display:flex;align-items:center;gap:6px;list-style:none;margin:0;padding:0;counter-reset:none}
+.csteps li{display:inline-flex;align-items:center;gap:6px;color:var(--muted);font:600 13px/1 var(--f-text)}
+.csteps li+li::before{content:"";width:16px;height:1.5px;margin-inline-end:2px;border-radius:2px;background:var(--line-2)}
+.csteps span{display:grid;place-items:center;width:28px;height:28px;border-radius:50%;background:var(--sunk);border:1px solid var(--line-2)}
+.csteps .ic{width:15px;height:15px}
+.csteps li[aria-current]{color:var(--ink)}
+.csteps li[aria-current] span{background:var(--primary);border-color:var(--primary);color:var(--on-primary);box-shadow:0 0 0 4px var(--primary-tint)}
+.cgroup{border-radius:20px;border-color:var(--line);background:linear-gradient(180deg,#221B16,var(--surface))}
+.cgroup__t{display:flex;align-items:center;gap:8px;padding:13px 16px;font:600 15px/22px var(--f-head);color:var(--ink)}
+.cgroup__t::before{content:"";width:8px;height:8px;border-radius:50%;background:var(--primary);box-shadow:0 0 0 4px var(--primary-tint)}
+.citem{grid-template-columns:58px minmax(0,1fr) auto;grid-template-areas:"pic name fold" "pic row row" "more more more";
+  column-gap:12px;row-gap:2px;align-items:center;padding:14px 16px}
+.citem__top{display:contents}
+.citem__pic{grid-area:pic;align-self:start;width:58px;height:58px;border-radius:16px}
+.citem__pic b{font:600 17px/1 var(--f-head)}
+.citem__name{grid-area:name;font:600 15.5px/22px var(--f-text)}
+[dir=rtl] .citem__name{text-align:right}
+.citem__fold{grid-area:fold;width:36px;height:36px}
+.citem__row{grid-area:row}
+.citem__price{font-size:17px;color:var(--ink)}
+.citem__more{grid-area:more;margin-top:10px}
+.cstep output,.citem__one{height:34px;min-width:44px}
+.cstep button{width:34px;height:34px}
+.checkout{--pad:20px;position:relative;gap:12px;padding:20px var(--pad);border-radius:22px;border-color:var(--line-2);
+  background:radial-gradient(120% 70% at 100% 0%,#33251B,var(--surface) 60%)}
+.checkout__t{font-size:17px;line-height:26px;color:var(--ink-2)}
+.checkout .sum b{font-size:28px;line-height:36px;color:var(--ink)}
+.checkout .sum--muted b{font-size:16px;line-height:24px;color:var(--ink-2)}
+/* the ticket's tear: a perforated line with a notch on each side */
+.checkout__cut{position:relative;height:0;margin:4px 0;border-top:1.5px dashed var(--line-2)}
+.checkout__cut::before,.checkout__cut::after{content:"";position:absolute;top:calc(var(--notch)*-1 - .75px);width:calc(var(--notch)*2);
+  height:calc(var(--notch)*2);border-radius:50%;background:var(--bg);border:1px solid var(--line-2)}
+.checkout__cut::before{inset-inline-start:calc(var(--pad)*-1 - var(--notch) - 1px);clip-path:inset(0 0 0 50%)}
+.checkout__cut::after{inset-inline-end:calc(var(--pad)*-1 - var(--notch) - 1px);clip-path:inset(0 50% 0 0)}
+[dir=rtl] .checkout__cut::before{clip-path:inset(0 50% 0 0)}
+[dir=rtl] .checkout__cut::after{clip-path:inset(0 0 0 50%)}
+.opt{--bw:1.5px;position:relative;isolation:isolate;padding:13px 14px;border-radius:16px}
+.opt>.fx-beam{display:none}
+.opt:has(input:checked)>.fx-beam{display:block}
+.opt__ic{display:grid;place-items:center;flex:none;width:40px;height:40px;border-radius:12px;background:var(--sunk);color:var(--ink-2);transition:background-color .15s,color .15s}
+.opt__ic .ic{width:21px;height:21px}
+.opt:has(input:checked) .opt__ic{background:var(--primary)}
+.opt .opt__ic .ic{color:var(--ink-2)}
+.opt:has(input:checked) .opt__ic .ic{color:var(--on-primary)}
+.checkout__pms{display:flex;justify-content:center;gap:6px;list-style:none;margin:2px 0 0;padding:0}
+.checkout__pms .bt__pm{width:40px;height:30px;border-radius:9px}
+.checkout__pms .bt__pm svg{width:19px;height:19px}
+.checkout .secure{margin-top:-2px}
+@media (min-width:960px){
+  .cart-head{margin-bottom:24px}
+  .checkout{--pad:24px;padding:24px var(--pad)}
+}
+
 /* wider screens */
 @media (min-width:600px){
   .tiles--home{grid-template-columns:repeat(4,minmax(0,1fr))}

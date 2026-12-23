@@ -1026,7 +1026,9 @@ def cart(ctx: dict, payments_on: bool, card_min: str = "0", failed: dict | None 
         restore = f' data-restore="{esc(json.dumps(failed["items"], ensure_ascii=False))}"'
     body = f"""
 <div class="wrap page" data-cart data-signed-in="{1 if ctx.get("user") else 0}" data-card="{1 if payments_on else 0}" data-min="{esc(card_min)}"{restore}>
-  <h1 class="page__title">السلة</h1>
+  <div class="cart-head"><h1 class="page__title">السلة</h1>
+    <ol class="csteps" aria-label="خطوات الشراء"><li aria-current="step"><span>{icon("bag")}</span>السلة</li>
+      <li><span>{icon("lock")}</span>الدفع</li><li><span>{icon("bolt")}</span>التنفيذ</li></ol></div>
   {_failed_box(failed, None, "سلتك على حالها، تقدر تدفع مرة ثانية أو تغيّر طريقة الدفع")}
   <template data-empty><div class="empty">{icon("bag")}<p>سلتك فاضية</p><a class="btn btn--primary" href="/games">تصفح الألعاب</a></div></template>
   <div class="cart-grid">
@@ -1046,20 +1048,23 @@ def cart(ctx: dict, payments_on: bool, card_min: str = "0", failed: dict | None 
       <div class="sheet__foot"><button class="btn btn--primary btn--block" type="submit">{icon("check")}حفظ</button></div>
     </form></div>
   <div class="checkout card" data-checkout hidden>
+    <h2 class="checkout__t">ملخص الطلب</h2>
     <div class="sum"><span>الإجمالي</span><b data-total></b></div>
     <div class="sum sum--muted" data-balance-row hidden><span>رصيد محفظتك</span><b data-balance></b></div>
+    <div class="checkout__cut" aria-hidden="true"></div>
     <fieldset class="pay" data-pay>
       <legend>طريقة الدفع</legend>
-      <label class="opt"><input type="radio" name="method" value="wallet">{icon("wallet")}
+      <label class="opt">{FX_BEAM}<input type="radio" name="method" value="wallet"><span class="opt__ic">{icon("wallet")}</span>
         <span class="opt__t"><b>من المحفظة</b><small data-wallet-note></small></span></label>
-      <label class="opt"><input type="radio" name="method" value="card">{icon("card")}
+      <label class="opt">{FX_BEAM}<input type="radio" name="method" value="card"><span class="opt__ic">{icon("card")}</span>
         <span class="opt__t"><b>مدى أو Apple Pay أو بطاقة</b><small data-card-note></small></span></label>
     </fieldset>
     <p class="form-error" data-error role="alert"></p>
     <p class="consent">بالضغط على «إتمام الدفع» توافق على <a href="/terms">الشروط والأحكام</a> وعلى تنفيذ طلبك فوراً، والطلب بعد تنفيذه ما يُلغى</p>
-    <button class="btn btn--primary btn--block" type="button" data-pay-btn>{icon("lock")}إتمام الدفع</button>
+    <button class="btn btn--primary btn--block btn--shimmer" type="button" data-pay-btn>{SHIMMER}{icon("lock")}إتمام الدفع</button>
     <a class="btn btn--primary btn--block" href="/login?next=/cart" data-login-btn hidden>{icon("user")}سجّل دخولك للدفع</a>
-    <p class="secure">{icon("shield")}دفع آمن، وما نحفظ بيانات بطاقتك</p>
+    <ul class="checkout__pms" role="list" aria-label="طرق الدفع">{"".join(f'<li title="{esc(n)}"><span class="bt__pm is-{k}">{svg}</span><span class="sr">{n}</span></li>' for n, k, svg in PAY_METHODS)}</ul>
+    <p class="secure">{icon("shield")}دفع آمن عن طريق <bdi dir="ltr">EdfaPay</bdi> وما نحفظ بيانات بطاقتك</p>
   </div>
   </div>
 </div>"""

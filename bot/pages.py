@@ -28,22 +28,57 @@ def esc(value) -> str:
 # The payment pages' only script (served at /s/pay.js): no script is written into a page,
 # so their Content-Security-Policy allows scripts from this site alone.
 PAY_JS = """(function () {
+  // Confetti (as Magic UI's, drawn here without a library): a short burst of copper and gold from the
+  // tick when a top-up lands. Not with reduced motion.
+  var confetti = function () {
+    if (window.matchMedia && matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    var c = document.createElement("canvas"), x = c.getContext && c.getContext("2d");
+    if (!x || !window.requestAnimationFrame) return;
+    var k = Math.min(window.devicePixelRatio || 1, 2), W = innerWidth, H = innerHeight;
+    c.width = W * k; c.height = H * k; c.className = "confetti"; c.setAttribute("aria-hidden", "true");
+    document.body.appendChild(c); x.scale(k, k);
+    var from = document.querySelector(".big:not([hidden])"), r = from ? from.getBoundingClientRect() : null;
+    var ox = r ? r.left + r.width / 2 : W / 2, oy = r ? r.top + r.height / 2 : H / 3;
+    var colors = ["#E2965F", "#F0A53A", "#FFE2B8", "#6CCB8F", "#F5ECE1", "#C9743F"], bits = [];
+    for (var i = 0; i < 120; i++) {
+      var a = -Math.PI / 2 + (Math.random() - 0.5) * 2.4, v = 5 + Math.random() * 8;
+      bits.push({ x: ox, y: oy, vx: Math.cos(a) * v, vy: Math.sin(a) * v, r: Math.random() * 6.3, vr: (Math.random() - 0.5) * 0.4,
+        w: 5 + Math.random() * 6, h: 3 + Math.random() * 4, c: colors[i % colors.length] });
+    }
+    var t0 = null;
+    var frame = function (t) {
+      if (t0 === null) t0 = t;
+      var age = (t - t0) / 1000;
+      x.clearRect(0, 0, W, H);
+      x.globalAlpha = Math.max(0, 1 - Math.max(0, age - 1.4) / 0.8);
+      bits.forEach(function (b) {
+        b.vy += 0.28; b.vx *= 0.985; b.vy *= 0.985; b.x += b.vx; b.y += b.vy; b.r += b.vr;
+        x.save(); x.translate(b.x, b.y); x.rotate(b.r); x.fillStyle = b.c;
+        x.fillRect(-b.w / 2, -b.h / 2, b.w, b.h * Math.abs(Math.cos(b.r * 2))); x.restore();
+      });
+      if (age < 2.2) requestAnimationFrame(frame); else c.remove();
+    };
+    requestAnimationFrame(frame);
+  };
+  if (document.querySelector("[data-confetti]")) setTimeout(confetti, 250);
+
   // the invoice: the time left, and one tap on «إتمام الدفع»
   var box = document.getElementById("timer"), go = document.getElementById("go"), f = document.getElementById("f");
+  var goText = document.getElementById("go-t") || go;
   if (box && go && f) {
     var left = parseInt(box.getAttribute("data-left"), 10) || 0, el = document.getElementById("left");
     var tick = function () {
       if (left <= 0) {
         el.textContent = "00:00"; box.className = "timer over";
         var lab = box.querySelector("b"); if (lab) lab.textContent = "انتهت المدة";
-        go.disabled = true; go.textContent = "انتهت صلاحية الفاتورة"; return;
+        go.disabled = true; goText.textContent = "انتهت صلاحية الفاتورة"; return;
       }
       var m = Math.floor(left / 60), s = left % 60;
       el.textContent = (m < 10 ? "0" : "") + m + ":" + (s < 10 ? "0" : "") + s; left--;
       setTimeout(tick, 1000);
     };
     tick();
-    f.addEventListener("submit", function () { go.disabled = true; go.textContent = "جاري التحويل لصفحة الدفع..."; });
+    f.addEventListener("submit", function () { go.disabled = true; goText.textContent = "جاري التحويل لصفحة الدفع..."; });
   }
   // back from paying: ask every 3 s until the payment is confirmed
   var m = document.getElementById("m"), t = document.getElementById("t"), sp = document.getElementById("spin");
@@ -55,7 +90,7 @@ PAY_JS = """(function () {
       n++;
       fetch(url, { cache: "no-store" }).then(function (r) { return r.json(); }).then(function (d) {
         if (d.status === "paid") {
-          sp.style.display = "none"; if (ok) ok.hidden = false; t.textContent = "تم شحن محفظتك";
+          sp.style.display = "none"; if (ok) ok.hidden = false; t.textContent = "تم شحن محفظتك"; confetti();
           m.textContent = "انضاف " + d.amount + " ر.س لرصيدك، ووصلك إشعار في البوت"; return;
         }
         if (n < 40) setTimeout(check, 3000);
@@ -173,7 +208,8 @@ _CSS = """
 :root{color-scheme:dark;--bg:#15110E;--surface:#1F1915;--sunk:#2A221C;--ink:#F5ECE1;--ink-2:#D6C6B4;--muted:#AE9C8B;
   --line:#2F261F;--line-2:#45382D;--primary:#E2965F;--primary-press:#EDA977;--on-primary:#1C130D;--primary-tint:#33251B;
   --ok:#6CCB8F;--ok-bg:#17281D;--warn:#F0B560;--warn-bg:#2E2414;--bad:#FF8F7E;--bad-bg:#331B17;
-  --f-text:"IBM Plex Sans Arabic",system-ui,-apple-system,"Segoe UI",Tahoma,sans-serif}
+  --f-text:"IBM Plex Sans Arabic",system-ui,-apple-system,"Segoe UI",Tahoma,sans-serif;
+  --f-head:"Readex Pro","IBM Plex Sans Arabic",system-ui,sans-serif;--copper-deep:#8E4A26;--beam-a:#FFE2B8}
 *{box-sizing:border-box}
 html{background:var(--bg)}
 body{margin:0;min-height:100vh;font:400 16px/26px var(--f-text);color:var(--ink);-webkit-font-smoothing:antialiased;
@@ -184,11 +220,17 @@ body{margin:0;min-height:100vh;font:400 16px/26px var(--f-text);color:var(--ink)
 .card{position:relative;overflow:hidden;background:var(--surface);border:1px solid var(--line);border-radius:22px;padding:24px 22px;
   box-shadow:0 1px 0 rgba(0,0,0,.25),0 18px 40px -18px rgba(0,0,0,.8)}
 .card::before{content:"";position:absolute;inset:0 0 auto;height:3px;background:linear-gradient(90deg,transparent,var(--primary),transparent);opacity:.7}
-.brand{display:flex;align-items:center;justify-content:center;gap:10px;margin-bottom:16px;font:700 18px/1 var(--f-text);color:var(--ink)}
+.brand{display:flex;align-items:center;justify-content:center;gap:10px;margin-bottom:16px;font:700 18px/1 var(--f-head);color:var(--ink)}
 .brand i{position:relative;display:grid;place-items:center;width:34px;height:34px;border-radius:50%;font:700 12px/1 var(--f-text);
   font-style:normal;color:#FFF6EC;background:radial-gradient(circle at 35% 30%,#C9743F,#A5522A 55%,#7A3A1A)}
 .brand i::after{content:"";position:absolute;inset:3px;border-radius:50%;border:1px solid rgba(255,236,214,.55)}
-h1{font:700 23px/34px var(--f-text);margin:0 0 4px}
+h1{font:700 23px/34px var(--f-head);margin:0 0 4px}
+/* the store's Dot Pattern behind the top of the page */
+.dots{position:fixed;inset:0 0 auto;height:340px;z-index:0;pointer-events:none;
+  background-image:radial-gradient(circle,rgba(240,165,58,.3) 1px,transparent 1.6px);background-size:18px 18px;
+  -webkit-mask-image:radial-gradient(ellipse 70% 90% at 50% 0%,#000,transparent 75%);mask-image:radial-gradient(ellipse 70% 90% at 50% 0%,#000,transparent 75%)}
+.wrap{position:relative;z-index:1}
+.confetti{position:fixed;inset:0;width:100%;height:100%;pointer-events:none;z-index:9}
 .kind{display:inline-flex;align-items:center;gap:6px;color:var(--muted);font-size:14px}
 .amount{display:flex;align-items:baseline;gap:8px;margin:16px 0 2px;padding-top:16px;border-top:1.5px dashed var(--line-2);
   font:700 36px/44px var(--f-text);font-variant-numeric:tabular-nums}
@@ -227,6 +269,22 @@ a{color:var(--primary);font-weight:600}
 .btn.alt{background:transparent;color:var(--ink);border-color:var(--line-2);box-shadow:none}
 .btn.alt:hover{border-color:var(--primary)}
 .btn+.btn{margin-top:10px}
+/* Shimmer Button (Magic UI, ported): a spark travels round the edge of «إتمام الدفع» */
+.btn--shimmer{--spread:90deg;--speed:2.8s;--cut:2px;position:relative;isolation:isolate;overflow:hidden;
+  background:var(--copper-deep);border-color:transparent}
+.btn--shimmer:hover{background:var(--copper-deep)}
+.btn--shimmer .shim{position:absolute;inset:0;z-index:-2;direction:ltr;container-type:size;overflow:visible;filter:blur(2px);pointer-events:none}
+.btn--shimmer .shim>i{position:absolute;top:0;left:0;height:100cqh;aspect-ratio:1;animation:shim-slide var(--speed) ease-in-out infinite alternate}
+.btn--shimmer .shim>i::before{content:"";position:absolute;inset:-100%;
+  background:conic-gradient(from calc(270deg - var(--spread)*.5),transparent 0,#FFF3E2 var(--spread),transparent var(--spread));
+  animation:shim-spin calc(var(--speed)*2) linear infinite}
+.btn--shimmer .shim__bg{position:absolute;inset:var(--cut);z-index:-1;border-radius:12px;background:linear-gradient(180deg,#EDA977,var(--primary));
+  box-shadow:inset 0 -8px 10px rgba(255,255,255,.12)}
+.btn--shimmer[disabled]{background:var(--sunk)}
+.btn--shimmer[disabled] .shim{display:none}
+.btn--shimmer[disabled] .shim__bg{background:var(--sunk);box-shadow:none}
+@keyframes shim-slide{to{transform:translate(calc(100cqw - 100%),0)}}
+@keyframes shim-spin{0%{transform:rotate(0)}15%,35%{transform:rotate(90deg)}65%,85%{transform:rotate(270deg)}100%{transform:rotate(360deg)}}
 .error{display:flex;gap:8px;align-items:flex-start;background:var(--bad-bg);color:var(--bad);border-radius:12px;padding:11px 14px;
   margin:14px 0 0;font-size:14.5px}
 .error .ic{margin-top:4px}
@@ -248,7 +306,7 @@ a{color:var(--primary);font-weight:600}
 .spin{width:44px;height:44px;border:4px solid var(--primary-tint);border-top-color:var(--primary);border-radius:50%;
   margin:12px auto 16px;animation:s 1s linear infinite}
 @keyframes s{to{transform:rotate(360deg)}}
-@media (prefers-reduced-motion:reduce){.spin{animation-duration:3s}.btn{transition:none}}
+@media (prefers-reduced-motion:reduce){.spin{animation-duration:3s}.btn{transition:none}.btn--shimmer .shim{display:none}}
 """
 
 
@@ -271,7 +329,7 @@ def _ic(name: str) -> str:
 
 _FONTS = ('<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>'
           '<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;600;700'
-          '&display=swap">')
+          '&family=Readex+Pro:wght@600;700&display=swap">')
 
 
 def page(title: str, body: str, store: str = "") -> str:
@@ -284,7 +342,7 @@ def page(title: str, body: str, store: str = "") -> str:
             "<meta name=\"theme-color\" content=\"#15110E\">"
             "<meta name=\"robots\" content=\"noindex\">" + _FONTS +
             f"<title>{esc(title)}</title><style>{_CSS}</style></head>"
-            f"<body><div class=\"wrap\">{brand}<div class=\"card\">{body}</div></div></body></html>")
+            f"<body><i class=\"dots\" aria-hidden=\"true\"></i><div class=\"wrap\">{brand}<div class=\"card\">{body}</div></div></body></html>")
 
 
 def _back(bot_username: str, label: str = "الرجوع للبوت") -> str:
@@ -349,7 +407,7 @@ def invoice_page(*, topup_id: str, amount: Decimal, seconds_left: int, store: st
     <span>أوافق على <a href="/terms" target="_blank">الشروط والأحكام</a>، وعمري 13 سنة أو أكثر</span></label>
   <label class="check"><input type="checkbox" name="agree_refund" value="1"{checked} required>
     <span>أوافق على <a href="/refund" target="_blank">سياسة الاسترداد</a>{executes}</span></label>
-  <button class="btn" id="go" type="submit">{_ic("lock")}إتمام الدفع</button>
+  <button class="btn btn--shimmer" id="go" type="submit"><i class="shim" aria-hidden="true"><i></i></i><i class="shim__bg" aria-hidden="true"></i>{_ic("lock")}<span id="go-t">إتمام الدفع</span></button>
 </form>
 <div class="note"><span>دفع آمن عبر <bdi dir="ltr">EdfaPay</bdi>، وما نحفظ بيانات بطاقتك</span>
 <div class="methods"><span>مدى</span><span>Apple Pay</span><span>فيزا</span><span>ماستركارد</span></div>
@@ -374,6 +432,7 @@ def message_page(*, icon: str, title: str, text: str, bot_username: str, store: 
 def paid_page(amount: Decimal, bot_username: str, store: str = "") -> str:
     return message_page(icon="ok", title="تم شحن محفظتك",
                         text=f"انضاف {amount.quantize(CENT)} ر.س لرصيدك، ووصلك إشعار في البوت",
+                        extra=f"<i data-confetti hidden></i>{PAY_SCRIPT}",
                         bot_username=bot_username, store=store)
 
 
