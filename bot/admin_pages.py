@@ -159,6 +159,13 @@ input[type=file]{color:var(--muted);font:500 13px/1 var(--f-text);max-width:100%
 input[type=file]::file-selector-button{margin-inline-end:10px;height:36px;padding:0 14px;border-radius:10px;border:1px solid var(--line-2);
   background:var(--sunk);color:var(--ink);font:600 13px/1 var(--f-text);cursor:pointer}
 input[type=file]::file-selector-button:hover{border-color:var(--primary);color:var(--primary)}
+.cust-head{display:flex;align-items:center;gap:14px;margin:-4px 0 16px}
+.cust-face{display:grid;place-items:center;flex:none;width:64px;height:64px;border-radius:50%;object-fit:cover;background:var(--sunk);
+  box-shadow:0 0 0 2px var(--bg),0 0 0 4px color-mix(in srgb,var(--primary) 60%,transparent)}
+.cust-face--none{background:var(--primary-tint);color:var(--primary);font:700 24px/1 var(--f-head)}
+.cust-head div{display:grid;min-width:0}
+.cust-head b{font:700 18px/26px var(--f-head);overflow-wrap:anywhere}
+.cust-head small{color:var(--muted);font-size:13px;line-height:20px;justify-self:start}
 @media (min-width:640px){
   .kpis--home{grid-template-columns:minmax(0,1.6fr) repeat(3,minmax(0,1fr))}
   .kpis--home .kpi:first-child{grid-column:auto}

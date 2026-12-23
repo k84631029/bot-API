@@ -356,3 +356,16 @@ async def _card(h, product_id: int) -> str:
     shop = h.app.bot_data["shop"]
     info = await shop.product_info(await h.svc.catalog.product(product_id))
     return _gcard(info, shop.money, False)
+
+
+async def test_the_customer_card_shows_their_photo(site):
+    h = site.h
+    await site.login()
+    card = (await site.get(f"/admin/customers/{CUSTOMER}")).body.decode()
+    assert '<span class="cust-face cust-face--none">' in card  # no photo: a letter
+    if h.app.bot_data.get("shop") is None:
+        return
+    h.tg.photos[CUSTOMER] = b"\xff\xd8\xff\xe0" + bytes(range(64))
+    await h.text(CUSTOMER, "/start")
+    card = (await site.get(f"/admin/customers/{CUSTOMER}")).body.decode()
+    assert '<img class="cust-face" src="data:image/jpeg;base64,/9j/' in card

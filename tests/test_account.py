@@ -18,7 +18,10 @@ async def test_account_page_links(env):  # noqa: F811
     page = (await site.get("/account", me)).body.decode()
     for href in ('href="/statement"', 'href="/orders"', 'href="/security"', 'href="/support"', 'href="/wallet"'):
         assert href in page
-    assert "كشف الحساب" in page and "شحن رصيد" in page and "data-logout" in page
+    assert "كشف الحساب" in page and "شحن الرصيد" in page and "data-logout" in page
+    # top-up and transfer live in the side menu, not again as shortcuts on this page
+    assert '<a class="qa" href="/statement">' in page and '<a class="qa" href="/ids">' in page
+    assert '<a class="qa" href="/wallet">' not in page and '<a class="qa" href="/transfer">' not in page
     assert (await site.get("/statement")).headers["Location"].startswith("/login")  # signed in only
 
 
@@ -316,6 +319,29 @@ async def test_support_page(env):  # noqa: F811
     assert whatsapp_url("0551234567") == whatsapp_url("https://wa.me/966551234567") == "https://wa.me/966551234567"
     assert whatsapp_url("٠٥٥١٢٣٤٥٦٧") == "https://wa.me/966551234567" and whatsapp_url("abc") == ""
 
+
+
+async def test_your_own_photo_on_your_pages(env):  # noqa: F811
+    """Signing in on the website keeps the Telegram photo; the side menu and the wallet card show it,
+    from /me/photo, which gives each customer their own photo and no one else's."""
+    site, _ = env
+    h = site.h
+    face = b"\xff\xd8\xff\xe0" + bytes(range(200))
+    h.tg.photos[CUSTOMER] = face
+    me = await _signed_in(site)
+    page = (await site.get("/account", me)).body.decode()
+    srcs = re.findall(r'<img class="who__av face-img" src="(/me/photo\?v=[^"]+)"', page)
+    assert len(srcs) == 2 and len(set(srcs)) == 1  # the side menu and the wallet card
+    r = await site.get(srcs[0], me)
+    assert r.code == 200 and r.body == face and r.headers["Content-Type"] == "image/jpeg"
+    assert r.headers["Cache-Control"].startswith("private")
+    assert (await site.get("/me/photo")).code == 404  # no one signed in: no photo
+    from bot.shop_pages import person_initials
+    assert person_initials("بو خالد {TR}") == "ب" and person_initials("Sara Ali") == "SA" and person_initials("") == "•"
+    h.tg.photos.pop(CUSTOMER)
+    await h.text(CUSTOMER, "/start")  # the photo removed on Telegram: letters again
+    page = (await site.get("/account", me)).body.decode()
+    assert "/me/photo" not in page and (await site.get("/me/photo", me)).code == 404
 
 
 async def test_profile_photos_in_transfers(env):  # noqa: F811

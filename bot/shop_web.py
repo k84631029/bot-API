@@ -9,7 +9,7 @@ from __future__ import annotations
 import json
 import logging
 import re
-from urllib.parse import urlencode
+from urllib.parse import quote, urlencode
 
 from tornado.web import RequestHandler
 
@@ -106,6 +106,12 @@ class _Shop(RequestHandler):
         except Exception:
             log.exception("Session lookup failed")
             self.user = None
+        self.photo = ""
+        if self.user is not None:
+            try:
+                self.photo = await self.shop.avatar_ref(self.user.hash)
+            except Exception:
+                log.exception("Photo lookup failed")
         try:
             self.logo = await self.shop.runtime.store_logo()
         except Exception:
@@ -124,7 +130,8 @@ class _Shop(RequestHandler):
     def ctx(self) -> dict:
         user = None
         if self.user is not None:
-            user = {"name": self.user.first_name, "balance_text": self.shop.money(self.user.balance)}
+            user = {"name": self.user.first_name, "balance_text": self.shop.money(self.user.balance),
+                    "id": self.user.telegram_id, "photo": f"/me/photo?v={quote(self.photo)}" if self.photo else ""}
         return {"store": self.shop.store_name, "bot_username": self.shop.bot_username, "user": user,
                 "tg_login": getattr(self.shop, "tg_login", False), "logo": self.logo, "support": self._support(),
                 "whatsapp": whatsapp_url(getattr(self.shop.settings, "support_whatsapp", "")), "nav": self.nav,
@@ -417,6 +424,21 @@ class PolicyShop(_Shop):
         facts = Facts(store=self.shop.store_name, bot=self.shop.bot_username, support=ctx["support"],
                       whatsapp=ctx["whatsapp"], uc=uc, uc_fee=fee, keep_days=keep)
         self.html(P.policy(ctx, kind, facts))
+
+
+class MePhoto(_Shop):
+    """/me/photo: the signed-in customer's own Telegram photo (no one else's), kept by the browser."""
+    async def get(self) -> None:
+        if self.limited("pages"):
+            return
+        got = await self.shop.avatar_file(self.user.hash) if self.user is not None else None
+        if got is None:
+            self.set_status(404)
+            return self.finish()
+        data, kind = got
+        self.set_header("Content-Type", kind)
+        self.set_header("Cache-Control", "private, max-age=604800")
+        self.finish(data)
 
 
 class SupportPage(_Shop):
@@ -875,6 +897,7 @@ def shop_routes(shop: ShopService) -> list:
         (r"/statement/?", StatementPage, kw),
         (r"/security/?", SecurityPage, kw),
         (r"/support/?", SupportPage, kw),
+        (r"/me/photo", MePhoto, kw),
         (r"/(terms|refund|privacy)/?", PolicyShop, kw),
         (r"/api/sessions", SessionsApi, kw),
         (r"/ids/?", IdsPage, kw),

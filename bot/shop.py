@@ -11,7 +11,9 @@ notifications are the same.
 """
 from __future__ import annotations
 
+import asyncio
 import base64
+import contextlib
 import hmac
 import json
 import logging
@@ -181,6 +183,7 @@ class ShopService:
         self.checkout_limiter = RateLimiter(6)
         self.showcase = Showcase(repo, runtime)
         self._nav: tuple[float, list[dict]] | None = None  # the side menu's games, kept a minute
+        self._faces: dict[str, tuple[float, str]] = {}  # user hash -> (when, the kept photo's id or ""), 10 minutes
         self.names = names or NameBook(repo, api)  # player names, kept 24 hours (names.py)
 
     # -- small helpers ----------------------------------------------------------
@@ -408,6 +411,7 @@ class ShopService:
             return None, errors[result]
         await self.repo.log_user(telegram_id, "web_login")
         await self.note(uhash, "login", device)
+        await self._fresh_face(telegram_id)
         await self._send(telegram_id, f"✅ تم تسجيل الدخول لموقع {self.store_name}"
                                       f"{f' من {_esc(device)}' if device else ''}\n"
                                       "إذا ما كنت أنت، اضغط الزر تحت وتواصل مع الدعم", self._signed_in_markup())
@@ -427,6 +431,7 @@ class ShopService:
             "expires_at": now + SESSION_TTL, "expire_at": now + SESSION_IDLE})
         await self.repo.log_user(telegram_id, "web_login_telegram")
         await self.note(user.hash, "login_tg", device)
+        await self._fresh_face(telegram_id)
         if notify:  # a tap on the bot's own store button needs no "was this you?"
             await self._send(telegram_id, f"✅ تم تسجيل الدخول لموقع {self.store_name} عبر تيليجرام"
                                           f"{f' من {_esc(device)}' if device else ''}\n"
@@ -999,7 +1004,8 @@ class ShopService:
                                     "avatar": await self.avatar(other)}
         return out
 
-    # -- 🖼️ profile photos: kept on /start, shown when sending a transfer ----------------
+    # -- 🖼️ profile photos: kept on /start and on each sign-in to the website; shown on the customer's
+    # own pages (the side menu, the wallet card), to whoever sends them a transfer, and to the owner --
     async def refresh_avatar(self, telegram_id: int) -> None:
         """Keep the customer's Telegram profile photo (a small size), as Telegram lets bots see it.
         No photo (or a hidden one) removes the kept one. Never raises."""
@@ -1009,6 +1015,7 @@ class ShopService:
             sizes = list(photos.photos[0]) if photos.total_count and photos.photos else []
             if not sizes:
                 await self.repo.store.delete(AVATARS, uhash)
+                self._faces.pop(uhash, None)
                 return
             pick = next((p for p in sizes if p.width >= 120), sizes[-1])
             doc = await self.repo.store.get(AVATARS, uhash)
@@ -1020,8 +1027,39 @@ class ShopService:
             await self.repo.store.set(AVATARS, uhash, {
                 "img_enc": self.repo._enc(AVATARS, uhash, "img", base64.b64encode(data).decode()),
                 "fid": pick.file_unique_id, "updated_at": utcnow()})
+            self._faces.pop(uhash, None)
         except Exception as exc:  # a photo is a nicety; /start goes on without it
             log.info("Profile photo refresh failed: %s", exc)
+
+    async def _fresh_face(self, telegram_id: int) -> None:
+        """On a sign-in to the website: the photo as it is on Telegram now (a few seconds at most)."""
+        with contextlib.suppress(Exception):
+            await asyncio.wait_for(self.refresh_avatar(telegram_id), 4)
+
+    async def avatar_ref(self, uhash: str) -> str:
+        """The kept photo's id ("" for none), for the pages' /me/photo?v=…; kept 10 minutes in memory
+        so a page doesn't read the database for it."""
+        now = time.monotonic()
+        hit = self._faces.get(uhash)
+        if hit and now - hit[0] < 600:
+            return hit[1]
+        doc = await self.repo.store.get(AVATARS, uhash)
+        ref = str((doc or {}).get("fid") or "") if doc and doc.get("img_enc") else ""
+        if len(self._faces) > 5000:
+            self._faces.clear()
+        self._faces[uhash] = (now, ref)
+        return ref
+
+    async def avatar_file(self, uhash: str) -> tuple[bytes, str] | None:
+        """The kept photo itself (bytes, type), for /me/photo."""
+        doc = await self.repo.store.get(AVATARS, uhash)
+        b64 = self.repo._dec(AVATARS, uhash, "img", (doc or {}).get("img_enc"), "") if doc else ""
+        try:
+            data = base64.b64decode(b64) if b64 else b""
+        except ValueError:
+            return None
+        kind = next((k for m, k in _IMAGE_KINDS if data.startswith(m)), "")
+        return (data, kind) if kind else None
 
     async def avatar(self, uhash: str) -> str:
         """The customer's photo as a data: URL for <img>, or "" (the page shows initials)."""

@@ -1549,7 +1549,7 @@ a.bt:active{transform:scale(.98)}
 .wallet-card>.fx-beam{z-index:2;animation-duration:8s}
 .wallet-card b.bal{margin-top:2px}
 .wallet-card__me{display:flex;align-items:center;gap:8px;margin-top:6px;font-size:14px;line-height:22px;opacity:.92}
-.wallet-card__me .who__av{width:28px;height:28px;font-size:11px}
+.wallet-card__me .who__av{width:32px;height:32px;font-size:13px}
 .quick{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin-top:12px}
 .qa{--bw:1px;position:relative;isolation:isolate;display:grid;align-content:start;gap:2px;padding:14px;border-radius:18px;
   background:var(--surface);border:1px solid var(--line);box-shadow:var(--shadow);transition:transform .15s var(--ease),border-color .15s}

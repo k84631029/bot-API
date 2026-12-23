@@ -173,6 +173,18 @@ def initials(name: str) -> str:
     return words[0][0] if words else "•"
 
 
+def person_initials(name: str) -> str:
+    """A person's letter for when there's no photo: the first letter of the name, symbols and digits
+    left out ("بو خالد {TR}" -> "ب"); two for a Latin first and last name ("Sara Ali" -> "SA")."""
+    words = re.findall(r"[^\W\d_]+", name or "")
+    if not words:
+        digits = re.sub(r"\D", "", name or "")
+        return digits[:1] or "•"
+    if words[0].isascii():
+        return (words[0][0] + (words[1][0] if len(words) > 1 and words[1].isascii() else "")).upper()
+    return words[0][0]
+
+
 def app_icon(cat: dict, size: str = "") -> str:
     """Game icon in app-store shape: the owner's image, or two letters."""
     inner = (f'<img src="{esc(cat["image"])}" alt="" loading="lazy">' if cat.get("image")
@@ -369,7 +381,7 @@ def _drawer(ctx: dict) -> str:
     user, bot = ctx.get("user"), ctx.get("bot_username") or ""
     if user:
         name = user.get("name") or "حسابي"
-        who = (f'<a class="dw-who" href="/account"><span class="who__av" style="--c:{color_of(name.encode().hex())}">{esc(initials(name))}</span>'
+        who = (f'<a class="dw-who" href="/account">{_face(name, str(user.get("id") or name.encode().hex()), user.get("photo", ""))}'
                f'<span class="dw-who__t"><b dir="auto">{esc(name)}</b><small>رصيدك <span class="num">{esc(user["balance_text"])}</span></small></span>'
                f'{icon("chevron", "flip")}</a>'
                f'<div class="dw-acts"><a class="btn btn--primary" href="/wallet">{icon("wallet")}شحن الرصيد</a>'
@@ -1619,13 +1631,11 @@ def _menu(groups) -> str:
 
 
 def account(ctx: dict, user, money, transfers_on: bool = False) -> str:
-    """The wallet as a card (its balance counts up once), four shortcuts beside it as a Bento Grid
-    (Magic UI), then the rest of the account as grouped links."""
-    quick = [("/wallet", "plus", "شحن رصيد", "بالبطاقة أو Apple Pay")]
-    if transfers_on:
-        quick.append(("/transfer", "swap", "تحويل رصيد", "لعميل ثاني في المتجر"))
-    quick += [("/statement", "receipt", "كشف الحساب", "كل حركات محفظتك"),
-              ("/ids", "gamepad", "آيدياتي", "تختار منها وقت الشراء")]
+    """The wallet as a card (its balance counts up once, the customer's Telegram photo on it), two
+    shortcuts under it, then the rest of the account as grouped links. Top-up and transfer are in
+    the side menu."""
+    quick = [("/statement", "receipt", "كشف الحساب", "كل حركات محفظتك"),  # top-up and transfer: the side menu
+             ("/ids", "gamepad", "آيدياتي", "تختار منها وقت الشراء")]
     tiles = "".join(f'<a class="qa" href="{h}">{FX_SPOT}<span class="qa__ic">{icon(ic)}</span>'
                     f'<b>{t}</b><small>{hint}</small></a>' for h, ic, t, hint in quick)
     groups = [
@@ -1643,7 +1653,7 @@ def account(ctx: dict, user, money, transfers_on: bool = False) -> str:
       <span class="wallet-card__label">{icon("wallet")}رصيد المحفظة</span>
       <button class="wallet-card__eye" type="button" data-hide-bal aria-pressed="false" aria-label="إخفاء الرصيد">{icon("eye")}</button>
       <b class="bal" data-ticker>{esc(money(user.balance))}</b>
-      <span class="wallet-card__me"><span class="who__av" style="--c:{color_of(str(user.telegram_id))}">{esc(initials(name or str(user.telegram_id)))}</span>
+      <span class="wallet-card__me">{_face(name or str(user.telegram_id), str(user.telegram_id), (ctx.get("user") or {}).get("photo", ""))}
         <span><bdi>{esc(name)}</bdi> <bdi dir="ltr">#{user.telegram_id}</bdi></span></span>
     </div>
     <nav class="quick" aria-label="اختصارات المحفظة">{tiles}</nav>
@@ -1771,7 +1781,7 @@ def _face(name: str, key: str, src: str = "", cls: str = "who__av") -> str:
     """A person's Telegram photo, or their initials on a colour of their own."""
     if src:
         return f'<img class="{cls} face-img" src="{esc(src)}" alt="" loading="lazy" decoding="async">'
-    return f'<span class="{cls}" style="--c:{color_of(key)}">{esc(initials(name))}</span>'
+    return f'<span class="{cls}" style="--c:{color_of(key)}">{esc(person_initials(name))}</span>'
 
 
 def _xfer_tabs(current: str) -> str:

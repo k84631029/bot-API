@@ -20,7 +20,7 @@ from .own import is_own_id
 from .money import ZERO, InvalidAmount, parse_user_amount, to_decimal
 from .repo import normalize_player_id, utcnow
 from .shop_assets import APP_CSS
-from .shop_pages import esc, when
+from .shop_pages import esc, person_initials, when
 from .stats import ROWS, collect, periods
 from .web import _Limiter
 from .activity import client_ip
@@ -367,7 +367,19 @@ class CustomerCard(_Admin):
         ledger_rows = [[esc(when(e.created_at)), esc(LEDGER.get(e.type, e.type)),
                         f'<span class="n" dir="ltr">{"+" if e.amount > 0 else ""}{_n(e.amount)}</span>'] for e in ledger]
         ids = " · ".join(f'<span class="mono">{esc(k)}</span> × {c}' for k, c in players.most_common(20)) or "—"
-        body = (f'<div class="kpis">{kpis}</div>' + A.panel("", info + f'<div style="margin-top:12px">{actions}</div>')
+        face = ""
+        shop = self.s.app.bot_data.get("shop")
+        if shop is not None:
+            try:
+                face = await shop.avatar(user.hash)  # the customer's Telegram photo, if they have one
+            except Exception:
+                log.exception("Customer photo lookup failed")
+        pic = (f'<img class="cust-face" src="{esc(face)}" alt="">' if face
+               else f'<span class="cust-face cust-face--none">{esc(person_initials(user.first_name or str(uid)))}</span>')
+        handle = f'<small dir="ltr">@{esc(user.username)}</small>' if user.username else ""
+        head = (f'<div class="cust-head">{pic}<div><b dir="auto">{esc(user.first_name or "—")}</b>{handle}'
+                f'<small class="n">{uid}</small></div></div>')
+        body = (head + f'<div class="kpis">{kpis}</div>' + A.panel("", info + f'<div style="margin-top:12px">{actions}</div>')
                 + A.panel("آخر 10 طلبات", A.table(["التاريخ", "المنتج", "المبلغ", "الحالة", ""], order_rows))
                 + A.panel("آخر حركات المحفظة", A.table(["التاريخ", "العملية", "المبلغ"], ledger_rows))
                 + A.panel("آيديات الشحن", f"<p>{ids}</p>"))
