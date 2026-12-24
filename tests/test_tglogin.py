@@ -795,9 +795,10 @@ async def test_the_pubg_page_walks_through_an_order_with_its_real_packs(env):
     h.svc.runtime.invalidate()
     page = (await site.get("/")).body.decode()
     assert "data-h3d" not in page and "كذا يوصلك الشحن" not in page and "phone3d.js" not in page
-    # the home page's games: the games page's big cards, not small round icons
-    games = page.split("<h2>الألعاب</h2>", 1)[1].split("</section>", 1)[0]
+    # the home page: only the games, as the games page's big cards
+    games = page.split('<h1 class="page__title">الألعاب</h1>', 1)[1].split("</ul>", 1)[0]
     assert '<ul class="tiles tiles--home"' in games and 'class="tile"' in games and "gicon" not in page
+    assert 'class="shelves"' not in page and 'class="tape"' not in page and 'class="bento' not in page
     # what a shared link shows
     assert '<meta name="description" content="اشحن ألعابك من' in page and '<meta property="og:title"' in page
     from bot.catalog import category_key

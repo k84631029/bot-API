@@ -1387,14 +1387,6 @@ h1,h2,.page__title,.head h2,.step__t{font-family:var(--f-head);font-weight:700}
 .bento{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
 .bt{--bw:1px;position:relative;display:grid;align-content:start;gap:2px;min-width:0;padding:16px 14px 14px;border-radius:20px;
   background:var(--surface);border:1px solid var(--line);color:var(--ink);box-shadow:var(--shadow);transition:border-color .2s,transform .15s var(--ease)}
-a.bt:active{transform:scale(.98)}
-.bt__ic{display:grid;place-items:center;width:38px;height:38px;margin-bottom:10px;border-radius:12px;background:var(--primary-tint);color:var(--primary)}
-.bt__ic .ic{width:21px;height:21px}
-.bt__k{color:var(--muted);font-size:13px;line-height:20px}
-.bt__v{font:700 18px/26px var(--f-head);color:var(--ink);overflow-wrap:anywhere}
-.bt__v.num{font-family:var(--f-num);font-size:20px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.bt__go{display:inline-flex;align-items:center;gap:2px;margin-top:6px;color:var(--primary);font:600 12.5px/18px var(--f-text)}
-.bt__go .ic{width:15px;height:15px;flex:none}
 .bt--main{grid-column:1/-1;overflow:hidden;padding:22px 18px 18px;border-color:var(--line-2);
   background:radial-gradient(130% 120% at 100% 0%,#43301F 0%,#271D16 48%,var(--surface) 100%)}
 .bt--main>*:not(.fx-dots):not(.bt__glow){position:relative;z-index:1}
@@ -1405,18 +1397,9 @@ a.bt:active{transform:scale(.98)}
 .bt__sub{margin-top:4px;color:rgba(251,243,232,.78);font-size:15px;line-height:24px}
 .bt--main .search{margin-top:18px;background:var(--bg);border-color:rgba(226,150,95,.24);box-shadow:0 10px 24px -14px rgba(0,0,0,.8)}
 .bt--main .search:focus-within{border-color:var(--primary);box-shadow:0 0 0 4px rgba(226,150,95,.3)}
-.bt--uc{border-color:#4A3423;background:radial-gradient(120% 120% at 0% 100%,#3A2716,var(--surface) 70%)}
-.bt--uc .bt__ic{background:linear-gradient(140deg,#F3C07E,var(--primary));color:var(--on-primary)}
-.bt--pay{grid-column:1/-1;display:flex;flex-wrap:wrap;align-items:center;gap:10px 12px;padding:12px 14px}
-.bt--pay .bt__ic{margin:0;width:34px;height:34px;border-radius:11px}
-.bt--pay p{display:grid;flex:1;min-width:150px}
-.bt--pay b{font-size:14px;line-height:21px}
-.bt--pay small{color:var(--muted);font-size:12.5px;line-height:18px}
-.bt__pms{display:flex;gap:6px;list-style:none;margin:0;padding:0}
 .bt__pm{display:grid;place-items:center;width:38px;height:38px;border-radius:11px;background:var(--sunk);border:1px solid var(--line-2);color:var(--ink-2)}
 .bt__pm svg{width:21px;height:21px}
 .bt__pm.is-wallet,.bt__pm.is-card{color:var(--primary)}
-@media (hover:hover){a.bt:hover{border-color:var(--line-2)}}
 
 /* ---- home: Marquee of prices ---- */
 .tape{--gap:10px;display:flex;gap:var(--gap);margin:16px -16px 0;padding:4px 0;overflow:hidden;
@@ -1471,7 +1454,7 @@ a.bt:active{transform:scale(.98)}
   box-shadow:0 18px 36px -24px rgba(0,0,0,.9)}
 .ghero>*:not(.fx-dots){position:relative;z-index:1}
 .ghero__t{min-width:0;flex:1}
-[dir=rtl] .ghero h1,[dir=rtl] .tile__name,[dir=rtl] .bt__v{text-align:right}
+[dir=rtl] .ghero h1,[dir=rtl] .tile__name{text-align:right}
 .ghero h1{font-size:25px;line-height:36px;overflow-wrap:anywhere}
 .ghero__from{margin-top:2px;color:var(--ink-2);font-size:14px;line-height:22px}
 .ghero__from .num{color:var(--primary);font-size:14px}
@@ -1697,15 +1680,11 @@ a.bt:active{transform:scale(.98)}
   .tiles--home{grid-template-columns:repeat(4,minmax(0,1fr))}
 }
 @media (min-width:960px){
-  .bento{grid-template-columns:minmax(0,2.1fr) minmax(0,1fr) minmax(0,1fr);grid-template-rows:1fr auto;gap:14px}
-  .bt--main{grid-column:1;grid-row:1/span 2;padding:40px 40px 36px;align-content:center}
+  .bento{grid-template-columns:1fr}
+  .bt--main{padding:44px 48px 40px;align-content:center}
   .bt__h{font-size:48px;line-height:70px}
   .bt__sub{font-size:17px;line-height:28px;max-width:520px}
   .bt--main .search{margin-top:26px;max-width:560px}
-  .bt{padding:22px 20px 18px;align-content:start}
-  .bt__v{font-size:21px;line-height:30px}
-  .bt__v.num{font-size:26px;line-height:34px}
-  .bt--pay{grid-column:2/span 2;grid-row:2;padding:16px 20px}
   .tape{margin:22px 0 0}
   .tiles{gap:16px}
   .tiles--home{grid-template-columns:repeat(6,minmax(0,1fr))}

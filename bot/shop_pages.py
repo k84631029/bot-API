@@ -526,7 +526,6 @@ def pack_face(p: dict, mode: str = "auto") -> tuple[str, str]:
 
 
 # -- pages ----------------------------------------------------------------------------------
-HOME_PACKS = 8  # packs shown per game on the home page; the rest are on the game's page
 
 _NO_MATCH = ('<div class="empty" data-search-empty hidden>' + icon("search") +
              '<p>ما لقينا لعبة أو باقة بهذا الاسم. جرّب اسم اللعبة بالعربي أو بالإنجليزي</p></div>')
@@ -535,33 +534,6 @@ _NO_MATCH = ('<div class="empty" data-search-empty hidden>' + icon("search") +
 def _search(placeholder: str) -> str:
     return (f'<label class="search">{icon("search")}<span class="sr">بحث</span>'
             f'<input type="search" placeholder="{placeholder}" data-search-input autocomplete="off" enterkeyhint="search"></label>')
-
-
-def _ticket(p: dict, money, mode: str = "auto") -> str:
-    """A pack as a small ticket that opens it on the game's page, picked."""
-    amount, unit = pack_face(p, mode)
-    prefix = "من " if p["qty_kind"] != "one" else ""
-    top = (f'<b class="tk__amt" dir="ltr">{esc(amount)}</b><small class="tk__unit" dir="auto">{esc(unit)}</small>'
-           if amount else f'<b class="tk__name" dir="auto">{esc(unit)}</b>')
-    return (f'<a class="tk" href="/i/{p["id"]}" role="listitem">{FX_SPOT}{top}'
-            f'<span class="tk__price">{prefix}{esc(money(p["price"]))}</span></a>')
-
-
-def _shelf(cat: dict, money) -> str:
-    """A game with its first packs in a row (the owner's order), so a pack is one tap from the home page."""
-    products = cat["products"]
-    shown = products[:HOME_PACKS]
-    tickets = "".join(_ticket(p, money, cat.get("name_mode", "auto")) for p in shown)
-    if len(products) > len(shown):
-        tickets += (f'<a class="tk tk--more" href="/c/{cat["key"]}" role="listitem">'
-                    f'<b dir="ltr">+{len(products) - len(shown)}</b><small>{more_word(len(products) - len(shown))}</small></a>')
-    words = " ".join([cat["name"]] + [p["name"] for p in products])
-    return (f'<li><div class="shelf" data-search="{esc(words)}">'
-            f'<a class="shelf__head" href="/c/{cat["key"]}">{app_icon(cat, "app-ic--sm")}'
-            f'<span class="shelf__t"><b dir="auto">{esc(cat["name"])}</b>'
-            f'<small>تبدأ من <bdi class="num" dir="rtl">{esc(money(cat["from_price"]))}</bdi></small></span>'
-            f'<span class="shelf__all">كل الباقات{icon("chevron", "flip")}</span></a>'
-            f'<div class="shelf__row" role="list" aria-label="باقات {esc(cat["name"])}">{tickets}</div></div></li>')
 
 
 # «كذا يوصلك الشحن», on the PUBG game page only: a 3D phone (WebGL, /s/phone3d.js) plays the
@@ -655,84 +627,18 @@ def _howto(cat: dict, pick: dict, money, flow: dict | None = None) -> str:
   </section>"""
 
 
-TAPE_MAX = 18  # packs on the home page's running tape
-
-
-def _tape(cats: list[dict], money) -> str:
-    """Marquee (Magic UI): the games' first packs and their prices, one game after another, running
-    sideways; a pointer or a focus stops it. The second run is a copy for the loop, hidden from
-    screen readers and the keyboard."""
-    rows = [c["products"][:3] for c in cats]
-    picked = []
-    for i in range(3):
-        picked += [(c, r[i]) for c, r in zip(cats, rows) if len(r) > i]
-    picked = picked[:TAPE_MAX]
-    if len(picked) < 3:
-        return ""
-
-    def run(copy: bool) -> str:
-        tab = ' tabindex="-1"' if copy else ""
-        items = "".join(
-            f'<a class="tape__it" href="/i/{p["id"]}"{tab}>{app_icon(c, "app-ic--xs")}'
-            f'<b dir="auto">{esc(p["name"])}</b><bdi class="num" dir="rtl">{esc(money(p["price"]))}</bdi></a>'
-            for c, p in picked)
-        hidden = ' aria-hidden="true"' if copy else ""
-        return f'<div class="tape__run"{hidden}>{items}</div>'
-    return (f'<div class="tape" style="--dur:{len(picked) * 3.2:.0f}s" data-search-hide '
-            f'role="region" aria-label="أسعار الباقات">{run(False)}{run(True)}</div>')
-
-
-def _bento(ctx: dict, cats: list[dict]) -> str:
-    """The top of the home page, as a Bento Grid (Magic UI): the search in the big cell; the wallet,
-    the UC codes (a Border Beam runs round it) and the ways to pay in the small ones."""
-    user = ctx.get("user")
-    greet = f"أهلاً {esc(user['name'])}" if user and user.get("name") else f"أهلاً بك في {esc(ctx['store'])}"
-    main = f"""<div class="bt bt--main">{FX_DOTS}<i class="bt__glow" aria-hidden="true"></i>
-    <p class="bt__hi" dir="auto">{greet}</p>
-    <h1 class="bt__h">اشحن لعبتك في ثواني</h1>
-    <p class="bt__sub">اختر الباقة، اكتب الآيدي، وادفع بمدى أو Apple Pay أو من رصيدك</p>
-    {_search("ابحث عن لعبة أو باقة") if cats else ""}</div>"""
-    if user:
-        wallet = (f'<a class="bt bt--wallet fx-card" href="/wallet">{FX_SPOT}<span class="bt__ic">{icon("wallet")}</span>'
-                  f'<span class="bt__k">رصيدك</span><b class="bt__v num bal" data-ticker>{esc(user["balance_text"])}</b>'
-                  f'<span class="bt__go">اشحن رصيدك{icon("chevron", "flip")}</span></a>')
-    else:
-        wallet = (f'<a class="bt bt--wallet fx-card" href="/login">{FX_SPOT}<span class="bt__ic">{icon("user")}</span>'
-                  f'<span class="bt__k">حسابك</span><b class="bt__v">ادخل بتيليجرام</b>'
-                  f'<span class="bt__go">رصيدك وطلباتك في مكان واحد{icon("chevron", "flip")}</span></a>')
-    if ctx.get("redeem_on"):
-        side = (f'<a class="bt bt--uc fx-card" href="/redeem">{FX_BEAM}{FX_SPOT}<span class="bt__ic">{icon("ticket")}</span>'
-                f'<span class="bt__k">عندك كود UC؟</span><b class="bt__v">اشحنه على حسابك</b>'
-                f'<span class="bt__go">خلال ثواني{icon("chevron", "flip")}</span></a>')
-    else:
-        side = (f'<a class="bt bt--orders fx-card" href="/orders">{FX_SPOT}<span class="bt__ic">{icon("box")}</span>'
-                f'<span class="bt__k">طلباتك</span><b class="bt__v">تابعها هنا</b>'
-                f'<span class="bt__go">وإيصال لكل طلب{icon("chevron", "flip")}</span></a>')
-    pays = "".join(f'<li title="{esc(name)}"><span class="bt__pm is-{key}">{svg}</span><span class="sr">{name}</span></li>'
-                   for name, key, svg in PAY_METHODS)
-    pay = (f'<div class="bt bt--pay"><span class="bt__ic">{icon("lock")}</span>'
-           f'<p><b>ادفع بالطريقة اللي تناسبك</b><small>البطاقات عن طريق بوابة <bdi dir="ltr">EdfaPay</bdi></small></p>'
-           f'<ul class="bt__pms" role="list" aria-label="طرق الدفع">{pays}</ul></div>')
-    return f'<section class="bento fx-blur" aria-label="ابدأ من هنا">{main}{wallet}{side}{pay}</section>'
-
-
 def home(ctx: dict, cats: list[dict], money) -> str:
+    """The home page: the games, the first one big (more sections to come)."""
     cats = [c for c in cats if c["products"]]
-    top = _bento(ctx, cats)
     if not cats:
-        body = (f'<div class="wrap home">{top}'
+        body = ('<div class="wrap home"><h1 class="page__title">الألعاب</h1>'
                 f'<div class="empty">{icon("box")}<p>ما فيه منتجات معروضة حالياً. ارجع قريب</p></div></div>')
         return shell(ctx, "", body, "home", foot="big")
     tiles = "".join(_tile(c, money, big=(i == 0 and len(cats) > 2)) for i, c in enumerate(cats))
     body = f"""
-<div class="wrap home">
-  {top}
-  {_tape(cats, money)}
-  <section class="sec">{_head("الألعاب", "/games")}
-    <ul class="tiles tiles--home" role="list" data-searchable>{tiles}</ul></section>
-  <section class="sec">{_head("الباقات والأسعار")}
-    <ul class="shelves" role="list" data-searchable>{"".join(_shelf(c, money) for c in cats)}</ul></section>
-  {_NO_MATCH}
+<div class="wrap home rise">
+  <h1 class="page__title">الألعاب</h1>
+  <ul class="tiles tiles--home" role="list">{tiles}</ul>
 </div>"""
     return shell(ctx, "", body, "home", foot="big")
 
