@@ -1612,6 +1612,86 @@ a.bt:active{transform:scale(.98)}
 }
 .confetti{position:fixed;inset:0;width:100%;height:100%;pointer-events:none;z-index:90}
 
+/* ---- حاسبة معركة الشعبية: two sides across a VS, the winner with the beam ---- */
+.vs-page{max-width:560px}
+.vs-head{position:relative;overflow:hidden;display:flex;align-items:center;gap:14px;margin-bottom:16px;padding:18px;border-radius:22px;
+  border:1px solid var(--line-2);background:radial-gradient(130% 130% at 100% 0%,#43301F 0%,#271D16 50%,var(--surface) 100%)}
+.vs-head>*:not(.fx-dots){position:relative;z-index:1}
+.vs-head__ic{display:grid;place-items:center;flex:none;width:52px;height:52px;border-radius:16px;
+  background:linear-gradient(140deg,#F3C07E,var(--primary));color:var(--on-primary);box-shadow:0 0 0 6px var(--primary-tint)}
+.vs-head__ic .ic{width:28px;height:28px}
+.vs-head .page__title{margin:0;font-size:24px;line-height:34px}
+.vs-head p{color:var(--ink-2);font-size:14px;line-height:22px}
+.vs-modes{border:0;margin:0 0 14px;padding:4px;min-width:0}
+.vs-modes label{position:relative;cursor:pointer}
+.vs-modes label>span{display:flex;align-items:center;justify-content:center;gap:6px;height:42px;border-radius:12px;color:var(--ink-2);
+  font:600 14.5px/1 var(--f-text);transition:background-color .15s,color .15s}
+.vs-modes .ic{width:18px;height:18px}
+.vs-modes input:checked+span{background:var(--primary);color:var(--on-primary)}
+.vs-modes input:focus-visible+span{outline:2.5px solid var(--primary);outline-offset:2px}
+.vs-arena{position:relative;display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.vs-side{--bw:1px;position:relative;isolation:isolate;display:grid;align-content:start;gap:10px;min-width:0;padding:14px 12px 14px;
+  border-radius:20px;background:var(--surface);border:1px solid var(--line);transition:opacity .2s,border-color .2s}
+.vs-side>.fx-beam{display:none}
+.vs-side.is-win{border-color:color-mix(in srgb,var(--primary) 55%,var(--line));background:radial-gradient(120% 90% at 50% 0%,#3A2716,var(--surface) 70%)}
+.vs-side.is-win>.fx-beam{display:block}
+.vs-side.is-lose{opacity:.78}
+.vs-side__who{justify-self:start;padding:3px 10px;border-radius:var(--r-pill);background:var(--sunk);color:var(--ink-2);font:600 12.5px/18px var(--f-text)}
+.vs-side--opp .vs-side__who{justify-self:end}
+.vs-side.is-win .vs-side__who{background:var(--primary);color:var(--on-primary)}
+.vs-in{display:grid;gap:6px}
+.vs-in span{color:var(--muted);font-size:12.5px;line-height:18px}
+.vs-in input{width:100%;height:52px;padding:0 10px;border-radius:14px;border:1.5px solid var(--line-2);background:var(--bg);color:var(--ink);
+  font:700 20px/1 var(--f-num);font-variant-numeric:tabular-nums;text-align:center;transition:border-color .15s,box-shadow .15s}
+.vs-in input:focus{outline:none;border-color:var(--primary);box-shadow:0 0 0 4px var(--primary-tint)}
+.vs-out{display:grid;gap:6px;padding-top:10px;border-top:1.5px dashed var(--line-2)}
+.vs-pts{color:var(--muted);font-size:13px;line-height:20px}
+.vs-pts b{color:var(--ink-2);font-size:15px}
+.vs-res{display:grid}
+.vs-res small{color:var(--muted);font-size:12px;line-height:18px}
+.vs-res b{font:700 34px/42px var(--f-head);color:var(--ink)}
+.vs-side.is-win .vs-res b{color:var(--primary)}
+.vs-badge{position:absolute;top:50%;left:50%;z-index:4;display:grid;place-items:center;width:44px;height:44px;margin:-22px 0 0 -22px;
+  border-radius:50%;background:var(--bg);border:1.5px solid var(--line-2);color:var(--primary);font:700 14px/1 var(--f-head);letter-spacing:.04em;
+  box-shadow:0 0 0 5px var(--bg)}
+.vs-verdict{display:flex;align-items:center;gap:12px;margin-top:12px;padding:14px 16px;border-radius:18px;border:1px solid var(--line);background:var(--surface)}
+.vs-verdict[hidden]{display:none}
+.vs-verdict__ic{display:grid;place-items:center;flex:none;width:40px;height:40px;border-radius:50%}
+.vs-verdict__ic .ic{width:22px;height:22px;stroke-width:2.4}
+.vs-verdict p{display:grid}
+.vs-verdict b{font:700 18px/26px var(--f-head)}
+.vs-verdict span{color:var(--ink-2);font-size:14px;line-height:22px}
+.vs-verdict.is-win{border-color:color-mix(in srgb,var(--ok) 40%,var(--line))}
+.vs-verdict.is-win .vs-verdict__ic{background:var(--ok-bg);color:var(--ok)}
+.vs-verdict.is-win b{color:var(--ok)}
+.vs-verdict.is-lose .vs-verdict__ic{background:var(--bad-bg);color:var(--bad)}
+.vs-verdict.is-lose b{color:var(--bad)}
+.vs-go{margin-top:14px}
+.vs-page.is-live .vs-go{display:none}
+.vs-share{margin-top:10px}
+.vs-share[hidden]{display:none}
+.vs-tiers{margin-top:18px}
+.vs-tiers__in{padding:0 16px 16px}
+.vs-table{width:100%;border-collapse:collapse;font-size:14px;line-height:22px}
+.vs-table[hidden]{display:none}
+.vs-table th{padding:8px 10px;background:var(--sunk);color:var(--muted);font-weight:600;text-align:start}
+.vs-table th:first-child{border-start-start-radius:10px;border-end-start-radius:10px}
+.vs-table th:last-child{border-start-end-radius:10px;border-end-end-radius:10px;text-align:end}
+.vs-table td{padding:8px 10px;border-bottom:1px solid var(--line)}
+.vs-table td:last-child{text-align:end;color:var(--primary);font-weight:700}
+.vs-table tr.is-hit td{background:var(--primary-tint)}
+.vs-rule{margin-top:10px;color:var(--muted);font-size:13px;line-height:20px}
+.dw-feature--vs{border-style:solid}
+@media (min-width:960px){
+  .vs-head{padding:24px 26px}
+  .vs-head .page__title{font-size:30px;line-height:42px}
+  .vs-arena{gap:20px}
+  .vs-side{padding:20px 18px}
+  .vs-in input{height:58px;font-size:24px}
+  .vs-res b{font-size:42px;line-height:52px}
+  .vs-badge{width:54px;height:54px;margin:-27px 0 0 -27px;font-size:16px}
+}
+
 /* wider screens */
 @media (min-width:600px){
   .tiles--home{grid-template-columns:repeat(4,minmax(0,1fr))}
@@ -2651,6 +2731,65 @@ APP_JS = r"""
       if (age < 2.2) requestAnimationFrame(frame); else c.remove();
     };
     requestAnimationFrame(frame);
+  }
+
+  // حاسبة معركة الشعبية: the result as you type, from the tables the page carries (battle.py)
+  var vs = document.querySelector("[data-battle]");
+  if (vs) {
+    var vsT = JSON.parse(vs.getAttribute("data-tiers") || "{}"), vsM = JSON.parse(vs.getAttribute("data-modes") || "{}");
+    var vsForm = vs.querySelector("[data-vs]"), vsA = vs.querySelector("[data-vs-a]"), vsB = vs.querySelector("[data-vs-b]");
+    var vsQ = function (n) { return vs.querySelector("[data-vs-" + n + "]"); };
+    var vsDigits = function (v) {
+      return String(v || "").replace(/[\u0660-\u0669]/g, function (d) { return d.charCodeAt(0) - 1632; })
+        .replace(/[\u06F0-\u06F9]/g, function (d) { return d.charCodeAt(0) - 1776; })
+        .replace(/[^0-9]/g, "").replace(/^0+(?=[0-9])/, "").slice(0, 12);
+    };
+    var vsGroup = function (d) { return d.replace(/\B(?=(\d{3})+(?!\d))/g, ","); };
+    var vsPts = function (n, rows) {
+      for (var i = 0; i < rows.length; i++) if (rows[i][0] <= n && (rows[i][1] === null || n <= rows[i][1])) return rows[i][2];
+      return 0;
+    };
+    var vsShow = function (x) { return x % 1 === 0 ? String(x) : x.toFixed(1); };
+    var vsDraw = function () {
+      var m = (vsForm.querySelector("input[name=m]:checked") || {}).value || "i", L = vsM[m] || vsM.i;
+      vsQ("me-side").textContent = L.meSide; vsQ("opp-side").textContent = L.oppSide;
+      vsQ("me-ask").textContent = L.me; vsQ("opp-ask").textContent = L.opp;
+      vs.querySelectorAll("[data-vs-res-label]").forEach(function (el) { el.textContent = L.res; });
+      vs.querySelectorAll("[data-vs-table]").forEach(function (t) { t.hidden = (t.getAttribute("data-vs-table") === "t") !== (m === "t"); });
+      var a = vsDigits(vsA.value), b = vsDigits(vsB.value);
+      if (vsA.value !== vsGroup(a)) vsA.value = vsGroup(a);
+      if (vsB.value !== vsGroup(b)) vsB.value = vsGroup(b);
+      var me = vs.querySelector(".vs-side--me"), op = vs.querySelector(".vs-side--opp"), verdict = vsQ("verdict"), share = vsQ("share");
+      vs.querySelectorAll(".vs-table tr.is-hit").forEach(function (r) { r.classList.remove("is-hit"); });
+      if (!a || !b) {
+        ["me-pts", "opp-pts", "me-res", "opp-res"].forEach(function (n) { vsQ(n).textContent = "—"; });
+        me.className = "vs-side vs-side--me"; op.className = "vs-side vs-side--opp";
+        verdict.hidden = true; share.hidden = true;
+        if (history.replaceState) history.replaceState(null, "", "/battle" + (m !== "i" ? "?m=" + m : ""));
+        return;
+      }
+      var my = +a, opp = +b, rows = vsT[m] || vsT.i, mp = vsPts(my, rows), oq = vsPts(opp, rows), win = my > opp;
+      var mr = win ? mp + oq / 2 : mp / 2, orr = win ? oq / 2 : oq + mp / 2;
+      vsQ("me-pts").textContent = mp; vsQ("opp-pts").textContent = oq;
+      vsQ("me-res").textContent = vsShow(mr); vsQ("opp-res").textContent = vsShow(orr);
+      me.className = "vs-side vs-side--me " + (win ? "is-win" : "is-lose");
+      op.className = "vs-side vs-side--opp " + (win ? "is-lose" : "is-win");
+      verdict.hidden = false; verdict.className = "vs-verdict " + (win ? "is-win" : "is-lose");
+      vsQ("word").textContent = win ? "فوز" : "خسارة"; vsQ("note").textContent = win ? L.win : L.lose;
+      var ic = verdict.querySelector(".vs-verdict__ic");
+      if (ic) ic.innerHTML = win ? '<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg>'
+        : '<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>';
+      var table = vs.querySelector('[data-vs-table="' + (m === "t" ? "t" : "i") + '"]');
+      if (table) rows.forEach(function (r, i) { if (r[2] === mp && table.tBodies[0].rows[i]) table.tBodies[0].rows[i].classList.add("is-hit"); });
+      var link = "/battle?m=" + m + "&a=" + a + "&b=" + b;
+      share.hidden = false; share.setAttribute("data-copy", location.origin + link);
+      if (history.replaceState) history.replaceState(null, "", link);
+    };
+    vs.classList.add("is-live");
+    vsForm.addEventListener("input", vsDraw);
+    vsForm.addEventListener("change", vsDraw);
+    vsForm.addEventListener("submit", function (e) { e.preventDefault(); vsDraw(); });
+    vsDraw();
   }
 
   // Magic Card (Magic UI, ported): the copper ring and light follow a mouse over a card

@@ -426,6 +426,18 @@ class PolicyShop(_Shop):
         self.html(P.policy(ctx, kind, facts))
 
 
+class BattlePage(_Shop):
+    """/battle: حاسبة معركة الشعبية, open to everyone. ?m=i|t|h&a=…&b=… opens it with a result."""
+    async def get(self) -> None:
+        if self.limited("pages"):
+            return
+        from . import battle as B
+
+        mode = B.mode_of(self.get_query_argument("m", "i"))
+        my, opp = B.clean(self.get_query_argument("a", "")), B.clean(self.get_query_argument("b", ""))
+        self.html(P.battle(self.ctx(), mode, my, opp))
+
+
 class MePhoto(_Shop):
     """/me/photo: the signed-in customer's own Telegram photo (no one else's), kept by the browser."""
     async def get(self) -> None:
@@ -898,6 +910,7 @@ def shop_routes(shop: ShopService) -> list:
         (r"/security/?", SecurityPage, kw),
         (r"/support/?", SupportPage, kw),
         (r"/me/photo", MePhoto, kw),
+        (r"/battle/?", BattlePage, kw),
         (r"/(terms|refund|privacy)/?", PolicyShop, kw),
         (r"/api/sessions", SessionsApi, kw),
         (r"/ids/?", IdsPage, kw),

@@ -64,6 +64,11 @@ _ICONS = {
     "search": '<circle cx="10" cy="10" r="7"/><path d="M21 21l-6-6"/>',
     "bag": '<path d="M6.33 8h11.34a2 2 0 0 1 1.98 2.3l-1.26 8.16A3 3 0 0 1 15.43 21H8.57a3 3 0 0 1-2.96-2.54L4.35 10.3A2 2 0 0 1 6.33 8z"/><path d="M9 11V6a3 3 0 0 1 6 0v5"/>',
     "user": '<circle cx="12" cy="7" r="4"/><path d="M6 21v-2a4 4 0 0 1 4-4h4a4 4 0 0 1 4 4v2"/>',
+    # swords and users: Lucide (ISC License)
+    "swords": '<path d="M14.5 17.5 3 6V3h3l11.5 11.5"/><path d="m13 19 6-6M16 16l4 4M19 21l2-2"/>'
+              '<path d="M14.5 6.5 18 3h3v3l-3.5 3.5"/><path d="m5 14 4 4M7 17l-3 3M3 19l2 2"/>',
+    "users": '<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/>'
+             '<path d="M22 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75"/>',
     "box": '<path d="M12 3l8 4.5v9L12 21l-8-4.5v-9L12 3"/><path d="M12 12l8-4.5M12 12v9M12 12L4 7.5"/>',
     "wallet": '<path d="M17 8V5a1 1 0 0 0-1-1H6a2 2 0 0 0 0 4h12a1 1 0 0 1 1 1v3m0 4v3a1 1 0 0 1-1 1H6a2 2 0 0 1-2-2V6"/><path d="M20 12v4h-4a2 2 0 0 1 0-4h4"/>',
     "bolt": '<path d="M13 3v7h6l-8 11v-7H5l8-11"/>',
@@ -304,6 +309,7 @@ def shell(ctx: dict, title: str, body: str, tab: str = "", extra_class: str = ""
     topnav = "".join([
         top_link("home", "/", "الرئيسية"), top_link("games", "/games", "الألعاب"),
         top_link("redeem", "/redeem", "شحن أكواد") if ctx.get("redeem_on") else "",
+        top_link("battle", "/battle", "حاسبة المعركة"),
         top_link("orders", "/orders", "طلباتي"),
         top_link("account", "/account" if user else "/login", "حسابي"),
     ])
@@ -397,6 +403,9 @@ def _drawer(ctx: dict) -> str:
     feature = (f'<a class="dw-feature" href="/redeem"><span class="dw-feature__ic" aria-hidden="true">{icon("ticket")}</span>'
                '<span class="dw-feature__t"><b>شحن أكواد UC</b><small>عندك كود؟ اشحنه على حسابك خلال ثواني</small></span>'
                f'{icon("chevron", "flip")}</a>') if ctx.get("redeem_on") else ""
+    feature += (f'<a class="dw-feature dw-feature--vs" href="/battle"><span class="dw-feature__ic" aria-hidden="true">{icon("swords")}</span>'
+                '<span class="dw-feature__t"><b>حاسبة معركة الشعبية</b><small>الفردية والفريق والمنزل</small></span>'
+                f'{icon("chevron", "flip")}</a>')
     games_sec = (f'<section class="dw-sec"><h2>ألعابنا</h2><ul class="dw-games" role="list">{games}</ul>'
                  f'<a class="dw-more" href="/games">كل الألعاب{icon("chevron", "flip")}</a></section>') if games else ""
     groups = ""
@@ -2080,6 +2089,71 @@ def policy(ctx: dict, kind: str, facts) -> str:
     <a class="btn btn--primary" href="/support">الدعم</a></aside>
 </div><nav class="pol__side" aria-label="المحتويات"><b>المحتويات</b><ol>{toc}</ol></nav></div></div>"""
     return shell(ctx, title, body, "account", desc=f"{title} في {ctx['store']}")
+
+
+def battle(ctx: dict, mode, my: int | None, opp: int | None) -> str:
+    """/battle: حاسبة معركة الشعبية. Two sides face each other across a VS; the result shows on each
+    side as you type (app.js), the winner's side with the Border Beam round it. Opened with the
+    numbers in its link (/battle?m=i&a=300000&b=100000), the result is in the page already."""
+    from . import battle as B
+
+    res = B.fight(my, opp, mode) if my is not None and opp is not None else None
+    modes = "".join(
+        f'<label><input class="sr" type="radio" name="m" value="{m.key}"{" checked" if m.key == mode.key else ""}>'
+        f'<span>{icon(m.icon)}{m.tab}</span></label>' for m in B.MODES.values())
+    labels = {m.key: {"title": m.title, "me": m.me, "opp": m.opp, "meSide": m.me_side, "oppSide": m.opp_side,
+                      "res": m.result, "win": m.win_note, "lose": m.lose_note} for m in B.MODES.values()}
+    import json
+    data = json.dumps(labels, ensure_ascii=False, separators=(",", ":"))
+
+    def side(key: str, who: str, ask: str, value: int | None, pts: str, out: str, state: str) -> str:
+        letter = "a" if key == "me" else "b"
+        return f"""<section class="vs-side vs-side--{key}{state}" aria-label="{who}">{FX_BEAM}
+        <span class="vs-side__who" data-vs-{key}-side>{who}</span>
+        <label class="vs-in"><span data-vs-{key}-ask>{ask}</span>
+          <input name="{letter}" type="text" inputmode="numeric" autocomplete="off" maxlength="16" dir="ltr" placeholder="0"
+            value="{B.group(value) if value is not None else ""}" data-vs-{letter}></label>
+        <div class="vs-out"><span class="vs-pts"><b class="num" data-vs-{key}-pts>{pts}</b> نقطة</span>
+          <span class="vs-res"><small data-vs-res-label>{mode.result}</small><b class="num" data-vs-{key}-res>{out}</b></span></div>
+      </section>"""
+    if res:
+        me_state, opp_state = (" is-win", " is-lose") if res.win else (" is-lose", " is-win")
+        me = side("me", mode.me_side, mode.me, my, str(res.my_points), B.show(res.my_result), me_state)
+        op = side("opp", mode.opp_side, mode.opp, opp, str(res.opp_points), B.show(res.opp_result), opp_state)
+        word, note = ("فوز", mode.win_note) if res.win else ("خسارة", mode.lose_note)
+        verdict = (f'<div class="vs-verdict {"is-win" if res.win else "is-lose"}" data-vs-verdict aria-live="polite">'
+                   f'<span class="vs-verdict__ic">{icon("check" if res.win else "x")}</span>'
+                   f'<p><b data-vs-word>{word}</b><span data-vs-note>{note}</span></p></div>')
+    else:
+        me = side("me", mode.me_side, mode.me, my, "—", "—", "")
+        op = side("opp", mode.opp_side, mode.opp, opp, "—", "—", "")
+        verdict = (f'<div class="vs-verdict" data-vs-verdict aria-live="polite" hidden>'
+                   f'<span class="vs-verdict__ic">{icon("check")}</span><p><b data-vs-word></b><span data-vs-note></span></p></div>')
+
+    def table(key: str, title: str, tiers: tuple, word: str) -> str:
+        rows = "".join(f'<tr><td class="num">{B.group(lo)} – {B.group(hi) if hi != B.INF else "وفوق"}</td>'
+                       f'<td class="num">{p}</td></tr>' for lo, hi, p in tiers)
+        on = "" if (key == "t") == (mode.key == "t") else " hidden"
+        return (f'<table class="vs-table" data-vs-table="{key}"{on}><caption class="sr">{title}</caption>'
+                f'<thead><tr><th>{word}</th><th>النقاط</th></tr></thead><tbody>{rows}</tbody></table>')
+    link = f"/battle?m={mode.key}&a={my}&b={opp}" if res else "/battle"
+    body = f"""
+<div class="wrap page vs-page rise" data-battle data-tiers='{B.tiers_json()}' data-modes='{esc(data)}'>
+  <header class="vs-head">{FX_DOTS}<span class="vs-head__ic">{icon("swords")}</span>
+    <div><h1 class="page__title">حاسبة معركة الشعبية</h1><p>اكتب الشعبية، والنتيجة تطلع على طول</p></div></header>
+  <form class="vs" method="get" action="/battle" data-vs>
+    <fieldset class="seg seg--3 vs-modes"><legend class="sr">نوع المعركة</legend>{modes}</fieldset>
+    <div class="vs-arena">{me}<span class="vs-badge" aria-hidden="true">VS</span>{op}</div>
+    {verdict}
+    <button class="btn btn--primary btn--block vs-go" type="submit">{icon("swords")}احسب</button>
+    <button class="btn btn--ghost btn--block vs-share" type="button" data-copy="{esc(link)}" data-vs-share{"" if res else " hidden"}>{icon("copy")}انسخ رابط النتيجة</button>
+  </form>
+  <details class="faq vs-tiers"><summary>جدول النقاط{icon("chevron", "faq__go")}</summary>
+    <div class="vs-tiers__in">{table("i", "جدول الفردية والمنزل", B.SOLO, "الشعبية")}{table("t", "جدول الفريق", B.TEAM, "مجموع الدعم")}
+      <p class="vs-rule">التعادل يُحسب خسارة. والمنزل يُحسب مثل الفردية.</p></div></details>
+</div>"""
+    return shell(ctx, "حاسبة معركة الشعبية", body, "battle",
+                 desc="احسب نتيجة معركة الشعبية: الفردية والفريق والمنزل")
 
 
 TRANSFER_STATES = {"pending": ("بانتظار موافقة المتجر", "wait"), "approved": ("وصل", "ok"),
