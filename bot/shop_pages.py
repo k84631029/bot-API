@@ -811,10 +811,12 @@ def _gcard(p: dict, money, checked: bool, mode: str = "auto", size: str = "m", i
             + (f' data-idat="{id_at}"' if id_at >= 0 else ""))
     face_num, _ = split_amount(p["name"])
     image = p.get("image", "")
+    face = bool(amount) and not image.startswith("/img/p")  # «325» with «UC» under it, in the tile
     if image.startswith("/img/p"):  # the owner's picture for this pack: the whole name goes under it
         tile = f'<img class="gcard__img" src="{esc(image)}" alt="" loading="lazy" decoding="async">'
     elif face_num:
-        tile = f'<span class="gcard__num" dir="ltr">{esc(face_num)}</span>'
+        tile = (f'<span class="gcard__num" dir="ltr">{esc(face_num)}</span>'
+                + (f'<span class="gcard__unit" dir="auto">{esc(unit)}</span>' if face and unit else ""))
     else:
         tile = f'<span class="gcard__coin" aria-hidden="true">{icon("coin")}</span>'
     name = p["name"] if image or not amount else unit
@@ -823,11 +825,12 @@ def _gcard(p: dict, money, checked: bool, mode: str = "auto", size: str = "m", i
     off = (f'<span class="gcard__off" dir="ltr">−{round((was - p["price"]) / was * 100)}%</span>' if was else "")
     old = (f'<s class="gcard__was"><span class="sr">بدل </span><bdi dir="rtl">{esc(money(was))}</bdi></s>' if was else "")
     wrap = " gcard--wrap" if is_own_id(p["id"]) else ""  # the owner's products: long names, shown whole
-    return (f'<div class="pack-slot pack-slot--card"><label class="gcard gcard--{size}{wrap}">{FX_BEAM}{FX_SPOT}'
+    row = "" if face and face_num else f'<span class="gcard__row"><span class="gcard__name" dir="auto">{esc(name)}</span></span>'
+    return (f'<div class="pack-slot pack-slot--card"><label class="gcard gcard--{size}{wrap}{" gcard--face" if face and face_num else ""}">'
+            f'{FX_BEAM}{FX_SPOT}'
             f'<input type="radio" name="pid" value="{p["id"]}" {data}{" checked" if checked else ""}>{off}'
             f'<span class="gcard__tile">{tile}'
-            f'<span class="gcard__tick" aria-hidden="true">{icon("check")}</span></span>'
-            f'<span class="gcard__row"><span class="gcard__name" dir="auto">{esc(name)}</span></span>'
+            f'<span class="gcard__tick" aria-hidden="true">{icon("check")}</span></span>{row}'
             f'<span class="gcard__price"><b><bdi dir="rtl">{prefix}{esc(money(p["price"]))}</bdi></b>{old}</span></label>'
             f'<button class="pack__info" type="button" data-sheet-open="{p["id"]}" aria-label="تفاصيل {esc(p["name"])}">'
             f'{icon("eye")}</button></div>')
@@ -1022,13 +1025,12 @@ def _game(ctx: dict, cat: dict, money, selected: int | None, saved: list[dict] |
     body = f"""
 <div class="wrap page{"" if in_sheet else " rise"}">
   <a class="crumb" href="/games">{icon("chevron")}كل الألعاب</a>
-  <section class="ghero">{FX_DOTS}{app_icon(cat, "app-ic--lg")}
+  <section class="ghero">{_glow(cat)}{app_icon(cat, "app-ic--hero")}
     <div class="ghero__t"><h1 dir="auto">{esc(cat["name"])}</h1>{game_rating(rating)}
-      {f'<p class="ghero__from">تبدأ من <bdi class="num" dir="rtl">{esc(money(cat["from_price"]))}</bdi></p>' if cat.get("from_price") is not None and products else ""}
-      <div class="tags">{tags}<span class="tag">{icon("box")}{packs_word(len(products))}</span></div></div>
+      <p class="ghero__meta">{tags}{f'<span class="ghero__from">تبدأ من <bdi class="num" dir="rtl">{esc(money(cat["from_price"]))}</bdi></span>' if cat.get("from_price") is not None and products else ""}</p></div>
   </section>
   <form class="buy" data-buy{' data-names="1"' if names_on else ""}{' data-in="1"' if ctx.get("user") else ""} novalidate>
-    <section class="step"><h2 class="step__t"><span class="step__n"></span>{"اختر الهيبة" if friend else "اختر الباقة"}</h2>
+    <section class="step step--packs{" step--solo" if in_sheet else ""}"><h2 class="step__t"><span class="step__n"></span>{"اختر الهيبة" if friend else "اختر الباقة"}<small class="step__count">{packs_word(len(products))}</small></h2>
       <div class="packs{" packs--cards" if cards else ""}" role="radiogroup" aria-label="الباقات">{packs}</div>{f'<div class="qty-under">{qty}</div>' if place == "packs" else ""}</section>
     {qty_step}
     {data_step}
@@ -1044,6 +1046,15 @@ def _game(ctx: dict, cat: dict, money, selected: int | None, saved: list[dict] |
 </div>
 {_SHEET}"""
     return shell(ctx, cat["name"], body, "games", desc=f"باقات {cat['name']} وأسعارها في {ctx['store']}، والدفع بمدى أو Apple Pay أو من رصيدك")
+
+
+def _glow(cat: dict) -> str:
+    """The game's own picture (or its colour), blurred, as a soft light behind its icon: each game's page
+    takes its colours without a box round its head."""
+    image = str(cat.get("image") or "")
+    safe = image.startswith(("/img/", "https://")) and not any(c in image for c in "'\"()\\ \n")
+    paint = f"background-image:url('{esc(image)}')" if safe else f"background:{color_of(cat['key'])}"
+    return f'<span class="ghero__glow{"" if safe else " ghero__glow--plain"}" aria-hidden="true" style="{paint}"></span>'
 
 
 def category(ctx: dict, cat: dict, money, saved: list[dict] | None = None, prefill: str = "",

@@ -157,7 +157,7 @@ async def test_a_game_of_gifts_sent_inside_the_game(site):
     assert "قبل لا تكمل" in sheet and "Brainrot Royale" in sheet and "ويصير مكتمل أول ما يوصلك طلبك" in sheet
     assert 'class="h3d h3d--5" data-h3d' in page and "كذا يوصلك طلبك" in page and "/s/phone3d.js?v=" in page
     cfg = json.loads(H.unescape(page.split('data-cfg="', 1)[1].split('"', 1)[0]))
-    assert cfg["flow"] == "friend" and cfg["mode"] == "Brainrot Royale" and "اختر الهيبة</h2>" in page
+    assert cfg["flow"] == "friend" and cfg["mode"] == "Brainrot Royale" and '>اختر الهيبة<small class="step__count">' in page
     assert [s[0] for s in cfg["steps"]] == ["اختر الهيبة", "اكتب بياناتك", "ادفع", "نضيفك داخل ببجي", "الطلب في الطور"]
     assert len(cfg["shots"]) == 6 and cfg["shots"][0].startswith("/s/g/1.webp?v=")  # the owner's screenshots
     assert "Brainrot Royale" in cfg["steps"][4][1] and len(cfg["notes"]) == 5 and cfg["buy"] == "اطلب الآن"

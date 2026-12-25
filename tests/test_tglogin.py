@@ -848,8 +848,10 @@ async def test_the_providers_packs_are_cards_with_the_owners_discount(env):
     from bot.catalog import category_key
     key = category_key("PUBG Global ID UC")
     page = (await site.get(f"/c/{key}")).body.decode()
-    assert 'class="packs packs--cards"' in page and '<label class="gcard gcard--m">' in page
-    assert '<span class="gcard__num" dir="ltr">60</span>' in page and "فوري" in page
+    assert 'class="packs packs--cards"' in page and '<label class="gcard gcard--m gcard--face">' in page
+    assert ('<span class="gcard__num" dir="ltr">60</span><span class="gcard__unit" dir="auto">شدة</span>' in page
+            and "فوري" in page)  # the unit under the number, in the tile
+    assert '<span class="gcard__name"' not in page.split('class="packs packs--cards"', 1)[1].split("</section>", 1)[0]
     assert "gcard__off" not in page and "gcard__was" not in page
 
     await repo.set_product_was(18, Decimal("2.42"))

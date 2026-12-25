@@ -448,6 +448,11 @@ body:has(>.sf)>main{flex:1 0 auto}
 .gcard--s .gcard__num{font-size:36px}
 .gcard--l .gcard__num{font-size:52px}
 .gcard__img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.gcard__unit{font:700 12px/16px var(--f-text);color:var(--muted);transition:color .18s}
+/* the eye and the tick sit in the tile's top corners: the number and its unit keep below them */
+.gcard--face .gcard__tile{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;padding-top:22%}
+.gcard--face .gcard__price{justify-content:center}
+.gcard:has(input:checked) .gcard__unit{color:color-mix(in srgb,var(--primary) 70%,var(--ink))}
 .gcard__coin{width:56px;height:56px;border-radius:50%;display:grid;place-items:center;color:#3A2410;
   background:radial-gradient(circle at 35% 30%,#FFD58A,var(--gold) 60%,#C77F1A);box-shadow:inset 0 -3px 0 rgba(0,0,0,.16)}
 .gcard__coin .ic{width:30px;height:30px}
@@ -487,6 +492,7 @@ body:has(>.sf)>main{flex:1 0 auto}
 .packs--cards .gcard__coin .ic{width:22px;height:22px}
 .packs--cards .gcard__row{flex-wrap:wrap;gap:2px 4px;padding-inline:3px}
 .packs--cards .gcard__name{font-size:13px;line-height:18px}
+.packs--cards .gcard__unit{font-size:11px;line-height:14px}
 .packs--cards .gcard__price{padding-inline:3px;gap:0 6px}
 .packs--cards .gcard__price b{font-size:14px;line-height:20px}
 .packs--cards .gcard__was{font-size:11px;line-height:16px}
@@ -1531,18 +1537,38 @@ h1,h2,.page__title,.head h2,.step__t{font-family:var(--f-head);font-weight:700}
 .crumb{display:inline-flex;align-items:center;gap:4px;margin-bottom:12px;color:var(--muted);font:500 14px/22px var(--f-text)}
 .crumb:hover{color:var(--primary)}
 .crumb .ic{width:18px;height:18px}
-.ghero{position:relative;overflow:hidden;display:flex;align-items:center;gap:16px;margin-bottom:26px;padding:18px;border-radius:22px;
-  background:radial-gradient(130% 130% at 100% 0%,#43301F 0%,#271D16 50%,var(--surface) 100%);border:1px solid var(--line-2);
-  box-shadow:0 18px 36px -24px rgba(0,0,0,.9)}
-.ghero>*:not(.fx-dots){position:relative;z-index:1}
+/* the game's head: no box. Its picture, blurred, glows behind its icon (each game its own colours);
+   the name, its rating, then how it arrives and its lowest price on one line */
+.ghero{position:relative;isolation:isolate;display:flex;align-items:center;gap:14px;margin:0 0 22px;padding:6px 0}
+/* the glow fades out inside its own box on every side (closest-side), so no edge ever shows; it stays
+   within the page's side padding, so the page never scrolls sideways */
+.ghero__glow{position:absolute;z-index:-1;inset-block:-30px;inset-inline-start:-16px;width:230px;background-size:cover;
+  background-position:center;filter:blur(26px) saturate(1.7);opacity:.8;pointer-events:none;
+  -webkit-mask-image:radial-gradient(closest-side,#000 30%,transparent);mask-image:radial-gradient(closest-side,#000 30%,transparent)}
+.ghero__glow--plain{filter:blur(26px);opacity:.3}  /* one flat colour (no picture): a quieter light */
 .ghero__t{min-width:0;flex:1}
 [dir=rtl] .ghero h1,[dir=rtl] .tile__name{text-align:right}
-.ghero h1{font-size:25px;line-height:36px;overflow-wrap:anywhere}
-.ghero__from{margin-top:2px;color:var(--ink-2);font-size:14px;line-height:22px}
-.ghero__from .num{color:var(--primary);font-size:14px}
-.ghero .app-ic--lg{width:84px;height:84px;border-radius:24px;box-shadow:inset 0 0 0 1px rgba(255,255,255,.16),0 12px 24px -12px rgba(0,0,0,.9)}
-.ghero .tags{margin-top:10px}
-.ghero .tag{background:rgba(21,17,14,.6);-webkit-backdrop-filter:blur(6px);backdrop-filter:blur(6px)}
+.ghero h1{font-size:21px;line-height:30px;overflow-wrap:anywhere;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;
+  line-clamp:2;overflow:hidden}
+.ghero .app-ic--hero{width:68px;height:68px;border-radius:20px;font-size:22px;
+  box-shadow:inset 0 0 0 1px rgba(255,255,255,.18),0 12px 24px -12px rgba(0,0,0,.9)}
+.ghero__meta{display:flex;flex-wrap:wrap;align-items:center;gap:2px 14px;margin-top:2px;color:var(--ink-2);font-size:13px;line-height:20px}
+.ghero .tag{height:auto;padding:0;border:0;border-radius:0;background:none;color:var(--ink-2);font:500 13px/20px var(--f-text)}
+.ghero .tag .ic{width:15px;height:15px}
+.ghero__from .num{color:var(--primary);font-weight:700}
+.ghero .grate{margin-top:0;font-size:13px;line-height:20px}
+.ghero .grate .star{width:14px;height:14px}
+.ghero .grate b{font-size:14px;line-height:20px}
+@media (min-width:600px){
+  .ghero{gap:16px;margin-bottom:26px}
+  .ghero h1{font-size:25px;line-height:34px}
+  .ghero .app-ic--hero{width:76px;height:76px;border-radius:22px}
+  .ghero__glow{width:300px;inset-inline-start:-24px}
+}
+/* the packs' step: their number at its end; the provider's games have only this step on the page, so no 1 */
+.step--packs .step__t{font-size:18px;line-height:26px;margin-bottom:12px}
+.step__count{margin-inline-start:auto;color:var(--muted);font:500 13px/20px var(--f-text)}
+.step--solo .step__n{display:none}
 .gcard{--bw:1.5px}
 .pack{--bw:1.5px}
 .gcard>.fx-beam,.pack>.fx-beam{display:none}
@@ -1879,9 +1905,10 @@ a.promo__card:focus-visible{outline:2px solid var(--primary);outline-offset:3px}
   .tiles--home{grid-template-columns:repeat(6,minmax(0,1fr))}
   .tile__name{font-size:14.5px;line-height:21px}
   .tile--big .tile__name{font-size:28px;line-height:40px}
-  .ghero{gap:24px;padding:28px 32px;margin-bottom:34px}
-  .ghero h1{font-size:36px;line-height:50px}
-  .ghero .app-ic--lg{width:108px;height:108px;border-radius:30px}
+  .ghero{gap:20px;padding:8px 0;margin-bottom:30px}
+  .ghero h1{font-size:28px;line-height:38px}
+  .ghero .app-ic--hero{width:84px;height:84px;border-radius:24px}
+  .ghero__glow{width:420px;inset-inline-start:-70px;inset-block:-40px}
 }
 """
 
