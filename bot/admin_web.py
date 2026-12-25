@@ -1209,6 +1209,9 @@ def admin_routes(admin: AdminService, with_app_css: bool = False) -> list:
     from .admin_banners import banner_routes
 
     routes += banner_routes(kw)
+    from .admin_ratings import rating_routes
+
+    routes += rating_routes(kw)
     if admin.catalog.own is not None:
         from .admin_own import own_routes
 

@@ -19,7 +19,7 @@ from ..orders import PLAYER_BLOCKED_TEXT, OrderRejectedBeforeDebit, PlayerBlocke
 from ..own import is_own_id
 from ..repo import (InsufficientFunds, TransferLimit, TransferNotAllowed, UserBanned,
                     utcnow)
-from . import owner
+from . import owner, rate
 from .common import (ACCOUNT_ROW, BTN_ACCOUNT, BTN_TRANSFER, BTN_BALANCE, BTN_LEDGER, BTN_ORDERS, BTN_PRODUCTS, BTN_TOPUP, HOME_ROW,
                      LEDGER_LABELS, STATUS_LABELS, TRANSFER_KINDS, TOPUP_BUTTON, bottom_keyboard, esc,
                      field_label, home_markup, menu_markup, menu_text, order_text, reply, site_button, site_link, svc, when)
@@ -72,6 +72,7 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     context.user_data.pop("draft", None)
     _clear_transfer(context)
     _clear_pay(context)
+    rate.clear_note(context)
     await _set_bottom_keyboard(update, s.is_owner(update.effective_user.id))
     await reply(update, menu_text(update.effective_user),
                 reply_markup=menu_markup(s.settings.support_contact, site_link(context, "shop")))
@@ -189,8 +190,8 @@ async def order_detail(update: Update, context: ContextTypes.DEFAULT_TYPE) -> No
     if order is None or order.user_hash != s.repo.user_hash(update.effective_user.id):
         await reply(update, "الطلب غير موجود.")
         return
-    await _show(update, order_text(order, s, detailed=True),
-                home_markup([InlineKeyboardButton("🔙 طلباتي", callback_data="m:ord")]))
+    await _show(update, order_text(order, s, detailed=True) + rate.rate_line(order),
+                home_markup(*rate.rate_rows(order), [InlineKeyboardButton("🔙 طلباتي", callback_data="m:ord")]))
 
 
 async def ledger(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
@@ -356,6 +357,7 @@ async def product(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         return
     await q.answer()
     _clear_transfer(context)
+    rate.clear_note(context)
     context.user_data["draft"] = {"product_id": p.id, "values": [], "qty": None,
                                   "uuid": None, "total": None}
     await _next_step(update, context, p)
@@ -450,11 +452,14 @@ async def text_input(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None
               BTN_LEDGER: ledger, BTN_TOPUP: topup, BTN_ACCOUNT: account}
     if text in routes:
         context.user_data.pop("owner_step", None)  # a menu tap cancels an owner prompt
+        rate.clear_note(context)
         await routes[text](update, context)
         return
     if await owner.handle_text(update, context):
         return
     if await transfer_text(update, context):
+        return
+    if await rate.note_text(update, context):  # the note after a low rating
         return
 
     s = svc(context)
@@ -559,8 +564,8 @@ async def confirm_order(update: Update, context: ContextTypes.DEFAULT_TYPE) -> N
         await reply(update, "الطلب منفّذ مسبقاً:\n" + order_text(order, s),
                     reply_markup=home_markup())
     elif order.status == "accept":
-        await reply(update, "✅ تم تنفيذ طلبك بنجاح\n\n" + order_text(order, s, detailed=True),
-                    reply_markup=home_markup())
+        await reply(update, "✅ تم تنفيذ طلبك بنجاح\n\n" + order_text(order, s, detailed=True)
+                    + rate.rate_line(order), reply_markup=home_markup(*rate.rate_rows(order)))
     elif order.status == "reject":
         await reply(update, "❌ الطلب انرفض، ورجع المبلغ لمحفظتك.\n\n" + order_text(order, s),
                     reply_markup=home_markup())
@@ -624,6 +629,7 @@ async def transfer_start(update: Update, context: ContextTypes.DEFAULT_TYPE) -> 
     context.user_data.pop("draft", None)
     context.user_data.pop("xfer_op", None)
     _clear_pay(context)
+    rate.clear_note(context)
     context.user_data["xfer"] = {"step": "id", "at": time.monotonic()}
     await _show(update, f"🔄 <b>{BTN_TRANSFER[2:]}</b>\n\n"
                         f"رصيدك: {s.money(balance)}\n"

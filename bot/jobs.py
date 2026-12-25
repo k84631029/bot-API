@@ -9,6 +9,7 @@ from telegram.ext import Application, ContextTypes
 
 from .g4s import G4SError, G4SUnavailable
 from .handlers.common import Services, home_markup, order_text
+from .handlers.rate import rate_line, rate_rows
 from .repo import Order
 from .rich import send_rich
 from .stats import build_report
@@ -25,10 +26,10 @@ def make_notifiers(app: Application):
             return
         head = ("✅ اكتمل طلبك" if order.status == "accept"
                 else "❌ الطلب انرفض، ورجع المبلغ لمحفظتك.")
-        try:
+        try:  # a completed order carries the stars to rate it (handlers/rate.py)
             await app.bot.send_message(user.telegram_id,
-                                       f"{head}\n\n{order_text(order, s, detailed=True)}",
-                                       parse_mode="HTML", reply_markup=home_markup())
+                                       f"{head}\n\n{order_text(order, s, detailed=True)}{rate_line(order)}",
+                                       parse_mode="HTML", reply_markup=home_markup(*rate_rows(order)))
         except Exception as exc:
             log.info("Could not notify user about %s: %s", order.uuid, exc)
         quick = app.bot_data.get("quick")

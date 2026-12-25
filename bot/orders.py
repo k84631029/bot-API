@@ -31,6 +31,7 @@ from typing import Awaitable, Callable
 from .catalog import Catalog, RuntimeSettings, api_params
 from .g4s import OWNER_ALERT_CODES, G4SClient, G4SError, G4SUnavailable, OrderResult
 from .own import LOW_STOCK, is_own_id
+from .ratings import Ratings
 from .receipts import Receipts
 from .repo import ORDERS, Order, Repo, utcnow
 
@@ -108,6 +109,8 @@ class OrderService:
         self.own = None  # own.OwnCatalog
         self.notify_manual: Notify = _noop_notify  # a manual order for the owner to deliver
         self.receipts = Receipts(repo, runtime)  # receipt numbers and checking receipts (receipts.py)
+        # ⭐ customers rate completed orders (ratings.py); the owner hears about low ones
+        self.ratings = Ratings(repo, alert=lambda text: self.alert_owner(text))
 
     async def place(self, telegram_id: int, order_uuid: str, product_id: int, qty: int,
                     values: list[str], expected_total: Decimal,

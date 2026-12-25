@@ -20,7 +20,7 @@ from .catalog import Catalog, RuntimeSettings
 from .config import Settings, load_settings
 from .edfapay import EdfaPay
 from .g4s import G4SClient
-from .handlers import owner, user
+from .handlers import owner, rate, user
 from .handlers.common import BTN_ADMIN, Services
 from .jobs import (cleanup_job, daily_report_job, make_notifiers, missed_payments_job,
                    payment_status_job, price_guard_job, provider_balance_job, reconcile_job,
@@ -223,6 +223,11 @@ def build_app(settings: Settings, store: Store | None = None, api: G4SClient | N
     app.add_handler(CallbackQueryHandler(user.confirm_order, pattern=r"^o:[0-9a-f-]{36}$"))
     app.add_handler(CallbackQueryHandler(user.cancel, pattern=r"^x$"))
     app.add_handler(CallbackQueryHandler(user.order_detail, pattern=r"^od:[0-9a-f-]{36}$"))
+    app.add_handler(CallbackQueryHandler(rate.rate_pick, pattern=r"^rt:[0-9a-f-]{36}:[1-5]$"))
+    app.add_handler(CallbackQueryHandler(rate.rate_back, pattern=r"^rb:[0-9a-f-]{36}$"))
+    app.add_handler(CallbackQueryHandler(rate.rate_send, pattern=r"^rs:[0-9a-f-]{36}:[1-5]$"))
+    app.add_handler(CallbackQueryHandler(rate.rate_view, pattern=r"^rv:[1-5]$"))
+    app.add_handler(CallbackQueryHandler(rate.rate_note, pattern=r"^rn:[0-9a-f-]{36}$"))
     app.add_handler(CallbackQueryHandler(owner.panel_button, pattern=r"^a:"))
 
     app.add_handler(MessageHandler(filters.Text([BTN_ADMIN]), owner.panel))

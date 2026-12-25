@@ -194,6 +194,21 @@ input[type=file]::file-selector-button:hover{border-color:var(--primary);color:v
 .bn-preview .promos{margin:0}
 .bn-preview .promos__row{margin:0;padding:0 0 4px;-webkit-mask-image:none;mask-image:none}
 .bn-preview .notice{margin-top:12px;border:1px solid rgba(240,181,96,.28);border-radius:12px}
+/* ---- «التقييمات» (admin_ratings) ---- */
+.rt-stars{color:var(--gold);font-size:17px;line-height:22px;letter-spacing:1px}
+.rt-bars{display:grid;gap:8px}
+.rt-bar{display:grid;grid-template-columns:34px minmax(0,1fr) 52px;align-items:center;gap:10px;font-size:13px}
+.rt-bar span{color:var(--gold);font-weight:700}
+.rt-bar i{display:block;height:10px;border-radius:var(--r-pill);background:var(--sunk);overflow:hidden}
+.rt-bar i b{display:block;height:100%;border-radius:inherit;background:var(--gold)}
+.rt-bar small{color:var(--muted);text-align:end;font-variant-numeric:tabular-nums}
+.tbl .state{white-space:nowrap}
+.rt-low{color:var(--bad);font-weight:700}
+.bn-item.rt-item{grid-template-columns:minmax(0,1fr)}
+.rt-item--low{border-color:rgba(255,143,126,.35)}
+.rt-note{margin:0;padding:10px 12px;border-inline-start:3px solid var(--warn);border-radius:10px;background:var(--surface);
+  color:var(--ink);font-size:14px;line-height:22px;white-space:pre-wrap;overflow-wrap:anywhere}
+.rt-open{justify-self:start;color:var(--primary);font-size:13px;font-weight:700;text-decoration:underline;text-underline-offset:3px}
 @media (min-width:760px){
   .bn-item{grid-template-columns:minmax(0,1fr) auto;align-items:start}
   .bn-acts{grid-column:2;grid-row:1 / span 2;justify-content:flex-end;max-width:330px}
@@ -232,6 +247,7 @@ TILES = [
     ("الطلبات", [
         ("/admin/open-orders", "📋", "الطلبات المعلّقة", "اللي ما اكتملت", "box"),
         ("/admin/order", "🔎", "بحث عن طلب", "برقم الطلب", "search"),
+        ("/admin/ratings", "⭐", "التقييمات", "تقييمات العملاء وملاحظاتهم", "star"),
     ]),
     ("الدفع والمتجر", [
         ("/admin/payments", "💳", "الدفع الإلكتروني", "التشغيل والحدود والفواتير", "card"),

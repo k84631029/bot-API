@@ -737,6 +737,66 @@ body:has(>.sf)>main{flex:1 0 auto}
 .ocard__id{display:flex;align-items:center;gap:8px;margin-top:6px}
 .ocard__id code{flex:1;min-width:0;font-size:12px;color:var(--muted);word-break:break-all}
 
+/* ⭐ ratings (ratings.py): the game's under its name, the stars to pick under an order, the ones given */
+.star{width:18px;height:18px;flex:none;fill:currentColor}
+.grate{display:flex;align-items:center;gap:6px;margin-top:2px;font-size:14px;line-height:22px}
+.grate__stars{position:relative;display:inline-flex;flex:none}
+.grate__bg,.grate__fg{display:flex;gap:2px}
+.grate__bg{color:#5E4E41}
+.grate__fg{position:absolute;inset-block:0;inset-inline-start:0;width:var(--fill);overflow:hidden;color:var(--gold)}
+.grate .star{width:17px;height:17px}
+.grate b{color:var(--ink);font:700 15px/22px var(--f-num)}
+.grate small{color:var(--muted);font-size:13px}
+.rate{gap:14px}
+/* 5 to 1 in the page, laid from the left: 1 sits on the right, and ~ lights the stars before the one picked */
+.stars{display:flex;flex-direction:row-reverse;justify-content:center;gap:6px;margin:0;padding:4px 0 0;border:0;min-width:0}
+.stars label{display:grid;place-items:center;width:48px;height:48px;border-radius:14px;color:#7A6757;cursor:pointer;
+  transition:color .15s,transform .15s var(--ease)}
+.stars label .star{width:36px;height:36px}
+.stars input:checked~label{color:var(--gold)}
+@media (hover:hover){
+  .stars:hover label{color:#7A6757}
+  .stars label:hover,.stars label:hover~label{color:var(--gold)}
+}
+.stars label:active{transform:scale(.9)}
+.stars input:focus-visible+label{outline:2.5px solid var(--primary);outline-offset:2px}
+.stars__say{min-height:22px;text-align:center;font:600 15px/22px var(--f-text);color:var(--ink)}
+.stars__say span{display:none}
+.stars__say [data-s="0"]{display:inline;color:var(--muted);font-weight:500;font-size:14px}
+/* the word for the pick, and the note only from 3 stars down (without :has, the note always shows) */
+.rate--new:has(.stars input:checked) .stars__say [data-s="0"]{display:none}
+.rate--new:has(#rs1:checked) [data-s="1"],.rate--new:has(#rs2:checked) [data-s="2"],.rate--new:has(#rs3:checked) [data-s="3"],
+.rate--new:has(#rs4:checked) [data-s="4"],.rate--new:has(#rs5:checked) [data-s="5"]{display:inline}
+.rate--new:not(:has(.stars input:checked)) .rate__note,.rate--new:has(#rs4:checked) .rate__note,
+.rate--new:has(#rs5:checked) .rate__note{display:none}
+.field span small{color:var(--muted);font-weight:500;font-size:13px}
+.field textarea{width:100%;min-height:96px;padding:12px 14px;border:1.5px solid var(--line-2);border-radius:var(--r-field);
+  background:var(--surface);color:var(--ink);font:500 15px/24px var(--f-text);resize:vertical;transition:border-color .15s,box-shadow .15s}
+.field textarea:focus{outline:none;border-color:var(--primary);box-shadow:0 0 0 4px var(--primary-tint)}
+.field textarea::placeholder{color:#958373}
+.rate__said{padding:9px 12px;border-radius:12px;font-size:14px;line-height:22px;text-align:center}
+.rate__said--ok{background:var(--ok-bg);color:var(--ok)}
+.rate__said--bad{background:var(--bad-bg);color:var(--bad)}
+.rate__fine{display:flex;align-items:center;justify-content:center;gap:6px;color:var(--muted);font-size:13px;line-height:20px;text-align:center}
+.rate__fine .ic{width:16px;height:16px;flex:none;color:var(--ok)}
+.rate__done{display:grid;justify-items:center;gap:6px;padding:2px 0}
+.rate__given [aria-hidden],.ocard__stars [aria-hidden]{display:inline-flex;gap:4px}
+.rate__given .star{width:30px;height:30px;color:#5E4E41}
+.rate__done b{font:700 16px/24px var(--f-text)}
+.rate__more{display:grid;gap:12px;padding-top:14px;border-top:1.5px dashed var(--line-2)}
+.ocard__foot{display:grid;grid-template-columns:1fr 1fr;margin:12px -16px -16px;border-top:1px solid var(--line)}
+.ocard__foot .ocard__open{margin:0;border-top:0;border-radius:0}
+.ocard__foot>*+*{border-inline-start:1px solid var(--line)}
+.ocard__foot>:first-child{border-end-start-radius:var(--r-card)}
+.ocard__foot>:last-child{border-end-end-radius:var(--r-card)}
+.ocard__rate,.ocard__stars{display:flex;align-items:center;justify-content:center;gap:6px;padding:12px;font:700 14px/20px var(--f-text)}
+.ocard__rate{color:var(--gold);transition:background-color .15s}
+.ocard__rate:hover{background:color-mix(in srgb,var(--gold) 12%,transparent)}
+.ocard__rate .star{width:17px;height:17px}
+.ocard__stars [aria-hidden]{gap:2px}
+.ocard__stars .star{width:16px;height:16px;color:#5E4E41}
+.star.is-on{color:var(--gold)}
+
 /* receipt: the top is torn off the roll */
 /* the receipt number: copy it, and until when anyone may check it (/v) */
 .rnum{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:12px;align-items:center;margin:0 18px 18px;padding:12px 14px;

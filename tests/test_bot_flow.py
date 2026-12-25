@@ -657,12 +657,13 @@ async def test_locked_products_offer_topup_and_order_screens_go_home(h):
     confirm = next(b for b in h.tg.last_buttons(CUSTOMER) if b["callback_data"].startswith("o:"))
     await h.press(CUSTOMER, confirm["callback_data"])
     assert "تم تنفيذ طلبك بنجاح" in h.tg.last_text(CUSTOMER)
-    assert [b["callback_data"] for b in h.tg.last_buttons(CUSTOMER)] == ["m:home"]
-
     order_uuid = next(iter(h.g4s.orders))
+    stars = [f"rt:{order_uuid}:{n}" for n in range(1, 6)]  # rate it (handlers/rate.py), then home
+    assert [b["callback_data"] for b in h.tg.last_buttons(CUSTOMER)] == [*stars, "m:home"]
+
     await h.press(CUSTOMER, f"od:{order_uuid}")
     data = [b["callback_data"] for b in h.tg.last_buttons(CUSTOMER)]
-    assert data == ["m:ord", "m:home"]
+    assert data == [*stars, "m:ord", "m:home"]
 
 
 

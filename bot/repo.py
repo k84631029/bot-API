@@ -107,6 +107,7 @@ class Order:
     created_at: datetime | None
     updated_at: datetime | None
     receipt_no: str = ""  # 12 digits (receipts.py); "" for orders from before receipt numbers
+    rating: int = 0  # the customer's stars once they rated it (ratings.py); 0 = not rated
 
     @property
     def is_final(self) -> bool:
@@ -402,6 +403,7 @@ class Repo:
             created_at=d.get("created_at"),
             updated_at=d.get("updated_at"),
             receipt_no=str(d.get("receipt_no") or ""),
+            rating=int(d.get("rating") or 0),
         )
 
     async def create_order_with_debit(self, telegram_id: int, order_uuid: str, product_id: int,

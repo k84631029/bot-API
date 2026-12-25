@@ -9,7 +9,7 @@ from __future__ import annotations
 import json
 import logging
 import re
-from urllib.parse import quote, urlencode
+from urllib.parse import quote, urlencode, urlparse
 
 from tornado.web import RequestHandler
 
@@ -18,6 +18,7 @@ from .banners import home_offers, page_notice
 from .g4s import G4SError, G4SUnavailable
 from .catalog import category_key
 from .own import is_own_id
+from .ratings import NOTE_UPTO, SHOW_FROM, RateError
 from .redeem import NeedBalance, RedeemError
 from .repo import utcnow
 from .shop import PLAYER_ID, PLAYER_ID_LABEL, ShopError, ShopService, device_of, parse_code, parse_tg_id
@@ -258,7 +259,7 @@ class CategoryPage(_Shop):
             return self.html(P.message(self.ctx(), "القسم غير موجود", "يمكن انشال أو تغيّر اسمه",
                                        "apps", ("/games", "كل الألعاب")), 404)
         self.html(P.category(self.ctx(), cat, self.shop.money, await self.shop.saved_for(self.user, cat["key"]),
-                             self._prefill()))
+                             self._prefill(), await _game_rating(self.shop, cat)))
 
 
 class ProductPage(_Shop):
@@ -274,7 +275,7 @@ class ProductPage(_Shop):
                                        ("/games", "كل الألعاب")), 404)
         info, cat = found
         self.html(P.product(self.ctx(), info, cat, self.shop.money, await self.shop.saved_for(self.user, cat["key"]),
-                            self._prefill()))
+                            self._prefill(), await _game_rating(self.shop, cat)))
 
 
 class CartPage(_Shop):
@@ -329,6 +330,16 @@ class OrdersPage(_Shop):
         self.html(P.orders(self.ctx(), items, self.shop.money, _params_of, _flatten, arts, own, more))
 
 
+async def _game_rating(shop, cat: dict) -> tuple[float, int] | None:
+    """(average, count) of all the game's products' ratings, once there are enough to show."""
+    try:
+        got = await shop.orders.ratings.summary(p["id"] for p in cat["products"])
+    except Exception:  # the page shows without it
+        log.exception("Could not read the game's ratings")
+        return None
+    return got if got and got[1] >= SHOW_FROM else None
+
+
 class OrderPage(_Shop):
     """One order, in the receipt's design; only its owner sees it."""
     async def get(self, order_uuid: str) -> None:
@@ -341,7 +352,53 @@ class OrderPage(_Shop):
         arts, own = await _arts(self.shop, [order])
         self.html(P.order_page(self.ctx(), order, self.user.first_name or "", self.shop.money, _params_of,
                                _flatten, arts.get(order.product_id), order.product_id in own, method,
-                               await self.shop.rn_info(order.receipt_no)))
+                               await self.shop.rn_info(order.receipt_no), await self._rate(order)))
+
+    async def _rate(self, order) -> dict | None:
+        """The «قيّم طلبك» box: None before the order is done."""
+        if order.status != "accept":
+            return None
+        said = self.get_query_argument("r", "")[:12]
+        if not order.rating:
+            return {"stars": 0, "said": said}
+        mine = None
+        if order.rating <= NOTE_UPTO:
+            mine = await self.shop.orders.ratings.mine(order.uuid, self.user.hash)
+        return {"stars": order.rating, "noted": bool(mine and mine["noted"]),
+                "can_note": bool(mine) and not mine["noted"], "said": said}
+
+
+class RateOrder(_Shop):
+    """The form under a completed order: its stars (once, final), or a note after 3 stars or less."""
+    def _same_origin(self) -> bool:
+        source = self.request.headers.get("Origin") or self.request.headers.get("Referer") or ""
+        return bool(source) and urlparse(source).netloc == self.request.host
+
+    async def post(self, order_uuid: str) -> None:
+        if self.limited("rate"):
+            return
+        if not self._same_origin():
+            return self.html(P.message(self.ctx(), "طلب غير مسموح", "ارجع لصفحة الطلب وحاول مرة ثانية", "alert",
+                                       ("/orders", "طلباتي")), 403)
+        if self.user is None:  # signed out meanwhile: sign in, then back to the order
+            return self.redirect(f"/login?next=/order/{order_uuid}")
+        ratings = self.shop.orders.ratings
+        note = self.get_body_argument("note", "")[:2000]
+        back = f"/order/{order_uuid}"
+        if self.get_body_argument("do", "rate") == "note":
+            ok = await ratings.add_note(order_uuid, self.user.hash, note)
+            return self.redirect(f"{back}?r={'noted' if ok else 'note_bad'}#rate")
+        raw = self.get_body_argument("stars", "")
+        if raw not in {"1", "2", "3", "4", "5"}:
+            return self.redirect(f"{back}?r=pick#rate")
+        try:
+            await ratings.rate(order_uuid, self.user.hash, int(raw), note)
+        except RateError as exc:
+            if exc.code in {"gone", "not_yours"}:
+                return self.redirect("/orders")
+            return self.redirect(f"{back}?r={exc.code}#rate")
+        await self.shop.repo.log_user(self.user.telegram_id, "rated_order", raw)
+        self.redirect(f"{back}?r=ok#rate")
 
 
 class VerifyPage(_Shop):
@@ -920,7 +977,7 @@ def shop_routes(shop: ShopService) -> list:
     limits = {"pages": _Limiter(120), "quote": _Limiter(60), "login": _Limiter(6),
               "verify": _Limiter(12), "checkout": _Limiter(10),
               "check": _Limiter(20), "xfer": _Limiter(20), "names": _Limiter(20),
-              "redeem": _Limiter(40)}
+              "redeem": _Limiter(40), "rate": _Limiter(20)}
     kw = {"shop": shop, "limits": limits}
     tid = r"([0-9a-f]{32})"
     return [
@@ -955,6 +1012,7 @@ def shop_routes(shop: ShopService) -> list:
         (r"/wallet/?", WalletPage, kw),
         (r"/receipt/([0-9a-f-]{36})", ReceiptPage, kw),
         (r"/order/([0-9a-f-]{36})", OrderPage, kw),
+        (r"/order/([0-9a-f-]{36})/rate", RateOrder, kw),
         (r"/v/?", VerifyPage, kw),
         (r"/api/orders", OrdersApi, kw),
         (r"/topup/([0-9a-f]{32})", TopupReceiptPage, kw),

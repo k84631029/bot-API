@@ -419,7 +419,7 @@ async def test_the_policies_are_store_pages_with_the_stores_rules(env):  # noqa:
         body = r.body.decode()
         assert r.code == 200 and f'<h1 class="page__title">{title}</h1>' in body, kind
         assert f'href="/{kind}" aria-current="page"' in body and '<footer class="sf">' in body, kind
-        assert "باختصار" in body and 'datetime="2026-12-23"' in body, kind
+        assert "باختصار" in body and 'datetime="2026-12-25"' in body, kind
     terms = (await site.get("/terms")).body.decode()
     assert "13 سنة" in terms and "خلال 24 ساعة" in terms and "وزارة التجارة" in terms and "لا يمكن إلغاؤه" in terms
     refund = (await site.get("/refund")).body.decode()

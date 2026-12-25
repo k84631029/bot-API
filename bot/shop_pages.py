@@ -14,6 +14,7 @@ from urllib.parse import urlencode
 
 from .banners import as_time
 from .own import is_own_id
+from .ratings import NOTE_MAX
 from .shop_assets import APP_CSS, APP_JS, PHONE3D_JS
 
 ASSET_VERSION = hashlib.sha1((APP_CSS + APP_JS).encode()).hexdigest()[:10]
@@ -104,6 +105,7 @@ _ICONS = {
     "swap": '<path d="M7 4L3 8l4 4M3 8h14M17 20l4-4-4-4M21 16H7"/>',
     "undo": '<path d="M9 14L4 9l5-5"/><path d="M4 9h10a6 6 0 0 1 0 12h-3"/>',
     "minus": '<path d="M5 12h14"/>',
+    "star": '<path d="M12 3.2l2.6 5.3 5.8.85-4.2 4.1 1 5.8L12 16.5l-5.2 2.75 1-5.8-4.2-4.1 5.8-.85z"/>',
 }
 
 
@@ -155,6 +157,44 @@ def games_word(n: int) -> str:
     if n == 2:
         return "لعبتين"
     return f"{n} ألعاب" if 3 <= n <= 10 else f"{n} لعبة"
+
+
+def ratings_word(n: int) -> str:
+    """"تقييم واحد", "تقييمين", "3 تقييمات", "11 تقييم", "103 تقييمات"."""
+    if n == 1:
+        return "تقييم واحد"
+    if n == 2:
+        return "تقييمين"
+    return f"{n} تقييمات" if 3 <= n % 100 <= 10 else f"{n} تقييم"
+
+
+# ⭐ ratings (ratings.py): a filled star, drawn as one shape so it can be half lit
+_STAR = '<path d="M12 2.6l2.83 5.74 6.33.92-4.58 4.47 1.08 6.3L12 17.05l-5.66 2.98 1.08-6.3L2.84 9.26l6.33-.92z"/>'
+STAR_SAY = ("", "سيئ", "مقبول", "جيد", "جيد جداً", "ممتاز")
+
+
+def _star(cls: str = "") -> str:
+    return (f'<svg class="star{(" " + cls) if cls else ""}" viewBox="0 0 24 24" aria-hidden="true" '
+            f'focusable="false">{_STAR}</svg>')
+
+
+def stars_given(n: int) -> str:
+    """Five stars, the first n lit (from the right, the way the page reads)."""
+    return "".join(_star("is-on" if i < n else "") for i in range(5))
+
+
+def game_rating(rating: tuple[float, int] | None) -> str:
+    """Under the game's name: all its products' ratings together (from ratings.SHOW_FROM ratings)."""
+    if not rating:
+        return ""
+    avg, n = rating
+    shown = f"{avg:.1f}"
+    fill = max(0.0, min(100.0, avg / 5 * 100))
+    row = "".join(_star() for _ in range(5))
+    return (f'<p class="grate"><span class="sr">التقييم {shown} من 5، من {ratings_word(n)}</span>'
+            f'<span class="grate__stars" aria-hidden="true" style="--fill:{fill:.0f}%">'
+            f'<span class="grate__bg">{row}</span><span class="grate__fg">{row}</span></span>'
+            f'<b class="num" aria-hidden="true">{shown}</b><small aria-hidden="true">({ratings_word(n)})</small></p>')
 
 
 def more_word(n: int) -> str:
@@ -885,7 +925,7 @@ def _saved_chips(saved: list[dict], now: str) -> str:
 
 
 def _game(ctx: dict, cat: dict, money, selected: int | None, saved: list[dict] | None = None,
-          prefill: str = "") -> str:
+          prefill: str = "", rating: tuple[float, int] | None = None) -> str:
     products = cat["products"]  # in the owner's order (or from the cheapest)
     pick = next((p for p in products if p["id"] == selected), products[0] if products else None)
     mode, size, place = cat.get("name_mode", "auto"), cat.get("name_size", "m"), cat.get("qty_place", "card")
@@ -975,7 +1015,7 @@ def _game(ctx: dict, cat: dict, money, selected: int | None, saved: list[dict] |
 <div class="wrap page{"" if in_sheet else " rise"}">
   <a class="crumb" href="/games">{icon("chevron")}كل الألعاب</a>
   <section class="ghero">{FX_DOTS}{app_icon(cat, "app-ic--lg")}
-    <div class="ghero__t"><h1 dir="auto">{esc(cat["name"])}</h1>
+    <div class="ghero__t"><h1 dir="auto">{esc(cat["name"])}</h1>{game_rating(rating)}
       {f'<p class="ghero__from">تبدأ من <bdi class="num" dir="rtl">{esc(money(cat["from_price"]))}</bdi></p>' if cat.get("from_price") is not None and products else ""}
       <div class="tags">{tags}<span class="tag">{icon("box")}{packs_word(len(products))}</span></div></div>
   </section>
@@ -998,12 +1038,14 @@ def _game(ctx: dict, cat: dict, money, selected: int | None, saved: list[dict] |
     return shell(ctx, cat["name"], body, "games", desc=f"باقات {cat['name']} وأسعارها في {ctx['store']}، والدفع بمدى أو Apple Pay أو من رصيدك")
 
 
-def category(ctx: dict, cat: dict, money, saved: list[dict] | None = None, prefill: str = "") -> str:
-    return _game(ctx, cat, money, None, saved, prefill)
+def category(ctx: dict, cat: dict, money, saved: list[dict] | None = None, prefill: str = "",
+             rating: tuple[float, int] | None = None) -> str:
+    return _game(ctx, cat, money, None, saved, prefill, rating)
 
 
-def product(ctx: dict, info: dict, cat: dict, money, saved: list[dict] | None = None, prefill: str = "") -> str:
-    return _game(ctx, cat, money, info["id"], saved, prefill)
+def product(ctx: dict, info: dict, cat: dict, money, saved: list[dict] | None = None, prefill: str = "",
+            rating: tuple[float, int] | None = None) -> str:
+    return _game(ctx, cat, money, info["id"], saved, prefill, rating)
 
 
 def _failed_box(failed: dict | None, money, what: str) -> str:
@@ -1327,6 +1369,11 @@ def order_card(o, money, params_of, flatten, art: dict | None = None, own: bool 
         extra = ('<p class="ocard__note ocard__note--bad">ما تنفذ الطلب، ورجع المبلغ لمحفظتك</p>')
     href = f"/order/{o.uuid}"
     opener = (f'<a class="ocard__open" href="{href}">عرض الإيصال{icon("chevron", "flip")}</a>' if link else "")
+    if link and o.status == "accept":  # ⭐ rate it from its page, or the stars it was given
+        rate = (f'<span class="ocard__stars"><span class="sr">تقييمك {o.rating} من 5</span>'
+                f'<span aria-hidden="true">{stars_given(o.rating)}</span></span>' if o.rating
+                else f'<a class="ocard__rate" href="{href}#rate">{_star()}قيّم الطلب</a>')
+        opener = f'<div class="ocard__foot">{rate}{opener}</div>'
     return (f'<li class="ocard{" ocard--link" if link else ""}"{f" data-href={chr(34)}{href}{chr(34)}" if link else ""}>'
             f'{FX_BEAM if tone == "wait" else ""}<div class="ocard__head">{app_icon(art)}'
             f'<div class="ocard__title"><b dir="auto">{esc(o.product_name)}{" × " + str(o.qty) if o.qty > 1 else ""}</b>'
@@ -1379,8 +1426,60 @@ def _rn_box(rn: dict | None) -> str:
             f'{_copy(rn["number"])}</div>')
 
 
+_RATE_SAID = {
+    "ok": ("ok", "شكراً على تقييمك 🤍"),
+    "noted": ("ok", "وصلت ملاحظتك لصاحب المتجر، شكراً لك"),
+    "pick": ("bad", "اختر عدد النجوم أول"),
+    "note_bad": ("bad", "ما انحفظت الملاحظة، تأكد إنك كتبت شي"),
+    "already": ("bad", "قيّمت هذا الطلب قبل، والتقييم ما يتغيّر"),
+    "not_done": ("bad", "تقدر تقيّم الطلب بعد ما يتنفذ"),
+}
+
+
+def _note_field(on: bool = False) -> str:
+    return (f'<label class="field rate__note{" is-on" if on else ""}"><span>وش صار؟ '
+            '<small>اختياري، يشوفها صاحب المتجر بس</small></span>'
+            f'<textarea name="note" rows="3" maxlength="{NOTE_MAX}" dir="auto" '
+            'placeholder="مثلاً: تأخر الشحن، أو وصلني غير اللي طلبته"></textarea></label>')
+
+
+def _rate_box(o, rate: dict | None) -> str:
+    """«قيّم طلبك» under a completed order: the stars to pick (final once sent), or the ones given and,
+    after 3 stars or less, a note only the owner reads."""
+    if not rate:
+        return ""
+    tone, said = _RATE_SAID.get(rate.get("said") or "", ("", ""))
+    flash = f'<p class="rate__said rate__said--{tone}" role="status">{esc(said)}</p>' if said else ""
+    action = f"/order/{esc(o.uuid)}/rate"
+    n = rate["stars"]
+    if not n:
+        picks = "".join(
+            f'<input class="sr" type="radio" name="stars" value="{k}" id="rs{k}" required>'
+            f'<label for="rs{k}" title="{STAR_SAY[k]}">{_star()}<span class="sr">{k} من 5، {STAR_SAY[k]}</span></label>'
+            for k in range(5, 0, -1))  # 5 first: lit from the right with ~ (see .stars in the CSS)
+        says = ('<span data-s="0">اختر من نجمة إلى 5 نجوم</span>'
+                + "".join(f'<span data-s="{k}">{STAR_SAY[k]}</span>' for k in range(1, 6)))
+        body = (f'<form class="card rate rate--new" method="post" action="{action}">{flash}'
+                f'<fieldset class="stars"><legend class="sr">كم نجمة تعطي هذا الطلب؟</legend>{picks}</fieldset>'
+                f'<p class="stars__say" aria-hidden="true">{says}</p>{_note_field()}'
+                f'<button class="btn btn--primary btn--block" type="submit">{icon("send")}إرسال التقييم</button>'
+                '<p class="rate__fine">التقييم نهائي بعد الإرسال، ويدخل في تقييم اللعبة اللي يشوفه الكل</p></form>')
+    else:
+        given = (f'<div class="rate__done"><span class="rate__given"><span class="sr">تقييمك {n} من 5</span>'
+                 f'<span aria-hidden="true">{stars_given(n)}</span></span><b>{STAR_SAY[n]}</b></div>')
+        if rate.get("can_note"):
+            extra = (f'<form class="rate__more" method="post" action="{action}"><input type="hidden" name="do" value="note">'
+                     f'{_note_field(True)}<button class="btn btn--block" type="submit">{icon("send")}إرسال الملاحظة</button></form>')
+        elif rate.get("noted"):
+            extra = f'<p class="rate__fine">{icon("check")}وصلتنا ملاحظتك، شكراً لك</p>'
+        else:
+            extra = '<p class="rate__fine">شكراً لك، تقييمك يساعد غيرك يختار</p>'
+        body = f'<div class="card rate">{flash}{given}{extra}</div>'
+    return f'<section class="sec" id="rate">{_head("تقييمك" if n else "قيّم طلبك")}{body}</section>'
+
+
 def order_page(ctx: dict, o, name: str, money, params_of, flatten, art: dict | None, own: bool,
-               method: str, rn: dict | None = None) -> str:
+               method: str, rn: dict | None = None, rate: dict | None = None) -> str:
     """One order on its own, in the receipt's design (opened from «طلباتي»)."""
     store = ctx.get("store") or ""
     if o.status == "accept":
@@ -1409,6 +1508,7 @@ def order_page(ctx: dict, o, name: str, money, params_of, flatten, art: dict | N
   </section>
   <section class="sec">{_head("المنتج")}<ul class="ocards" role="list">
     {order_card(o, money, params_of, flatten, art, own)}</ul></section>
+  {_rate_box(o, rate)}
   <section class="rcpt rcpt--sum">
     <div class="rcpt__row"><span>طريقة الدفع</span><b class="rcpt__method">{pay}</b></div>
     <div class="rcpt__row rcpt__total"><span>الإجمالي</span><b class="num">{esc(money(o.amount))}</b></div>
