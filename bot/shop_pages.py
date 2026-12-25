@@ -12,6 +12,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from urllib.parse import urlencode
 
+from .banners import as_time
 from .own import is_own_id
 from .shop_assets import APP_CSS, APP_JS, PHONE3D_JS
 
@@ -361,7 +362,7 @@ def shell(ctx: dict, title: str, body: str, tab: str = "", extra_class: str = ""
   </div>
 </header>
 {drawer}
-<main id="main">{body}</main>
+{notice_bar(ctx.get("notice")) if foot else ""}<main id="main">{body}</main>
 {site_foot(ctx) if foot else ""}
 <nav class="tabbar" aria-label="التنقل">{tabs}</nav>
 <div class="toast" role="status" aria-live="polite" data-toast></div>
@@ -627,17 +628,79 @@ def _howto(cat: dict, pick: dict, money, flow: dict | None = None) -> str:
   </section>"""
 
 
-def home(ctx: dict, cats: list[dict], money) -> str:
-    """The home page: the games, the first one big (more sections to come)."""
+# -- the owner's banners (banners.py): offers above the games, a notice under the header ---------
+_OUT = ' target="_blank" rel="noopener noreferrer"'
+
+
+def _promo(b: dict, first: bool, preview: bool, now) -> str:
+    link = b["link"]
+    href = (link if preview else f"/b/{b['id']}") if link else ""  # the preview's taps aren't counted
+    out = _OUT if link.startswith("https://") else ""
+    lazy = "" if first else ' loading="lazy"'
+    art = (f'<img class="promo__img" src="{esc(b["img"])}" alt="" width="1600" height="800" decoding="async"{lazy}>'
+           if b["img"] else FX_DOTS)
+    go = (f'<span class="promo__go">{esc(b["button"] or "تسوّق الحين")}{icon("chevron", "flip")}</span>'
+          if href else "")
+    if b["title"] or b["text"]:
+        t = f'<b class="promo__t">{esc(b["title"])}</b>' if b["title"] else ""
+        x = f'<span class="promo__x">{esc(b["text"])}</span>' if b["text"] else ""
+        words = f'<span class="promo__shade" aria-hidden="true"></span><span class="promo__body">{t}{x}{go}</span>'
+        name = ""
+    else:  # the picture says it all: only the button, if the owner named one
+        words = f'<span class="promo__body promo__body--end">{go}</span>' if go and b["button"] else ""
+        name = f' aria-label="{esc(b["button"] or "عرض من المتجر")}"'
+    tag = ""
+    if preview:
+        when = nice_when(as_time(b["start"]), now) if b.get("state") == "soon" else ""
+        label = {"live": "شغّالة الحين", "off": "متوقفة", "soon": f"تبدأ {when}"}.get(b.get("state", "live"), "")
+        tag = f'<span class="promo__tag">{esc(label)}</span>'
+    inner = art + words + tag
+    card = (f'<a class="promo__card" href="{esc(href)}"{out}{name}>{inner}</a>' if href
+            else f'<div class="promo__card">{inner}</div>')
+    return f'<li class="promo">{card}</li>'
+
+
+def promo_strip(offers: list[dict], preview: bool = False, now=None) -> str:
+    """The offers above the games: one fills the row; more swipe on a phone and sit side by
+    side on a wide screen. Nothing moves on its own."""
+    if not offers:
+        return ""
+    cards = "".join(_promo(b, i == 0, preview, now) for i, b in enumerate(offers))
+    return (f'<section class="promos promos--{min(len(offers), 3)}" aria-label="العروض">'
+            f'<ul class="promos__row" role="list">{cards}</ul></section>')
+
+
+def notice_bar(n: dict | None, preview: bool = False, now=None) -> str:
+    """The owner's notice, under the header (maintenance and the like)."""
+    if not n:
+        return ""
+    link = n["link"]
+    href = (link if preview else f"/b/{n['id']}") if link else ""
+    more = f'<a class="notice__go" href="{esc(href)}"{_OUT if link.startswith("https://") else ""}>التفاصيل</a>' if href else ""
+    text = f'<span class="notice__x">{esc(n["text"])}</span>' if n["text"] else ""
+    tag = ""
+    if preview and n.get("state") in ("soon", "off"):
+        label = "متوقف" if n["state"] == "off" else "يبدأ " + nice_when(as_time(n["start"]), now)
+        tag = f'<span class="notice__tag">{esc(label)}</span>'
+    return (f'<div class="notice" role="status"><div class="wrap notice__in">{icon("alert")}'
+            f'<p><b>{esc(n["title"])}</b>{text}{more}</p>{tag}</div></div>')
+
+
+def home(ctx: dict, cats: list[dict], money, offers: list[dict] | None = None, preview: bool = False) -> str:
+    """The home page: the owner's offers, then the games, the first one big."""
     cats = [c for c in cats if c["products"]]
+    strip = promo_strip(offers or [], preview, datetime.now(timezone.utc))
+    if preview:
+        strip = ('<p class="promos__pv">معاينة لك أنت بس: تشوف كل العروض اللي ما انتهت، حتى المتوقفة واللي ما بدأت. '
+                 'العملاء يشوفون الشغّالة بس.</p>' + (strip or '<p class="promos__pv">ما فيه عروض للحين.</p>'))
     if not cats:
-        body = ('<div class="wrap home"><h1 class="page__title">الألعاب</h1>'
+        body = (f'<div class="wrap home">{strip}<h1 class="page__title">الألعاب</h1>'
                 f'<div class="empty">{icon("box")}<p>ما فيه منتجات معروضة حالياً. ارجع قريب</p></div></div>')
         return shell(ctx, "", body, "home", foot="big")
     tiles = "".join(_tile(c, money, big=(i == 0 and len(cats) > 2)) for i, c in enumerate(cats))
     body = f"""
 <div class="wrap home rise">
-  <h1 class="page__title">الألعاب</h1>
+  {strip}<h1 class="page__title">الألعاب</h1>
   <ul class="tiles tiles--home" role="list">{tiles}</ul>
 </div>"""
     return shell(ctx, "", body, "home", foot="big")

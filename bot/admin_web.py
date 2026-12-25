@@ -1194,6 +1194,7 @@ def admin_routes(admin: AdminService, with_app_css: bool = False) -> list:
         (rf"/img/{CAT}", Image, {"admin": admin}),
         (r"/img/(p\d{1,12})", Image, {"admin": admin}),
         (r"/img/(logo)", Image, {"admin": admin}),
+        (r"/img/(b[0-9a-f]{8})", Image, {"admin": admin}),  # the home page's offers (admin_banners)
         (r"/s/admin\.css", Css, {"body": A.ADMIN_CSS}),
     ]
     from .admin_showcase import showcase_routes
@@ -1205,6 +1206,9 @@ def admin_routes(admin: AdminService, with_app_css: bool = False) -> list:
     from .admin_redeem import redeem_routes
 
     routes += redeem_routes(kw)
+    from .admin_banners import banner_routes
+
+    routes += banner_routes(kw)
     if admin.catalog.own is not None:
         from .admin_own import own_routes
 

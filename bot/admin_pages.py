@@ -170,6 +170,34 @@ input[type=file]::file-selector-button:hover{border-color:var(--primary);color:v
   .kpis--home{grid-template-columns:minmax(0,1.6fr) repeat(3,minmax(0,1fr))}
   .kpis--home .kpi:first-child{grid-column:auto}
 }
+
+/* ---- «لافتات الرئيسية» (admin_banners): the list as cards, and the preview in the store's own styles ---- */
+.state--wait{background:var(--warn-bg);color:var(--warn)}
+.bn-thumb{display:grid;place-items:center;flex:none;width:112px;aspect-ratio:2/1;border-radius:10px;object-fit:cover;background:var(--surface);font-size:22px}
+.bn-now{display:flex;align-items:center;gap:12px}
+.bn-list{display:grid;gap:12px;margin:0;padding:0;list-style:none}
+.bn-item{display:grid;gap:12px;padding:14px;border:1px solid var(--line);border-radius:16px;background:var(--bg)}
+.bn-item__top{display:flex;align-items:flex-start;gap:12px}
+.bn-item__what{display:grid;gap:2px;min-width:0;flex:1;justify-items:start}
+.bn-item__what b{font-size:15px;line-height:23px;overflow-wrap:anywhere}
+.bn-item__meta{display:flex;flex-wrap:wrap;align-items:flex-start;justify-content:space-between;gap:8px 16px}
+.bn-state{display:grid;gap:4px;justify-items:start}
+.bn-taps{color:var(--muted);font-size:13px;line-height:28px}
+.bn-taps b{color:var(--ink)}
+.bn-kind{display:inline-block;padding:0 8px;border-radius:var(--r-pill);background:var(--sunk);color:var(--muted);font-size:12px;line-height:20px}
+.bn-sub{display:block;color:var(--ink-2);font-size:13px;line-height:20px}
+.bn-link{display:block;color:var(--muted);font:500 12px/18px ui-monospace,SFMono-Regular,Menlo,monospace;word-break:break-all}
+.bn-note{display:block;color:var(--warn);font-size:12.5px;line-height:18px}
+.bn-acts{display:flex;flex-wrap:wrap;gap:6px}
+.bn-open{margin-top:12px}
+.bn-open a{color:var(--primary);font-weight:700;text-decoration:underline;text-underline-offset:3px}
+.bn-preview .promos{margin:0}
+.bn-preview .promos__row{margin:0;padding:0 0 4px;-webkit-mask-image:none;mask-image:none}
+.bn-preview .notice{margin-top:12px;border:1px solid rgba(240,181,96,.28);border-radius:12px}
+@media (min-width:760px){
+  .bn-item{grid-template-columns:minmax(0,1fr) auto;align-items:start}
+  .bn-acts{grid-column:2;grid-row:1 / span 2;justify-content:flex-end;max-width:330px}
+}
 """
 
 ADMIN_CSS_VERSION = hashlib.sha1(ADMIN_CSS.encode()).hexdigest()[:10]
@@ -208,6 +236,7 @@ TILES = [
     ("الدفع والمتجر", [
         ("/admin/payments", "💳", "الدفع الإلكتروني", "التشغيل والحدود والفواتير", "card"),
         ("/admin/store", "🛍️", "المتجر على الموقع", "الفتح والإغلاق وصور الألعاب", "bag"),
+        ("/admin/banners", "🪧", "لافتات الرئيسية", "العروض والتنبيهات في الموقع", "flame"),
         ("/admin/redeem", "🎟️", "شحن أكواد UC", "التشغيل والحدود والعمليات", "ticket"),
         ("/admin/logo", "🏷️", "شعار المتجر", "فوق يمين الموقع بدل الاسم", "bag"),
     ]),
@@ -246,6 +275,12 @@ FLASH = {
     "order_reset": ("ok", "رجع الترتيب التلقائي."),
     "desc_saved": ("ok", "انحفظ الوصف."),
     "visitor_unblocked": ("ok", "انفك الحظر عن الزائر."),
+    "banner_saved": ("ok", "انحفظت اللافتة."),
+    "banner_deleted": ("ok", "انحذفت اللافتة."),
+    "banner_full": ("bad", "وصلت الحد: 10 لافتات. احذف وحدة قديمة أول."),
+    "banner_link": ("bad", "الرابط لازم يكون صفحة من المتجر تبدأ بـ / أو رابط يبدأ بـ https://"),
+    "banner_dates": ("bad", "تاريخ النهاية لازم يكون بعد البداية."),
+    "banner_empty": ("bad", "العرض يحتاج صورة أو عنوان، والتنبيه يحتاج عنوان."),
 }
 
 

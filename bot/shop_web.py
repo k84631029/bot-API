@@ -14,10 +14,12 @@ from urllib.parse import quote, urlencode
 from tornado.web import RequestHandler
 
 from . import shop_pages as P
+from .banners import home_offers, page_notice
 from .g4s import G4SError, G4SUnavailable
 from .catalog import category_key
 from .own import is_own_id
 from .redeem import NeedBalance, RedeemError
+from .repo import utcnow
 from .shop import PLAYER_ID, PLAYER_ID_LABEL, ShopError, ShopService, device_of, parse_code, parse_tg_id
 from .shop_assets import APP_CSS, APP_JS, PHONE3D_JS
 from .web import _Limiter
@@ -91,6 +93,7 @@ class _Shop(RequestHandler):
         self.nav: list[dict] = []
         self.xfer = False
         self.redeem_on = False
+        self.banners: list[dict] = []  # the owner's offers and notices (banners.py)
 
     def set_default_headers(self) -> None:
         self.set_header("Cache-Control", "no-store")
@@ -125,6 +128,10 @@ class _Shop(RequestHandler):
                 self.redeem_on = redeem is not None and await redeem.enabled()
             except Exception:
                 log.exception("Side menu data failed")
+            try:  # from the short settings cache: no extra reads
+                self.banners = await self.shop.banners.all()
+            except Exception:
+                log.exception("Banners lookup failed")
 
     # -- helpers -------------------------------------------------------------------
     def ctx(self) -> dict:
@@ -135,7 +142,7 @@ class _Shop(RequestHandler):
         return {"store": self.shop.store_name, "bot_username": self.shop.bot_username, "user": user,
                 "tg_login": getattr(self.shop, "tg_login", False), "logo": self.logo, "support": self._support(),
                 "whatsapp": whatsapp_url(getattr(self.shop.settings, "support_whatsapp", "")), "nav": self.nav,
-                "xfer": self.xfer, "redeem_on": self.redeem_on}
+                "xfer": self.xfer, "redeem_on": self.redeem_on, "notice": page_notice(self.banners, utcnow())}
 
     def _support(self) -> str:
         """Where to talk to the store: SUPPORT_CONTACT if it is a Telegram account, else the bot."""
@@ -203,10 +210,29 @@ class Home(_Shop):
             cats = await self.shop.categories()
         except (G4SError, G4SUnavailable):
             return self.down()
-        self.html(P.home(self.ctx(), cats, self.shop.money))
+        # ?preview=1, for an owner signed in to the store: every offer that hasn't ended, with its state
+        preview = (self.get_query_argument("preview", "") == "1" and self.user is not None
+                   and self.shop.is_owner(self.user.telegram_id))
+        offers = home_offers(self.banners, utcnow(), preview)
+        self.html(P.home(self.ctx(), cats, self.shop.money, offers, preview))
 
     def head(self) -> None:  # Render's health check
         self.set_status(200)
+
+
+class BannerTap(_Shop):
+    """A tap on one of the owner's banners: counted, then on to where it points (banners.click
+    only ever gives a page of the store or an https address the owner set)."""
+
+    async def get(self, bid: str) -> None:
+        if self.limited("pages"):
+            return
+        try:
+            link = await self.shop.banners.click(bid)
+        except Exception:
+            log.exception("Banner tap failed")
+            link = None
+        self.redirect(link or "/")
 
 
 class Games(_Shop):
@@ -900,6 +926,7 @@ def shop_routes(shop: ShopService) -> list:
     return [
         (r"/", Home, kw),
         (r"/games/?", Games, kw),
+        (r"/b/(b[0-9a-f]{8})", BannerTap, kw),
         (r"/c/([0-9a-f]{10})/?", CategoryPage, kw),
         (r"/i/(\d{1,9})/?", ProductPage, kw),
         (r"/cart/?", CartPage, kw),

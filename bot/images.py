@@ -13,6 +13,7 @@ import warnings
 UPLOAD_MAX = 8 * 1024 * 1024
 MAX_SIZE = (600, 800)  # the cards are 3:4; this is sharp on any screen
 LOGO_SIZE = (900, 300)  # the store's logo: wide, about 44px tall in the header, sharp at 3x
+BANNER_SIZE = (1600, 800)  # the home page's offers: 2:1, sharp across a wide screen
 MAX_PIXELS = 40_000_000
 QUALITY = 82
 
@@ -21,7 +22,7 @@ class BadImage(ValueError):
     pass
 
 
-def compress(data: bytes, max_size: tuple[int, int] = MAX_SIZE, trim: bool = False) -> bytes:
+def compress(data: bytes, max_size: tuple[int, int] = MAX_SIZE, trim: bool = False, quality: int = QUALITY) -> bytes:
     """WebP bytes, or BadImage with the reason in Arabic. trim: cut the see-through margins."""
     from PIL import Image, ImageOps, UnidentifiedImageError
 
@@ -46,7 +47,7 @@ def compress(data: bytes, max_size: tuple[int, int] = MAX_SIZE, trim: bool = Fal
                     image = image.crop(box)
             image.thumbnail(max_size, Image.Resampling.LANCZOS)
             out = io.BytesIO()
-            image.save(out, "WEBP", quality=QUALITY, method=6)  # no exif/icc passed on: stripped
+            image.save(out, "WEBP", quality=quality, method=6)  # no exif/icc passed on: stripped
             return out.getvalue()
     except BadImage:
         raise

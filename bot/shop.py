@@ -39,6 +39,7 @@ from .repo import (LEDGER, ORDERS, TOPUP_ID_RE, InsufficientFunds, Order, Repo, 
 from .names import PER_HOUR as NAME_CHECKS_PER_HOUR
 from .names import NameBook
 from .own import is_own_id
+from .banners import Banners
 from .showcase import Showcase, ordered
 from .store import Tx
 
@@ -182,6 +183,7 @@ class ShopService:
         self.app = app
         self.checkout_limiter = RateLimiter(6)
         self.showcase = Showcase(repo, runtime)
+        self.banners = Banners(repo, runtime)  # the owner's offers and notices on the site
         self._nav: tuple[float, list[dict]] | None = None  # the side menu's games, kept a minute
         self._faces: dict[str, tuple[float, str]] = {}  # user hash -> (when, the kept photo's id or ""), 10 minutes
         self.names = names or NameBook(repo, api)  # player names, kept 24 hours (names.py)

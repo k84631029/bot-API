@@ -1675,6 +1675,88 @@ h1,h2,.page__title,.head h2,.step__t{font-family:var(--f-head);font-weight:700}
   .vs-badge{width:54px;height:54px;margin:-27px 0 0 -27px;font-size:16px}
 }
 
+/* ---- home: the owner's offers above the games (banners.py). One fills the row; more swipe on a
+   phone or a tablet and sit side by side on a wide screen. Nothing moves on its own. Type sizes
+   follow the card's size, so the words always fit (2 lines of title, 1 or 2 of text, the button). ---- */
+.promos{margin:0 0 22px}
+.promos__pv{margin:0 0 10px;padding:10px 12px;border-radius:12px;background:var(--warn-bg);color:var(--warn);font-size:13.5px;line-height:21px}
+.promos__row{display:grid;grid-auto-flow:column;grid-auto-columns:88%;gap:10px;margin:0 -16px;padding:0 16px 4px;list-style:none;
+  overflow-x:auto;overscroll-behavior-x:contain;scroll-snap-type:x mandatory;scroll-padding-inline:16px;scrollbar-width:none}
+.promos__row::-webkit-scrollbar{display:none}
+.promos--1 .promos__row{grid-auto-columns:100%;overflow:visible}
+.promo{min-width:0;scroll-snap-align:start}
+.promo__card{position:relative;isolation:isolate;display:block;overflow:hidden;aspect-ratio:2/1;border-radius:20px;color:#FFF6EC;
+  background:radial-gradient(130% 130% at 100% 0%,#4A3321 0%,#2A1F17 52%,var(--surface) 100%);border:1px solid var(--line-2);
+  box-shadow:0 16px 32px -22px rgba(0,0,0,.9);transition:border-color .15s}
+.promo__img{position:absolute;inset:0;z-index:-2;width:100%;height:100%;object-fit:cover}
+.promo__card>.fx-dots{z-index:-2;-webkit-mask-image:radial-gradient(ellipse 80% 95% at 0% 0%,#000,transparent 70%);
+  mask-image:radial-gradient(ellipse 80% 95% at 0% 0%,#000,transparent 70%)}
+.promo__shade{position:absolute;inset:0;z-index:-1;
+  background:linear-gradient(to left,rgba(12,9,7,.88) 0%,rgba(12,9,7,.62) 46%,rgba(12,9,7,.06) 82%,transparent)}
+.promo__body{position:absolute;inset-block:0;inset-inline-start:0;display:flex;flex-direction:column;justify-content:center;
+  justify-content:safe center;align-items:flex-start;gap:4px;width:74%;padding:12px 14px}
+.promo__body>*{flex-shrink:0;max-width:100%}
+.promo__body--end{justify-content:flex-end;width:auto}
+.promo__t{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;
+  font:700 17px/24px var(--f-head);overflow-wrap:anywhere;text-shadow:0 1px 10px rgba(0,0,0,.45)}
+.promo__x{display:-webkit-box;-webkit-line-clamp:1;-webkit-box-orient:vertical;overflow:hidden;color:#EAD7C4;font-size:13px;line-height:19px}
+.promo__go{display:inline-flex;align-items:center;gap:4px;height:32px;margin-top:4px;padding:0 10px 0 12px;border-radius:var(--r-pill);
+  background:var(--primary);color:var(--on-primary);font:700 13.5px/1 var(--f-text);box-shadow:0 6px 16px -8px rgba(226,150,95,.7)}
+.promo__go .ic{width:16px;height:16px}
+.promo__tag{position:absolute;bottom:10px;inset-inline-end:10px;padding:3px 10px;border-radius:var(--r-pill);
+  background:rgba(12,9,7,.8);border:1px solid rgba(240,181,96,.35);color:var(--warn);font:600 12px/18px var(--f-text)}
+/* one offer alone: the whole row, a little more room for the words */
+.promos--1 .promo__body{width:68%;padding:14px 16px;gap:5px}
+.promos--1 .promo__t{font-size:19px;line-height:27px}
+.promos--1 .promo__x{-webkit-line-clamp:2;font-size:13.5px;line-height:20px}
+.promos--1 .promo__go{height:36px;padding:0 12px 0 14px;font-size:14px}
+a.promo__card:focus-visible{outline:2px solid var(--primary);outline-offset:3px}
+@media (hover:hover){a.promo__card:hover{border-color:color-mix(in srgb,var(--primary) 60%,var(--line-2))}}
+@media (prefers-reduced-motion:reduce){.promo__card{transition:none}}
+@media (min-width:600px){  /* tablets: the column is still narrow, so the cards keep swiping */
+  .promos__row{grid-auto-columns:84%}
+  .promos--1 .promos__row{grid-auto-columns:100%}
+  .promo__body{width:min(68%,440px);padding:14px 18px;gap:5px}
+  .promo__t{font-size:19px;line-height:27px}
+  .promo__x{-webkit-line-clamp:2;font-size:13.5px;line-height:20px}
+  .promo__go{height:36px;padding:0 12px 0 14px;font-size:14px}
+  .promos--1 .promo__card{aspect-ratio:5/2}
+  .promos--1 .promo__body{width:min(60%,520px);padding:18px 24px}
+  .promos--1 .promo__t{font-size:22px;line-height:31px}
+}
+@media (min-width:600px) and (max-width:959px){  /* the strip ends at the column: a soft edge, not a cut */
+  .promos:not(.promos--1) .promos__row{-webkit-mask-image:linear-gradient(to right,transparent,#000 16px,#000 calc(100% - 16px),transparent);
+    mask-image:linear-gradient(to right,transparent,#000 16px,#000 calc(100% - 16px),transparent)}
+}
+@media (min-width:960px){
+  .promos{margin-bottom:30px}
+  .promos__row{grid-auto-flow:row;grid-template-columns:repeat(var(--n,1),minmax(0,1fr));gap:18px;margin:0;padding:0;overflow:visible}
+  .promos--2 .promos__row{--n:2}
+  .promos--3 .promos__row{--n:3}
+  .promos--1 .promo__card{aspect-ratio:16/5;border-radius:24px}
+  .promos--1 .promo__body{width:min(52%,560px);padding:28px 40px;gap:8px}
+  .promos--1 .promo__t{font-size:32px;line-height:44px}
+  .promos--1 .promo__x{font-size:16px;line-height:26px}
+  .promos--1 .promo__go{height:42px;padding:0 16px 0 18px;font-size:15px}
+  .promos--2 .promo__t{font-size:22px;line-height:31px}
+  .promos--2 .promo__go{height:38px}
+  .promos--3 .promo__body{width:74%;padding:14px 16px;gap:4px}
+  .promos--3 .promo__t{font-size:17px;line-height:25px}
+  .promos--3 .promo__x{-webkit-line-clamp:1}
+  .promos--3 .promo__go{height:34px;font-size:13.5px}
+}
+
+/* ---- the owner's notice: a bar under the header (not on the cart and the payment steps) ---- */
+.notice{background:var(--warn-bg);border-bottom:1px solid rgba(240,181,96,.28)}
+.notice__in{display:flex;align-items:flex-start;gap:10px;padding-top:10px;padding-bottom:10px}
+.notice__in>.ic{flex:none;width:20px;height:20px;margin-top:2px;color:var(--warn)}
+.notice p{flex:1;min-width:0;margin:0;color:var(--ink-2);font-size:14px;line-height:23px}
+.notice b{color:var(--ink);font-weight:700}
+.notice__x{margin-inline-start:6px}
+.notice__go{margin-inline-start:8px;color:var(--warn);font-weight:700;text-decoration:underline;text-underline-offset:3px;white-space:nowrap}
+.notice__tag{flex:none;align-self:center;padding:2px 10px;border-radius:var(--r-pill);background:rgba(12,9,7,.5);color:var(--warn);
+  font:600 12px/18px var(--f-text)}
+
 /* wider screens */
 @media (min-width:600px){
   .tiles--home{grid-template-columns:repeat(4,minmax(0,1fr))}

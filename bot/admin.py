@@ -24,7 +24,8 @@ from telegram import InlineKeyboardButton, InlineKeyboardMarkup
 
 from .money import fmt
 from .repo import InsufficientFunds, Repo, UserNotFound, utcnow
-from .images import LOGO_SIZE, compress
+from .banners import Banners
+from .images import BANNER_SIZE, LOGO_SIZE, compress
 from .store import Tx
 
 log = logging.getLogger(__name__)
@@ -34,6 +35,7 @@ CODE_TTL = timedelta(minutes=5)
 CODE_ATTEMPTS = 5
 CODE_RESEND_SECONDS = 60
 CODES_PER_HOUR = 6
+BANNER_BYTES = 650_000  # a banner's WebP; base64 of it stays well inside one Firestore document
 SESSION_TTL = timedelta(hours=12)
 ACTION_TTL = timedelta(minutes=10)
 ACTION_ID_RE = re.compile(r"^[0-9a-f]{32}$")
@@ -84,6 +86,7 @@ class AdminService:
         self.repo = repo
         self.catalog = catalog
         self.runtime = runtime
+        self.banners = Banners(repo, runtime)  # «لافتات الرئيسية»
         self.orders = orders
         self.api = api
         self.app = app
@@ -416,6 +419,33 @@ class AdminService:
         await self.repo.update_settings(store_logo=None)
         self.runtime.invalidate()
         self._images.pop("logo", None)
+
+    # a picture for one of the home page's offers (kept as its banner id, "b" + 8 hex)
+    async def banner_image(self, data: bytes) -> bytes:
+        """The WebP a banner keeps, or ValueError (checked before the banner itself is saved)."""
+        if image_type(data) is None:
+            raise ValueError("الصورة لازم تكون PNG أو JPG أو WebP.")
+        small = await asyncio.to_thread(compress, data, BANNER_SIZE)
+        if len(small) > BANNER_BYTES:  # a busy photo: a little softer, so it fits one document
+            small = await asyncio.to_thread(compress, data, BANNER_SIZE, False, 68)
+        if len(small) > BANNER_BYTES:
+            raise ValueError("الصورة ثقيلة. جرّب صورة أبسط أو أصغر.")
+        return small
+
+    async def save_banner_image(self, bid: str, data: bytes, ready: bool = False) -> str:
+        """ready: data is already banner_image's WebP."""
+        data = data if ready else await self.banner_image(data)
+        version = secrets.token_hex(4)
+        await self.repo.store.set(IMAGES, bid, {"type": "image/webp", "v": version,
+                                                "data": base64.b64encode(data).decode()})
+        await self.banners.set_image(bid, f"/img/{bid}?v={version}")
+        self._images.pop(bid, None)
+        return version
+
+    async def delete_banner_image(self, bid: str) -> None:
+        await self.repo.store.delete(IMAGES, bid)
+        await self.banners.set_image(bid, "")
+        self._images.pop(bid, None)
 
     async def _set_image_url(self, cat_key: str, url: str | None, field: str = "category_images") -> None:
         async def fn(tx: Tx):
