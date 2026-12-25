@@ -219,6 +219,7 @@ async def test_customers_see_live_offers_and_the_notice(env):  # noqa: F811
     page = (await site.get("/")).body.decode()
     strip = page.split('<section class="promos', 1)[1].split("</section>", 1)[0]
     assert "عروض &lt;b&gt;رمضان&lt;/b&gt;" in strip and 'href="/b/b00000001"' in strip and "اشحن" in strip
+    assert strip.count('class="fx-beam"') == 1 and "promos__dot" not in strip  # one offer: no dots to turn
     assert "عرض بكرة" not in page and "عرض متوقف" not in page
     assert page.index('class="promos') < page.index('<h1 class="page__title">الألعاب</h1>')
     assert 'class="notice"' in page and "صيانة سيرفرات ببجي" in page and 'href="/b/b00000003"' in page
@@ -237,6 +238,10 @@ async def test_three_offers_at_most_and_the_owners_preview(env):  # noqa: F811
     await _store_banners(h, [_b(1), _b(2), _b(3), _b(4), _b(5, title="عرض الويكند", start=soon)])
     page = (await site.get("/")).body.decode()
     assert page.count('class="promo"') == 3 and "promos--3" in page and "عرض 4" not in page
+    # every card has the running light; dots for turning them on a phone, the first one marked
+    assert page.count('class="fx-beam"') == 3
+    assert page.count('<button class="promos__dot') == 3
+    assert '<button class="promos__dot is-on" aria-current="true" type="button" aria-label="العرض 1">' in page
 
     customer = cookie_of(await site.get("/auth/tg/shop?" + tapped(CUSTOMER)), "trs")
     page = (await site.get("/?preview=1", customer)).body.decode()

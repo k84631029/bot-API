@@ -654,20 +654,27 @@ def _promo(b: dict, first: bool, preview: bool, now) -> str:
         when = nice_when(as_time(b["start"]), now) if b.get("state") == "soon" else ""
         label = {"live": "شغّالة الحين", "off": "متوقفة", "soon": f"تبدأ {when}"}.get(b.get("state", "live"), "")
         tag = f'<span class="promo__tag">{esc(label)}</span>'
-    inner = art + words + tag
+    inner = art + words + tag + FX_BEAM  # a light running round the edge
     card = (f'<a class="promo__card" href="{esc(href)}"{out}{name}>{inner}</a>' if href
             else f'<div class="promo__card">{inner}</div>')
     return f'<li class="promo">{card}</li>'
 
 
 def promo_strip(offers: list[dict], preview: bool = False, now=None) -> str:
-    """The offers above the games: one fills the row; more swipe on a phone and sit side by
-    side on a wide screen. Nothing moves on its own."""
+    """The offers above the games: one fills the row; more sit side by side on a wide screen,
+    and on a phone or a tablet they swipe and turn by themselves every 4 seconds (APP_JS),
+    with dots under them that the script shows."""
     if not offers:
         return ""
     cards = "".join(_promo(b, i == 0, preview, now) for i, b in enumerate(offers))
+    dots = ""
+    if len(offers) > 1:
+        on = ' is-on" aria-current="true'  # the first one, until the script moves it
+        dots = "".join(f'<button class="promos__dot{on if i == 0 else ""}" type="button" aria-label="العرض {i + 1}">'
+                       '<i></i></button>' for i in range(len(offers)))
+        dots = f'<div class="promos__dots">{dots}</div>'
     return (f'<section class="promos promos--{min(len(offers), 3)}" aria-label="العروض">'
-            f'<ul class="promos__row" role="list">{cards}</ul></section>')
+            f'<ul class="promos__row" role="list">{cards}</ul>{dots}</section>')
 
 
 def notice_bar(n: dict | None, preview: bool = False, now=None) -> str:

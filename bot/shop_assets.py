@@ -1712,7 +1712,31 @@ h1,h2,.page__title,.head h2,.step__t{font-family:var(--f-head);font-weight:700}
 .promos--1 .promo__go{height:36px;padding:0 12px 0 14px;font-size:14px}
 a.promo__card:focus-visible{outline:2px solid var(--primary);outline-offset:3px}
 @media (hover:hover){a.promo__card:hover{border-color:color-mix(in srgb,var(--primary) 60%,var(--line-2))}}
-@media (prefers-reduced-motion:reduce){.promo__card{transition:none}}
+/* the motion the owner picked: a light running round each card (Border Beam, out of step from one
+   card to the next), a shine across the button, and on phones the cards turn every 4 seconds */
+.promo__card>.fx-beam{--bw:0px;inset:0;z-index:1;padding:2px;animation-duration:6s}
+.promo:nth-child(2) .fx-beam{animation-delay:-2s}
+.promo:nth-child(3) .fx-beam{animation-delay:-4s}
+.promo__go{position:relative;overflow:hidden}
+.promo__go::after{content:"";position:absolute;inset:0;pointer-events:none;transform:translateX(130%);
+  background:linear-gradient(100deg,transparent 30%,rgba(255,255,255,.55) 50%,transparent 70%);
+  animation:promo-shine 3.4s ease-in-out infinite}
+.promo:nth-child(2) .promo__go::after{animation-delay:1.1s}
+.promo:nth-child(3) .promo__go::after{animation-delay:2.2s}
+@keyframes promo-shine{0%,55%{transform:translateX(130%)}100%{transform:translateX(-130%)}}
+.promos__dots{display:none;justify-content:center;gap:4px;margin-top:6px}
+.promos.is-live .promos__dots{display:flex}
+.promos__dot{width:30px;height:24px;padding:9px 4px;border:0;background:var(--line-2);background-clip:content-box;
+  border-radius:6px;cursor:pointer}
+.promos__dot i{display:block;width:0;height:6px;border-radius:3px;background:var(--primary)}
+.promos__dot.is-on i{width:100%}
+.promos.is-auto .promos__dot.is-on i{animation:promo-fill 4s linear both}
+@keyframes promo-fill{from{width:0}to{width:100%}}
+@media (prefers-reduced-motion:reduce){
+  .promo__card{transition:none}
+  .promo__go::after{display:none;animation:none}
+  .promos.is-auto .promos__dot.is-on i{animation:none}
+}
 @media (min-width:600px){  /* tablets: the column is still narrow, so the cards keep swiping */
   .promos__row{grid-auto-columns:84%}
   .promos--1 .promos__row{grid-auto-columns:100%}
@@ -1731,6 +1755,7 @@ a.promo__card:focus-visible{outline:2px solid var(--primary);outline-offset:3px}
 @media (min-width:960px){
   .promos{margin-bottom:30px}
   .promos__row{grid-auto-flow:row;grid-template-columns:repeat(var(--n,1),minmax(0,1fr));gap:18px;margin:0;padding:0;overflow:visible}
+  .promos.is-live .promos__dots{display:none}
   .promos--2 .promos__row{--n:2}
   .promos--3 .promos__row{--n:3}
   .promos--1 .promo__card{aspect-ratio:16/5;border-radius:24px}
@@ -1908,6 +1933,70 @@ APP_JS = r"""
       document.querySelectorAll("[data-search-hide]").forEach(function (el) { el.hidden = !!q; });
     });
   });
+
+  // the home page's offers, on a phone or a tablet (where they swipe): they turn by themselves
+  // every 4 seconds, only while on screen, not for someone who asked for less motion, and never
+  // again once the customer touches them; the dots show which one and take you to one
+  var promos = document.querySelector(".promos:not(.promos--1)");
+  var prow = promos && promos.querySelector(".promos__row");
+  if (prow) (function () {
+    var cards = [].slice.call(prow.querySelectorAll(".promo"));
+    var dots = [].slice.call(promos.querySelectorAll(".promos__dot"));
+    if (cards.length < 2) return;
+    var still = !!(window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches);
+    var seen = true, stopped = still, cur = 0, wait = 0, timer = 0;
+    var rtl = getComputedStyle(prow).direction === "rtl";
+    function scrolls() { return prow.scrollWidth > prow.clientWidth + 2; }
+    function pad() { return parseFloat(getComputedStyle(prow).getPropertyValue("scroll-padding-inline-start")) || 16; }
+    function nearest() {
+      var r = prow.getBoundingClientRect(), edge = rtl ? r.right - pad() : r.left + pad(), best = 0, gap = Infinity;
+      cards.forEach(function (c, i) {
+        var b = c.getBoundingClientRect(), d = Math.abs((rtl ? b.right : b.left) - edge);
+        if (d < gap) { gap = d; best = i; }
+      });
+      return best;
+    }
+    function mark(i) {
+      cur = i;
+      dots.forEach(function (d, n) {
+        d.classList.toggle("is-on", n === i);
+        if (n === i) d.setAttribute("aria-current", "true"); else d.removeAttribute("aria-current");
+        var bar = d.firstElementChild;
+        if (n === i && bar) { bar.style.animation = "none"; void bar.offsetWidth; bar.style.animation = ""; }
+      });
+    }
+    function go(i) {
+      var r = prow.getBoundingClientRect(), b = cards[i].getBoundingClientRect();
+      var delta = rtl ? b.right - (r.right - pad()) : b.left - (r.left + pad());
+      prow.scrollBy({ left: delta, behavior: still ? "auto" : "smooth" });
+      mark(i);
+    }
+    function stop() {
+      if (stopped) return;
+      stopped = true;
+      clearInterval(timer);
+      promos.classList.remove("is-auto");
+    }
+    promos.classList.add("is-live");
+    if (!stopped) {
+      promos.classList.add("is-auto");
+      timer = setInterval(function () {
+        if (stopped || !seen || document.hidden || !scrolls()) return;
+        go((nearest() + 1) % cards.length);
+      }, 4000);
+    }
+    prow.addEventListener("scroll", function () {
+      clearTimeout(wait);
+      wait = setTimeout(function () { var n = nearest(); if (n !== cur) mark(n); }, 90);
+    }, { passive: true });
+    ["pointerdown", "touchstart", "wheel", "keydown"].forEach(function (t) {
+      prow.addEventListener(t, stop, { passive: true });
+    });
+    dots.forEach(function (d, n) { d.addEventListener("click", function () { stop(); go(n); }); });
+    if ("IntersectionObserver" in window) {
+      new IntersectionObserver(function (es) { seen = es[0].isIntersecting; }, { threshold: 0.5 }).observe(prow);
+    }
+  })();
 
   // the footer's waves move only while it is on screen
   var sf = document.querySelector(".sf");
