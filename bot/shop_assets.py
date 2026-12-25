@@ -803,18 +803,16 @@ body:has(>.sf)>main{flex:1 0 auto}
 .star.is-on{color:var(--gold)}
 
 /* receipt: the top is torn off the roll */
-/* the receipt number: copy it, and until when anyone may check it (/v) */
-.rnum{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:12px;align-items:center;margin:0 18px 18px;padding:12px 14px;
-  border-radius:14px;background:var(--sunk);border:1.5px dashed var(--line-2)}
-.rnum__ic{display:grid;place-items:center;width:38px;height:38px;border-radius:50%;background:var(--primary-tint);color:var(--primary)}
-.rnum__ic .ic{width:19px;height:19px}
-.rnum__t{display:grid;min-width:0}
-.rnum__t small{color:var(--muted);font-size:13px;line-height:18px}
-.rnum__t b{justify-self:start;font:700 19px/26px var(--f-num);letter-spacing:.04em;font-variant-numeric:tabular-nums}
-.rnum__t em{font-style:normal;color:var(--ink-2);font-size:13px;line-height:20px}
-.rnum__t em a{display:inline-block;padding:10px 0;margin:-10px 0;color:var(--primary);font-weight:600;text-decoration:underline;
+/* the receipt number: one line of the receipt (copy it), and until when anyone may check it (/v) under it */
+.rnum{display:grid;grid-template-columns:auto minmax(0,1fr) auto;grid-template-areas:"k v copy" "note note note";
+  align-items:center;gap:2px 10px;margin:0 16px;padding:12px 0 16px;border-top:1.5px dashed var(--line-2)}
+.rnum__k{grid-area:k;color:var(--muted);font-size:14px;line-height:22px}
+.rnum__v{grid-area:v;justify-self:end;font:600 15px/22px var(--f-num);letter-spacing:.03em;font-variant-numeric:tabular-nums;white-space:nowrap}
+.rnum .copy{grid-area:copy;height:32px;padding:0 10px}
+.rnum__note{grid-area:note;margin-top:4px;color:var(--muted);font-size:12.5px;line-height:19px}
+.rnum__note a{display:inline-block;padding:10px 0;margin:-10px 0;color:var(--primary);font-weight:600;text-decoration:underline;
   text-underline-offset:3px;white-space:nowrap}
-.rnum__t em bdi{white-space:nowrap}
+.rnum__note bdi{white-space:nowrap}
 /* /v: check a receipt */
 .lead{margin:-8px 0 18px;color:var(--ink-2);font-size:15px;line-height:25px}
 .vform{display:grid;gap:16px}
@@ -887,7 +885,7 @@ body:has(>.sf)>main{flex:1 0 auto}
 .rcpt__sum{margin:12px 16px 0;padding:2px 0 4px;border-top:1.5px dashed var(--line-2)}
 .rcpt__sum .rcpt__row{border-bottom:0;padding:9px 0}
 .rcpt__sum .rcpt__total{border-top:0;padding:2px 0 8px}
-.rcpt--order .rnum{margin-top:4px}
+.rcpt--order .rnum{margin-top:8px}
 .rcpt__old{margin:0 18px 18px}
 
 /* the payment did not go through */

@@ -1443,11 +1443,10 @@ def _rn_box(rn: dict | None) -> str:
     """The receipt number, to copy, and until when anyone may check it on /v."""
     if not rn:
         return ""
-    until = (f'<em>أي أحد تعطيه الرقم يقدر <a href="/v?n={esc(rn["number"])}">يتأكد منه</a> لين '
-             f'<bdi>{nice_when(rn["until"])}</bdi></em>' if rn.get("until") else "")
-    return (f'<div class="rnum"><span class="rnum__ic">{icon("shield")}</span>'
-            f'<span class="rnum__t"><small>رقم الإيصال</small><b dir="ltr">{esc(rn["text"])}</b>{until}</span>'
-            f'{_copy(rn["number"])}</div>')
+    until = (f'<small class="rnum__note">أي أحد تعطيه الرقم يقدر <a href="/v?n={esc(rn["number"])}">يتأكد منه</a> لين '
+             f'<bdi>{nice_when(rn["until"])}</bdi></small>' if rn.get("until") else "")
+    return (f'<div class="rnum"><span class="rnum__k">رقم الإيصال</span><b class="rnum__v" dir="ltr">{esc(rn["text"])}</b>'
+            f'{_copy(rn["number"])}{until}</div>')
 
 
 _RATE_SAID = {
