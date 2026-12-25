@@ -350,9 +350,42 @@ class OrderPage(_Shop):
             return self.redirect("/orders")
         order, method = found
         arts, own = await _arts(self.shop, [order])
+        rn = await self.shop.rn_info(order.receipt_no)
+        mine = order.product_id in own
         self.html(P.order_page(self.ctx(), order, self.user.first_name or "", self.shop.money, _params_of,
-                               _flatten, arts.get(order.product_id), order.product_id in own, method,
-                               await self.shop.rn_info(order.receipt_no), await self._rate(order)))
+                               _flatten, arts.get(order.product_id), mine, method, rn, await self._rate(order),
+                               await self._again(order, mine), self._help(order, rn)))
+
+    async def _again(self, order, own: bool) -> str | None:
+        """«اشحن مرة ثانية»: the same pack, with the same player ID filled in, while the pack is still sold."""
+        if order.status not in ("accept", "reject"):
+            return None
+        try:
+            found = await self.shop.product(order.product_id)
+        except (G4SError, G4SUnavailable):
+            return None
+        if found is None:
+            return None
+        params = _params_of(order)
+        if not own and params and PLAYER_ID.fullmatch(str(params[0][1])):
+            return f"/i/{order.product_id}?id={params[0][1]}"
+        return f"/i/{order.product_id}"
+
+    def _help(self, order, rn: dict | None) -> list[tuple[str, str]]:
+        """«مشكلة في هذا الطلب؟»: support in Telegram and WhatsApp, with the order's number written in the message."""
+        from .handlers.common import support_url
+
+        text = quote(f"مرحبا، عندي استفسار عن طلبي رقم {rn['text'] if rn else order.uuid}")
+        links = []
+        tg = support_url(getattr(self.shop.settings, "support_contact", ""))
+        wa = whatsapp_url(getattr(self.shop.settings, "support_whatsapp", ""))
+        if tg:
+            links.append((f"{tg}?text={text}", "tg"))
+        if wa:
+            links.append((f"{wa}?text={text}", "wa"))
+        if not links and self.shop.bot_username:  # no support contact set: the bot itself
+            links.append((f"https://t.me/{self.shop.bot_username}", "tg"))
+        return links
 
     async def _rate(self, order) -> dict | None:
         """The «قيّم طلبك» box: None before the order is done."""

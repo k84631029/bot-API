@@ -15,6 +15,7 @@ from urllib.parse import urlencode
 from .banners import as_time
 from .own import is_own_id
 from .ratings import NOTE_MAX
+from .receipts import fmt as receipt_fmt
 from .shop_assets import APP_CSS, APP_JS, PHONE3D_JS
 
 ASSET_VERSION = hashlib.sha1((APP_CSS + APP_JS).encode()).hexdigest()[:10]
@@ -106,6 +107,10 @@ _ICONS = {
     "undo": '<path d="M9 14L4 9l5-5"/><path d="M4 9h10a6 6 0 0 1 0 12h-3"/>',
     "minus": '<path d="M5 12h14"/>',
     "star": '<path d="M12 3.2l2.6 5.3 5.8.85-4.2 4.1 1 5.8L12 16.5l-5.2 2.75 1-5.8-4.2-4.1 5.8-.85z"/>',
+    "hourglass": '<path d="M6 3h12M6 21h12"/><path d="M7.5 3v2.6c0 1.9 1.7 3.4 4.5 6.4-2.8 3-4.5 4.5-4.5 6.4V21'
+                 'M16.5 3v2.6c0 1.9-1.7 3.4-4.5 6.4 2.8 3 4.5 4.5 4.5 6.4V21"/>',
+    "repeat": '<path d="M16.5 3l3 3-3 3"/><path d="M4.5 11V9.5A3.5 3.5 0 0 1 8 6h11.5"/><path d="M7.5 21l-3-3 3-3"/>'
+              '<path d="M19.5 13v1.5A3.5 3.5 0 0 1 16 18H4.5"/>',
 }
 
 
@@ -288,7 +293,10 @@ _WAVES = ('<svg class="sf__waves" viewBox="0 24 150 28" preserveAspectRatio="non
 def site_foot(ctx: dict) -> str:
     """The foot of every page but the payment steps: gentle waves, help, the store's links and policies."""
     store, bot = ctx["store"], ctx.get("bot_username") or ""
-    link, wa = ctx.get("support") or "", ctx.get("whatsapp") or ""
+    about = ctx.get("help")  # a page's own help (the order page: about that order), else the store's
+    link, wa = ((about.get("tg", ""), about.get("wa", "")) if about
+                else (ctx.get("support") or "", ctx.get("whatsapp") or ""))
+    help_t, help_s = ((about["title"], about["sub"]) if about else ("تحتاج مساعدة؟", "كلمنا ونرد عليك بأسرع وقت"))
     talk = "".join(
         f'<a class="sf__btn sf__btn--{cls}" href="{esc(href)}" target="_blank" rel="noopener">{icon(ic)}<span>{label}</span></a>'
         for href, cls, ic, label in ((link, "tg", "send", "تيليجرام"), (wa, "wa", "chat", "واتساب")) if href)
@@ -314,7 +322,7 @@ def site_foot(ctx: dict) -> str:
     return f"""<footer class="sf">{_WAVES}<div class="sf__body"><div class="wrap">
   <div class="sf__top">
     <section class="sf__help"><span class="sf__help-ic">{icon("headset")}</span>
-      <div class="sf__help-t"><b>تحتاج مساعدة؟</b><small>كلمنا ونرد عليك بأسرع وقت</small></div>
+      <div class="sf__help-t"><b>{help_t}</b><small>{help_s}</small></div>
       {f'<div class="sf__talk">{talk}</div>' if talk else ""}</section>
     <div class="sf__dds">{"".join(groups)}</div>
   </div>
@@ -1341,6 +1349,23 @@ def _copy(value: str) -> str:
             f'{icon("copy")}<span>نسخ</span></button>')
 
 
+def _codebox(value: str, label: str = "") -> str:
+    """A code (or delivery text) as a ticket: its label and «نسخ» on top, the code under them on a line of its own.
+    A code breaks only at its dashes when it must; text with lines keeps them."""
+    text = chr(10) in value
+    label = label or ("التسليم" if text else "الكود")
+    shown = esc(value) if text else esc(value).replace("-", "-<wbr>")
+    return (f'<div class="codebox{" codebox--text" if text else ""}"><span class="codebox__label">{esc(label)}</span>'
+            f'{_copy(value)}<b dir="auto" class="mono">{shown}</b></div>')
+
+
+def _order_ref(o) -> tuple[str, str, str]:
+    """(label, shown, to copy): the receipt number, or the long order number for orders from before receipt numbers."""
+    if getattr(o, "receipt_no", ""):
+        return "رقم الإيصال", receipt_fmt(o.receipt_no), o.receipt_no
+    return "رقم الطلب", o.uuid, o.uuid
+
+
 def order_card(o, money, params_of, flatten, art: dict | None = None, own: bool = False,
                link: bool = False) -> str:
     """One order: what, to whom, how much, its status, and the code or reply.
@@ -1359,14 +1384,13 @@ def order_card(o, money, params_of, flatten, art: dict | None = None, own: bool 
     extra = ""
     if o.status == "accept" and o.replay:
         if own:  # the owner's codes or delivery text: the thing the customer bought
-            for value in (str(v) for v in o.replay if str(v).strip()):
-                kind = "التسليم" if chr(10) in value else "الكود"
-                extra += (f'<div class="codebox"><span class="codebox__label">{kind}</span>'
-                          f'<b dir="auto" class="mono">{esc(value)}</b>{_copy(value)}</div>')
+            extra = "".join(_codebox(value) for value in (str(v) for v in o.replay if str(v).strip()))
         else:
-            extra = f'<p class="ocard__note">{icon("check")}رد المزود: <span dir="auto">{esc(flatten(o.replay))}</span></p>'
+            extra = (f'<p class="ocard__note">{icon("check")}تفاصيل التسليم: '
+                     f'<span dir="auto">{esc(flatten(o.replay))}</span></p>')
     elif o.status == "reject":
         extra = ('<p class="ocard__note ocard__note--bad">ما تنفذ الطلب، ورجع المبلغ لمحفظتك</p>')
+    ref_label, ref_shown, ref_copy = _order_ref(o)
     href = f"/order/{o.uuid}"
     opener = (f'<a class="ocard__open" href="{href}">عرض الإيصال{icon("chevron", "flip")}</a>' if link else "")
     if link and o.status == "accept":  # ⭐ rate it from its page, or the stars it was given
@@ -1380,8 +1404,8 @@ def order_card(o, money, params_of, flatten, art: dict | None = None, own: bool 
             f'<small>{icon("clock")}<bdi>{nice_when(o.created_at)}</bdi></small></div>'
             f'<span class="badge badge--{tone}">{label}</span></div>'
             f'<div class="ocard__rows">{rows}</div>{extra}'
-            f'<details class="ocard__more"><summary>رقم الطلب</summary>'
-            f'<div class="ocard__id"><code dir="ltr">{esc(o.uuid)}</code>{_copy(o.uuid)}</div></details>'
+            f'<details class="ocard__more"><summary>{ref_label}</summary>'
+            f'<div class="ocard__id"><code dir="ltr">{esc(ref_shown)}</code>{_copy(ref_copy)}</div></details>'
             f'{opener}</li>')
 
 
@@ -1419,7 +1443,7 @@ def _rn_box(rn: dict | None) -> str:
     """The receipt number, to copy, and until when anyone may check it on /v."""
     if not rn:
         return ""
-    until = (f'<em>يقدر أي أحد <a href="/v?n={esc(rn["number"])}">يتحقق منه</a> لين '
+    until = (f'<em>أي أحد تعطيه الرقم يقدر <a href="/v?n={esc(rn["number"])}">يتأكد منه</a> لين '
              f'<bdi>{nice_when(rn["until"])}</bdi></em>' if rn.get("until") else "")
     return (f'<div class="rnum"><span class="rnum__ic">{icon("shield")}</span>'
             f'<span class="rnum__t"><small>رقم الإيصال</small><b dir="ltr">{esc(rn["text"])}</b>{until}</span>'
@@ -1478,25 +1502,63 @@ def _rate_box(o, rate: dict | None) -> str:
     return f'<section class="sec" id="rate">{_head("تقييمك" if n else "قيّم طلبك")}{body}</section>'
 
 
+def _receipt_item(o, money, params_of, flatten, art: dict | None, own: bool) -> str:
+    """The order on its receipt: the product, where it went, and what came back (the code, or the delivery)."""
+    art = art or {"key": o.product_name.encode().hex()[:6] or "0", "name": o.product_name, "image": ""}
+    game = art.get("name") or ""
+    rows = ""
+    for i, (k, v) in enumerate(params_of(o)):
+        if i == 0 and not own:
+            rows += f'<div class="rcpt__row"><span>التسليم إلى</span><b dir="ltr">{esc(v)}</b></div>'
+            if o.player_name:  # kept on the order when it was paid: never looked up again
+                rows += f'<div class="rcpt__row"><span>اسم اللاعب</span><b dir="auto">{esc(o.player_name)}</b></div>'
+        else:
+            rows += f'<div class="rcpt__row"><span>{esc(k)}</span><b dir="auto">{esc(v)}</b></div>'
+    if o.qty > 1:
+        rows += f'<div class="rcpt__row"><span>الكمية</span><b class="num">{o.qty}</b></div>'
+    got = ""
+    if o.status == "accept" and o.replay:
+        if own:  # the owner's codes or delivery text: the thing the customer bought
+            got = "".join(_codebox(value) for value in (str(v) for v in o.replay if str(v).strip()))
+        elif flatten(o.replay):
+            got = _codebox(flatten(o.replay), "تفاصيل التسليم")
+    return (f'<div class="rcpt__body"><div class="rcpt__item">{app_icon(art)}<div class="rcpt__what">'
+            f'<b dir="auto">{esc(o.product_name)}</b>'
+            f'{f"<small dir={chr(34)}auto{chr(34)}>{esc(game)}</small>" if game and game != o.product_name else ""}'
+            f'</div></div>{f"<div class={chr(34)}rcpt__rows{chr(34)}>{rows}</div>" if rows else ""}{got}</div>')
+
+
 def order_page(ctx: dict, o, name: str, money, params_of, flatten, art: dict | None, own: bool,
-               method: str, rn: dict | None = None, rate: dict | None = None) -> str:
-    """One order on its own, in the receipt's design (opened from «طلباتي»)."""
+               method: str, rn: dict | None = None, rate: dict | None = None,
+               again: str | None = None, help_links: list[tuple[str, str]] | None = None) -> str:
+    """One order on its own, as one receipt (opened from «طلباتي»): its state on top, then the product,
+    the payment and the receipt number; then the rating, ordering it again, and help with it."""
     store = ctx.get("store") or ""
     if o.status == "accept":
-        mood, line = "ok", "تم تنفيذ طلبك بنجاح، استمتع 🎮"
+        mood, title, line, ic = "ok", "تم تنفيذ طلبك", f"شكراً لتسوّقك من {store} 🤍", "check"
     elif o.status == "reject":
-        mood, line = "bad", "ما تنفذ الطلب، ورجع المبلغ لمحفظتك"
+        mood, title, line, ic = "bad", "ما تنفذ طلبك", "رجع المبلغ لمحفظتك، وتقدر تطلب مرة ثانية", "x"
     else:
-        mood, line = "wait", "طلبك جاري تنفيذه، والصفحة تتحدث لحالها"
+        mood, title, line, ic = "wait", "طلبك قيد التنفيذ", "نتابعه الحين، والصفحة تتحدث لحالها", "hourglass"
     pay = (f'{icon("card")}مدى · Apple Pay · بطاقة' if method == "card" else f'{icon("wallet")}المحفظة')
     refresh = '<meta http-equiv="refresh" content="6">' if mood == "wait" else ""
     number = o.uuid.replace("-", "")[:8].upper()  # orders from before receipt numbers
+    old = "" if rn else (f'<details class="ocard__more rcpt__old"><summary>رقم الطلب كامل</summary>'
+                         f'<div class="ocard__id"><code dir="ltr">{esc(o.uuid)}</code>{_copy(o.uuid)}</div></details>')
+    again_label = ("جرّب مرة ثانية" if mood == "bad"
+                   else ("اطلب مرة ثانية" if own else "اشحن مرة ثانية"))
+    if again and mood != "wait":
+        actions = (f'<a class="btn btn--primary btn--block" href="{esc(again)}">{icon("repeat")}{again_label}</a>'
+                   f'<a class="btn btn--block" href="/orders">{icon("box")}طلباتي</a>')
+    else:
+        actions = (f'<a class="btn btn--primary btn--block" href="/orders">{icon("box")}طلباتي</a>'
+                   '<a class="btn btn--block" href="/games">متابعة التسوق</a>')
     body = f"""{refresh}
 <div class="wrap page narrow rise">
-  <section class="rcpt">
+  <section class="rcpt rcpt--order">
     <div class="rcpt__hero rcpt__hero--{mood}">
-      <span class="rcpt__check">{icon("check" if mood == "ok" else ("clock" if mood == "wait" else "receipt"))}</span>
-      <h1>شكراً لتسوّقك من {esc(store)} 🤍</h1>
+      <span class="rcpt__check">{icon(ic)}</span>
+      <h1>{title}</h1>
       <p>{esc(line)}</p>
     </div>
     <div class="rcpt__meta">
@@ -1504,20 +1566,19 @@ def order_page(ctx: dict, o, name: str, money, params_of, flatten, art: dict | N
       {_meta_no(rn, number)}
       <span>{icon("clock")}<bdi>{nice_when(o.created_at)}</bdi></span>
     </div>
-    {_rn_box(rn)}
+    {_receipt_item(o, money, params_of, flatten, art, own)}
+    <div class="rcpt__sum">
+      <div class="rcpt__row"><span>طريقة الدفع</span><b class="rcpt__method">{pay}</b></div>
+      <div class="rcpt__row rcpt__total"><span>الإجمالي</span><b class="num">{esc(money(o.amount))}</b></div>
+    </div>
+    {_rn_box(rn)}{old}
   </section>
-  <section class="sec">{_head("المنتج")}<ul class="ocards" role="list">
-    {order_card(o, money, params_of, flatten, art, own)}</ul></section>
   {_rate_box(o, rate)}
-  <section class="rcpt rcpt--sum">
-    <div class="rcpt__row"><span>طريقة الدفع</span><b class="rcpt__method">{pay}</b></div>
-    <div class="rcpt__row rcpt__total"><span>الإجمالي</span><b class="num">{esc(money(o.amount))}</b></div>
-  </section>
-  <div class="rcpt__actions">
-    <a class="btn btn--primary btn--block" href="/orders">{icon("box")}طلباتي</a>
-    <a class="btn btn--block" href="/games">متابعة التسوق</a>
-  </div>
+  <div class="rcpt__actions">{actions}</div>
 </div>"""
+    if help_links:  # «مشكلة في هذا الطلب؟» in the foot: support with the order's number already written
+        ctx = {**ctx, "help": {"title": "مشكلة في هذا الطلب؟", "sub": "كلمنا، ورقم طلبك مكتوب في الرسالة",
+                               **{kind: href for href, kind in help_links}}}
     return shell(ctx, "تفاصيل الطلب", body, "orders")
 
 
@@ -1534,7 +1595,7 @@ def topup_receipt(ctx: dict, r: dict, name: str, money) -> str:
 <div class="wrap page narrow rise">
   <section class="rcpt">
     <div class="rcpt__hero rcpt__hero--{mood}">
-      <span class="rcpt__check">{icon("check" if paid else "clock")}</span>
+      <span class="rcpt__check">{icon("check" if paid else "hourglass")}</span>
       <h1>{"تم شحن محفظتك 🤍" if paid else "جاري تأكيد الدفع"}</h1>
       <p>{esc(line)}</p>
     </div>
@@ -1594,7 +1655,7 @@ def receipt(ctx: dict, r: dict, name: str, money, params_of, flatten, arts: dict
 <div class="wrap page narrow rise">
   <section class="rcpt">
     <div class="rcpt__hero rcpt__hero--{mood}">
-      <span class="rcpt__check">{icon("check" if mood == "ok" else ("clock" if mood == "wait" else "receipt"))}</span>
+      <span class="rcpt__check">{icon("check" if mood == "ok" else ("hourglass" if mood == "wait" else "receipt"))}</span>
       <h1>شكراً لتسوّقك من {esc(store)} 🤍</h1>
       <p>{esc(line)}</p>
     </div>

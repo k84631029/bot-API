@@ -716,7 +716,8 @@ body:has(>.sf)>main{flex:1 0 auto}
 .ocard--skip{opacity:.75;border-style:dashed}
 .ocard--skip .ocard__head{justify-content:space-between}
 /* a code is a ticket too: notched, on a copper perforated edge */
-.codebox{position:relative;display:flex;align-items:center;gap:10px;margin-top:12px;padding:12px 16px;
+.codebox{position:relative;display:grid;grid-template-columns:minmax(0,1fr) auto;grid-template-areas:"label copy" "code code";
+  align-items:center;gap:6px 10px;margin-top:12px;padding:10px 16px 14px;
   border:1.5px dashed color-mix(in srgb,var(--primary) 55%,transparent);border-radius:14px;background:var(--lit)}
 .codebox::before,.codebox::after{content:"";position:absolute;top:50%;width:14px;height:14px;margin-top:-7px;border-radius:50%;
   background:var(--surface);border:1.5px dashed color-mix(in srgb,var(--primary) 55%,transparent)}
@@ -724,15 +725,19 @@ body:has(>.sf)>main{flex:1 0 auto}
 .codebox::after{inset-inline-end:-7.75px;clip-path:inset(0 50% 0 0)}
 [dir=rtl] .codebox::before{clip-path:inset(0 50% 0 0)}
 [dir=rtl] .codebox::after{clip-path:inset(0 0 0 50%)}
-.codebox__label{flex:none;font-size:13px;color:var(--muted)}
-.codebox b{flex:1;min-width:0;font:700 15px/22px var(--f-code);letter-spacing:.03em;white-space:pre-wrap;word-break:break-all;color:var(--ink)}
+.codebox__label{grid-area:label;font-size:13px;color:var(--muted)}
+.codebox .copy{grid-area:copy}
+/* the code on one line; past the width it breaks at its dashes (<wbr>), only then anywhere */
+.codebox b{grid-area:code;min-width:0;font:700 17px/26px var(--f-code);letter-spacing:.04em;text-align:center;
+  white-space:normal;word-break:normal;overflow-wrap:anywhere;color:var(--ink)}
+.codebox--text b{text-align:start;white-space:pre-wrap;font-size:15px;line-height:24px;letter-spacing:.02em}
 .copy{flex:none;display:inline-flex;align-items:center;gap:4px;height:38px;padding:0 13px;border:1px solid var(--line-2);
   border-radius:var(--r-pill);background:var(--surface);color:var(--ink);font:600 12px/1 var(--f-text);cursor:pointer;
   transition:border-color .15s,color .15s}
 .copy:hover{border-color:var(--primary);color:var(--primary)}
 .copy .ic{width:15px;height:15px}
 .ocard__more{margin-top:10px}
-.ocard__more summary{cursor:pointer;color:var(--muted);font-size:13px;line-height:18px;width:max-content}
+.ocard__more summary{cursor:pointer;color:var(--muted);font-size:13px;line-height:18px;width:max-content;padding:11px 0;margin:-11px 0}
 .ocard__more summary:hover{color:var(--primary)}
 .ocard__id{display:flex;align-items:center;gap:8px;margin-top:6px}
 .ocard__id code{flex:1;min-width:0;font-size:12px;color:var(--muted);word-break:break-all}
@@ -807,7 +812,8 @@ body:has(>.sf)>main{flex:1 0 auto}
 .rnum__t small{color:var(--muted);font-size:13px;line-height:18px}
 .rnum__t b{justify-self:start;font:700 19px/26px var(--f-num);letter-spacing:.04em;font-variant-numeric:tabular-nums}
 .rnum__t em{font-style:normal;color:var(--ink-2);font-size:13px;line-height:20px}
-.rnum__t em a{color:var(--primary);font-weight:600;text-decoration:underline;text-underline-offset:3px;white-space:nowrap}
+.rnum__t em a{display:inline-block;padding:10px 0;margin:-10px 0;color:var(--primary);font-weight:600;text-decoration:underline;
+  text-underline-offset:3px;white-space:nowrap}
 .rnum__t em bdi{white-space:nowrap}
 /* /v: check a receipt */
 .lead{margin:-8px 0 18px;color:var(--ink-2);font-size:15px;line-height:25px}
@@ -848,7 +854,9 @@ body:has(>.sf)>main{flex:1 0 auto}
   box-shadow:0 0 0 8px color-mix(in srgb,var(--primary) 14%,transparent),0 10px 24px -10px rgba(0,0,0,.7)}
 .rcpt__hero--ok .rcpt__check{background:var(--ok);box-shadow:0 0 0 8px color-mix(in srgb,var(--ok) 14%,transparent),0 10px 24px -10px rgba(0,0,0,.7)}
 .rcpt__hero--bad .rcpt__check{background:var(--bad);box-shadow:0 0 0 8px color-mix(in srgb,var(--bad) 14%,transparent),0 10px 24px -10px rgba(0,0,0,.7)}
-.rcpt__hero--wait .rcpt__check .ic{animation:spin 2.4s linear infinite}
+.rcpt__hero--wait .rcpt__check .ic{animation:hourglass 2.6s var(--ease) infinite}
+@keyframes hourglass{0%,72%{transform:rotate(0)}100%{transform:rotate(180deg)}}
+@media (prefers-reduced-motion:reduce){.rcpt__hero--wait .rcpt__check .ic{animation:none}}
 .rcpt__check .ic{width:36px;height:36px;stroke-width:2.4}
 .rcpt__hero h1{margin:16px 0 4px;font-size:23px;line-height:34px}
 .rcpt__hero p{margin:0;color:var(--ink-2);font-size:15px;line-height:24px}
@@ -866,6 +874,22 @@ body:has(>.sf)>main{flex:1 0 auto}
 .rcpt__total span{color:var(--ink);font:700 18px/26px var(--f-head)}
 .rcpt__total b{font:700 22px/30px var(--f-num)}
 .rcpt__actions{display:grid;gap:10px;margin-top:18px}
+.rcpt__body{margin:0 16px;padding:16px 0 2px;border-top:1.5px dashed var(--line-2)}
+.rcpt__item{display:flex;align-items:center;gap:12px}
+.rcpt__item .app-ic{width:52px;height:52px;flex:none}
+.rcpt__what{display:grid;justify-items:start;min-width:0}
+.rcpt__what b{font:700 16px/24px var(--f-text)}
+.rcpt__what small{color:var(--muted);font-size:13px;line-height:20px}
+.rcpt__rows{margin-top:10px}
+.rcpt__rows .rcpt__row{padding:6px 0;border-bottom:0}
+.rcpt__rows .rcpt__row b{font-weight:600;text-align:end;overflow-wrap:anywhere}
+.rcpt__body .codebox{margin:12px 0 6px}
+.rcpt__sum{margin:12px 16px 0;padding:2px 0 4px;border-top:1.5px dashed var(--line-2)}
+.rcpt__sum .rcpt__row{border-bottom:0;padding:9px 0}
+.rcpt__sum .rcpt__total{border-top:0;padding:2px 0 8px}
+.rcpt--order .rnum{margin-top:4px}
+.rcpt__old{margin:0 18px 18px}
+
 /* the payment did not go through */
 .paybad{display:flex;align-items:center;gap:12px;margin:0 0 18px;padding:14px 16px;border-radius:var(--r-card);
   background:var(--bad-bg);border:1px solid color-mix(in srgb,var(--bad) 25%,transparent);color:var(--bad)}
