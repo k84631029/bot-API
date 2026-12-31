@@ -246,6 +246,7 @@ class ShopService:
             "category_key": category_key(p.category_name),
             "stock": await self.stock_of(p),
             "delivery": await self.delivery_of(p),
+            "secs": await self.orders.times.secs(p.id),  # how long it takes to arrive; None: not known yet
         }
         if info["stock"] is not None and p.qty.kind == "range":
             info["qty_max"] = max(1, min(p.qty.max, info["stock"]))

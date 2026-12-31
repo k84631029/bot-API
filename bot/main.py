@@ -22,9 +22,9 @@ from .edfapay import EdfaPay
 from .g4s import G4SClient
 from .handlers import owner, rate, user
 from .handlers.common import BTN_ADMIN, Services
-from .jobs import (cleanup_job, daily_report_job, make_notifiers, missed_payments_job,
-                   payment_status_job, price_guard_job, provider_balance_job, reconcile_job,
-                   redeem_follow_job, verify_log_job)
+from .jobs import (cleanup_job, daily_report_job, delivery_times_job, make_notifiers,
+                   missed_payments_job, payment_status_job, price_guard_job, provider_balance_job,
+                   reconcile_job, redeem_follow_job, verify_log_job)
 from .stats import RIYADH
 from .orders import OrderService
 from . import activity
@@ -246,6 +246,7 @@ def build_app(settings: Settings, store: Store | None = None, api: G4SClient | N
     jq.run_repeating(missed_payments_job, interval=6 * 3600, first=20)
     jq.run_repeating(price_guard_job, interval=300, first=90)
     jq.run_repeating(verify_log_job, interval=6 * 3600, first=300)
+    jq.run_repeating(delivery_times_job, interval=3600, first=60)
     if "redeem" in app.bot_data:
         jq.run_repeating(redeem_follow_job, interval=30, first=40)
     jq.run_daily(daily_report_job, time=dtime(0, 1, tzinfo=RIYADH), name="daily_report")

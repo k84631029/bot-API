@@ -13,6 +13,7 @@ from pathlib import Path
 from urllib.parse import urlencode
 
 from .banners import as_time
+from .delivery import SLOW, within
 from .own import is_own_id
 from .ratings import NOTE_MAX
 from .receipts import fmt as receipt_fmt
@@ -41,6 +42,8 @@ DELIVERY = {
     "code": ("bolt", "تسليم فوري", "التسليم", "ticket", "الكود يطلع لك مباشرة بعد الدفع، وتلقاه في طلباتي"),
     "service": ("clock", "ينفذ بعد الطلب", "بيانات الطلب", "clock", "نبدأ طلبك بعد الدفع، وتتابعه من طلباتي"),
 }
+# In place of «فوري» once the orders show that a pack of the game takes longer (delivery.SLOW).
+DELIVERY_SLOW = {"id": "شحن تلقائي", "code": "تسليم تلقائي"}
 # The details sheet of a pack (the eye button): how it arrives, and what to check before paying.
 DETAILS = {
     "id": ("الشحن يتنفذ تلقائياً بعد الدفع على الآيدي اللي تكتبه، ويوصل لحسابك في اللعبة. تتابع حالته من طلباتي",
@@ -593,6 +596,7 @@ HOWTO_STEPS = (("اختر الباقة", "لكل باقة يوجد سعر"),
                ("اكتب آيديك", "الشحن يتم على نفس الآيدي، لا تخطئ فيه"),
                ("ادفع", "بمدى أو Apple Pay أو من رصيد محفظتك"),
                ("الشحن فوري", "ويمكنك التحقق منه من قسم طلباتي"))
+HOWTO_LAST_SLOW = ("الشحن تلقائي", "وتتابعه من قسم طلباتي")
 HOWTO_SHORT = ("الباقة", "الآيدي", "الدفع", "الشحن")
 HOWTO_NOTES = ("لكل باقة يوجد سعر", "الشحن يتم على نفس الآيدي، لا تخطئ فيه",
                "مدى أو Apple Pay أو من المحفظة", "الشحن فوري، تحقق منه من طلباتي")
@@ -641,6 +645,9 @@ def _howto(cat: dict, pick: dict, money, flow: dict | None = None) -> str:
     mode = flow["mode"] if gift else ""
     steps = [(t, d.format(mode=mode)) for t, d in FRIEND_STEPS] if gift else HOWTO_STEPS
     short, notes = (FRIEND_SHORT, FRIEND_NOTES) if gift else (HOWTO_SHORT, HOWTO_NOTES)
+    slow = not gift and _slow(cat["products"], "id")
+    if slow:
+        steps, notes = (*steps[:3], HOWTO_LAST_SLOW), (*notes[:3], "، ".join(HOWTO_LAST_SLOW))
     cfg = {
         "game": cat["name"], "icon": cat.get("image") or "",
         "packs": [{"n": split_amount(p["name"])[0], "name": p["name"], "price": money(p["price"]),
@@ -656,7 +663,7 @@ def _howto(cat: dict, pick: dict, money, flow: dict | None = None) -> str:
                    qty={"min": pick["qty_min"], "max": pick["qty_max"]} if pick.get("qty_kind") == "range" else None,
                    shots=[f"/s/g/{i}.webp?v={GIFT_SHOTS_VERSION}" for i in range(1, GIFT_SHOTS + 1)])
     title, sub = (("كذا يوصلك طلبك", "تطلب من الموقع، ونرسل لك الطلب بأنفسنا من داخل ببجي")
-                  if gift else ("كذا يوصلك الشحن", "اختر الباقة، اكتب الآيدي، ادفع، والشحن يوصلك فوراً"))
+                  if gift else ("كذا يوصلك الشحن", "اختر الباقة، اكتب الآيدي، ادفع، والشحن يوصلك " + ("تلقائياً" if slow else "فوراً")))
     rail = "".join(f'<li><i><b></b></i>{i + 1}. {esc(t)}</li>' for i, t in enumerate(short))
     items = "".join(f'<li><b>{i + 1}</b><strong>{esc(t)}</strong><span>{esc(d)}</span></li>'
                     for i, (t, d) in enumerate(steps))
@@ -779,7 +786,7 @@ def _pack(p: dict, money, checked: bool, mode: str = "auto", size: str = "m") ->
     amount, unit = pack_face(p, mode)
     data = (f'data-name="{esc(p["name"])}" data-price-text="{esc(money(p["price"]))}" '
             f'data-fields="{esc(json.dumps(p["fields"], ensure_ascii=False))}" data-kind="{p["qty_kind"]}" '
-            f'data-delivery="{p.get("delivery", "id")}" '
+            f'data-delivery="{p.get("delivery", "id")}" {_time_data(p)} '
             f'data-min="{p["qty_min"]}" data-max="{p["qty_max"]}" '
             f'data-choices="{esc(json.dumps(p["qty_choices"]))}"'
             + (f' data-stock="{p["stock"]}"' if p.get("stock") is not None else ""))
@@ -804,7 +811,7 @@ def _gcard(p: dict, money, checked: bool, mode: str = "auto", size: str = "m", i
     amount, unit = pack_face(p, mode if mode == "full" else "auto")
     data = (f'data-name="{esc(p["name"])}" data-price-text="{esc(money(p["price"]))}" '
             f'data-fields="{esc(json.dumps(p["fields"], ensure_ascii=False))}" data-kind="{p["qty_kind"]}" '
-            f'data-delivery="{p.get("delivery", "id")}" '
+            f'data-delivery="{p.get("delivery", "id")}" {_time_data(p)} '
             f'data-min="{p["qty_min"]}" data-max="{p["qty_max"]}" '
             f'data-choices="{esc(json.dumps(p["qty_choices"]))}"'
             + (f' data-stock="{p["stock"]}"' if p.get("stock") is not None else "")
@@ -834,6 +841,35 @@ def _gcard(p: dict, money, checked: bool, mode: str = "auto", size: str = "m", i
             f'<span class="gcard__price"><b><bdi dir="rtl">{prefix}{esc(money(p["price"]))}</bdi></b>{old}</span></label>'
             f'<button class="pack__info" type="button" data-sheet-open="{p["id"]}" aria-label="تفاصيل {esc(p["name"])}">'
             f'{icon("eye")}</button></div>')
+
+
+def _slow(products: list[dict], kind: str) -> bool:
+    """Whether a pack of this kind is known to take longer than «فوري» can mean."""
+    return any((p.get("secs") or 0) > SLOW for p in products if p.get("delivery", "id") == kind)
+
+
+def _tag(kind: str, slow: bool) -> str:
+    return icon(DELIVERY[kind][0]) + ((DELIVERY_SLOW.get(kind) if slow else None) or DELIVERY[kind][1])
+
+
+def _kind_tags(kind: str, now: str, pick: dict | None, products: list[dict]) -> str:
+    """The tag at the top for this kind; two of them, one shown for the picked pack, when a pack is slow."""
+    if not (_slow(products, kind) and kind in DELIVERY_SLOW):
+        return f'<span class="tag"{_shown(kind, now)}>{_tag(kind, False)}</span>'
+    on = bool(pick) and _slow([pick], now)
+    return "".join(f'<span class="tag" data-if-slow="{int(slow)}"{_shown(kind, now if slow is on else "")}>{_tag(kind, slow)}</span>'
+                   for slow in (False, True))
+
+
+def _time_text(p: dict) -> str:
+    """«غالباً يوصل خلال دقيقة», or "" while its orders are too few to say."""
+    return "" if p.get("secs") is None else f'غالباً يوصل {within(p["secs"])}'
+
+
+def _time_data(p: dict) -> str:
+    """The same for the page's script, on the pack's radio button."""
+    slow = _slow([p], p.get("delivery", "id"))
+    return f'data-time="{_time_text(p)}"' + (' data-slow="1"' if slow else "")
 
 
 def _details(p: dict, money) -> str:
@@ -872,10 +908,12 @@ def _details(p: dict, money) -> str:
     return (f'<template data-sheet-for="{p["id"]}">'
             f'<h2 class="sheet__t" id="sheet-t" dir="auto">{esc(p["name"])}</h2>'
             f'<div class="sheet__meta"><b class="sheet__price">{price_line}</b>'
-            f'<span class="tag">{icon(tag[0])}{tag[1]}</span></div>'
+            f'<span class="tag">{_tag(kind, _slow([p], kind))}</span></div>'
             + (f'<div class="sheet__desc rt">{rich(p["desc"])}</div>' if p.get("desc") else "")
             + '<dl class="dfacts">'
             + row(tag[3] if kind != "id" else "bolt", "طريقة التسليم", how)
+            + (row("clock", "وقت التوصيل", f"{_time_text(p)}. محسوب من آخر الطلبات المكتملة لهذي الباقة")
+               if _time_text(p) else "")
             + row("receipt", "المطلوب منك", need)
             + row("box", "الكمية", qty)
             + row("shield", "قبل الدفع", check)
@@ -983,7 +1021,7 @@ def _game(ctx: dict, cat: dict, money, selected: int | None, saved: list[dict] |
     qty_step = (f'<section class="step step--qty" data-qty-step{" hidden" if single else ""}>'
                 f'<h2 class="step__t"><span class="step__n"></span>الكمية</h2><div class="card">{qty}</div></section>'
                 if place == "step" and not in_sheet else "")
-    tags = "".join(f'<span class="tag"{_shown(k, now)}>{icon(DELIVERY[k][0])}{DELIVERY[k][1]}</span>' for k in kinds)
+    tags = "".join(_kind_tags(k, now, pick, products) for k in kinds)
     titles = "".join(f'<span{_shown(k, now)}>{DELIVERY[k][2]}</span>' for k in kinds)
     notes = "".join(f'<p class="hint"{_shown(k, now)}>{icon(DELIVERY[k][3])}{DELIVERY[k][4]}</p>' for k in kinds)
     if in_sheet:
@@ -1021,6 +1059,9 @@ def _game(ctx: dict, cat: dict, money, selected: int | None, saved: list[dict] |
     elif in_sheet and is_pubg(cat) and _phone_packs(cat):
         ids = _phone_packs(cat)
         phone = _howto(cat, ids[1] if len(ids) > 1 else ids[0], money)
+    took = _time_text(pick) if pick else ""  # how long the picked pack takes, under its price
+    if any(_time_text(p) for p in products):
+        took = f'<small class="buybar__time" data-sel-time{"" if took else " hidden"}>{icon("clock")}<span>{took}</span></small>'
     # no rising entrance here: a moving page would carry the sheet with it instead of the screen
     body = f"""
 <div class="wrap page{"" if in_sheet else " rise"}">
@@ -1036,7 +1077,7 @@ def _game(ctx: dict, cat: dict, money, selected: int | None, saved: list[dict] |
     {data_step}
     <div class="buybar"><div class="buybar__in">
       <div class="buybar__sum"><small data-sel-name dir="auto">{esc(pick["name"] if pick else "")}</small>
-        <b data-price>{esc(money(pick["price"])) if pick else ""}</b></div>
+        <b data-price>{esc(money(pick["price"])) if pick else ""}</b>{took}</div>
       {"" if in_sheet else f'<button class="iconbtn" type="submit" name="go" value="add" aria-label="أضف للسلة" title="أضف للسلة">{icon("bag")}<b class="plus-dot" aria-hidden="true">+</b></button>'}
       <button class="btn btn--primary btn--shimmer" type="submit" name="go" value="buy">{SHIMMER}{icon("bolt")}{"اطلب الآن" if friend else "اشحن الآن"}</button>
     </div></div>

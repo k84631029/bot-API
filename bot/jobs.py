@@ -109,6 +109,15 @@ async def verify_log_job(context: ContextTypes.DEFAULT_TYPE) -> None:
         log.exception("Receipt-check cleanup failed")
 
 
+async def delivery_times_job(context: ContextTypes.DEFAULT_TYPE) -> None:
+    """How long each pack takes to arrive, from the orders completed since the last time (delivery.py)."""
+    s: Services = context.application.bot_data["svc"]
+    try:
+        await s.orders.times.refresh()
+    except Exception:
+        log.exception("Delivery times job failed")
+
+
 async def price_guard_job(context: ContextTypes.DEFAULT_TYPE) -> None:
     """Fixed prices below the provider's cost: stop selling and tell the owner."""
     s: Services = context.application.bot_data["svc"]

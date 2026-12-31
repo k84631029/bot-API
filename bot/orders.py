@@ -29,6 +29,7 @@ from decimal import Decimal
 from typing import Awaitable, Callable
 
 from .catalog import Catalog, RuntimeSettings, api_params
+from .delivery import DeliveryTimes
 from .g4s import OWNER_ALERT_CODES, G4SClient, G4SError, G4SUnavailable, OrderResult
 from .own import LOW_STOCK, is_own_id
 from .ratings import Ratings
@@ -111,6 +112,7 @@ class OrderService:
         self.receipts = Receipts(repo, runtime)  # receipt numbers and checking receipts (receipts.py)
         # ⭐ customers rate completed orders (ratings.py); the owner hears about low ones
         self.ratings = Ratings(repo, alert=lambda text: self.alert_owner(text))
+        self.times = DeliveryTimes(repo)  # how long each pack really takes (delivery.py)
 
     async def place(self, telegram_id: int, order_uuid: str, product_id: int, qty: int,
                     values: list[str], expected_total: Decimal,

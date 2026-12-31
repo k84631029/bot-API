@@ -648,6 +648,9 @@ body:has(>.sf)>main{flex:1 0 auto}
 .buybar__sum{flex:1;min-width:0;display:grid}
 .buybar__sum small{color:var(--muted);font-size:13px;line-height:18px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .buybar__sum b{font:700 22px/30px var(--f-num);font-variant-numeric:tabular-nums;white-space:nowrap}
+.buybar__sum .buybar__time{display:flex;align-items:center;gap:4px;margin-top:1px;color:var(--ink-2);font-size:12px}
+.buybar__time .ic{width:13px;height:13px;flex:none;color:var(--primary)}
+.buybar__time span{overflow:hidden;text-overflow:ellipsis}
 .buybar .btn--primary{padding:0 18px;white-space:nowrap;flex:none}
 .buybar .iconbtn{width:52px;height:52px;border-radius:var(--r-btn);flex:none}
 .plus-dot{position:absolute;top:6px;inset-inline-start:8px;width:16px;height:16px;border-radius:50%;background:var(--accent);color:var(--ink);
@@ -2171,11 +2174,14 @@ APP_JS = r"""
   if (buy) {
     var err = buy.querySelector("[data-error]"), fieldsBox = buy.querySelector("[data-fields-box]");
     var qtyBox = buy.querySelector("[data-qty]"), priceEl = document.querySelector("[data-price]");
+    var selTime = document.querySelector("[data-sel-time]");  // how long this pack takes, when it is known
     var selName = document.querySelector("[data-sel-name]"), card = buy.querySelector("[data-buy-card]"), go = "buy", timer;
     var shape = function (p) { return p.dataset.fields + "|" + p.dataset.delivery; };
     var qtyStep = buy.querySelector("[data-qty-step]");
     var fit = function (p) {  // the wording and the card for this pack's kind (a top-up, a code, a service)
-      document.querySelectorAll("[data-show-for]").forEach(function (el) { el.hidden = el.dataset.showFor !== p.dataset.delivery; });
+      document.querySelectorAll("[data-show-for]").forEach(function (el) {
+        el.hidden = el.dataset.showFor !== p.dataset.delivery || (!!el.dataset.ifSlow && el.dataset.ifSlow !== (p.dataset.slow || "0"));
+      });
       qtyBox.hidden = p.dataset.kind === "one";
       if (qtyStep) qtyStep.hidden = qtyBox.hidden;  // the owner put the quantity in a step of its own
       card.classList.toggle("is-bare", !fieldsBox.children.length && (qtyBox.hidden || !card.contains(qtyBox)));
@@ -2245,6 +2251,7 @@ APP_JS = r"""
       if (!p) return;
       priceEl.textContent = p.dataset.priceText;
       selName.textContent = p.dataset.name;
+      if (selTime) { selTime.hidden = !p.dataset.time; selTime.lastElementChild.textContent = p.dataset.time; }
       if (shape(p) !== fieldsBox.dataset.current || p.dataset.kind !== "one" || qtyBox.dataset.kind !== "one") {
         drawFields(p); fieldsBox.dataset.current = shape(p); qtyBox.dataset.kind = p.dataset.kind;
       }
