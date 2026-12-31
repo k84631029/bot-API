@@ -342,7 +342,7 @@ def shell(ctx: dict, title: str, body: str, tab: str = "", extra_class: str = ""
     desc = desc or f"اشحن ألعابك من {store}: اختر الباقة، اكتب الآيدي، وادفع بمدى أو Apple Pay أو من رصيدك"
     user = ctx.get("user")
     if user:
-        account = (f'<a class="pill" href="/account" aria-label="رصيد المحفظة">{icon("wallet")}'
+        account = (f'<a class="pill pill--bal" href="/account" aria-label="رصيد المحفظة">{icon("wallet")}'
                    f'<span class="num bal">{esc(user["balance_text"])}</span></a>')
     else:
         account = f'<a class="pill" href="/login">{icon("user")}<span>دخول</span></a>'

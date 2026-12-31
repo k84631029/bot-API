@@ -110,6 +110,15 @@ body.dw-lock{overflow:hidden}
   border:1px solid var(--line-2);background:var(--surface);font:600 14px/1 var(--f-text);transition:border-color .15s}
 .pill:hover{border-color:var(--primary)}
 .pill .ic{width:18px;height:18px;color:var(--primary)}
+/* the balance in the header: always one line; on phones it and the logo are smaller, so the
+   three fit side by side (its tap area stays 44px) */
+.pill--bal{position:relative;flex:none;white-space:nowrap}
+.pill--bal::before{content:"";position:absolute;inset:-5px}
+@media (max-width:599px){
+  .brand__logo{height:33px;max-width:min(38vw,165px,100%)}
+  .pill--bal{height:34px;padding:0 10px;gap:5px;font-size:13px}
+  .pill--bal .ic{width:16px;height:16px}
+}
 .iconbtn{position:relative;display:grid;place-items:center;width:42px;height:42px;border-radius:14px;border:1px solid var(--line-2);
   background:var(--surface);cursor:pointer;transition:border-color .15s,background-color .15s}
 .iconbtn:hover{border-color:var(--primary)}
