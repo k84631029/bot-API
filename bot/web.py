@@ -24,6 +24,7 @@ from tornado.httpserver import HTTPServer
 from tornado.web import Application as WebApp, RequestHandler
 
 from . import activity, pages
+from .icon import TAB_ICON
 from .payments import NOTICE_PATH, PaymentService
 from .repo import TOPUP_ID_RE, utcnow
 from .security import webhook_path
@@ -279,8 +280,8 @@ class Robots(_Base):
 
 
 class Favicon(_Base):
-    """The tab icon browsers ask for (/favicon.ico): the store's two letters,
-    like the mark on the site. Without it every visit logs a 404."""
+    """The tab icon browsers ask for (/favicon.ico): the logo's coin while the store's name begins
+    with TR, else its two letters. Without it every visit logs a 404."""
 
     def get(self) -> None:
         store = (self.ctx["payments"].store_name or "TR").split()
@@ -289,7 +290,9 @@ class Favicon(_Base):
         self.set_header("Content-Type", "image/svg+xml")
         self.set_header("Cache-Control", "public, max-age=86400")
         self.set_header("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'")
-        self.write('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">'  # the store's copper coin
+        if mark == "TR":
+            return self.write(TAB_ICON)
+        self.write('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">'  # a copper coin
                    '<defs><radialGradient id="c" cx="35%" cy="30%" r="75%"><stop offset="0" stop-color="#C9743F"/>'
                    '<stop offset=".55" stop-color="#A5522A"/><stop offset="1" stop-color="#7A3A1A"/></radialGradient></defs>'
                    '<circle cx="32" cy="32" r="31" fill="url(#c)"/>'

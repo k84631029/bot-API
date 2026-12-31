@@ -9,9 +9,11 @@ import hashlib
 import hmac
 import html
 import json
+import re
 import time
 from decimal import Decimal
 from urllib.parse import parse_qs, urlencode, urlparse
+from xml.etree import ElementTree
 
 import httpx
 import pytest
@@ -335,12 +337,19 @@ async def test_buttons_become_links_if_telegram_refuses(env, monkeypatch):
     assert (await site.get("/auth/tg/shop")).headers["Location"] == "/login"
 
 
-async def test_tab_icon(env):
+async def test_tab_icon(env, monkeypatch):
     site, _ = env
     r = await site.get("/favicon.ico")
     assert r.code == 200 and r.headers["Content-Type"] == "image/svg+xml"
     assert b"<svg" in r.body and b">BO<" in r.body  # the bot's name in tests is "Bot"
     assert 'rel="icon" href="/icon.svg"' in (await site.get("/login")).body.decode()
+
+    monkeypatch.setattr(type(site.h.pay), "store_name", "TRPAY UC")  # the logo's coin, a valid drawing
+    r = await site.get("/icon.svg")
+    root = ElementTree.fromstring(r.body)
+    assert r.headers["Content-Type"] == "image/svg+xml" and root.tag.endswith("svg") and b"<text" not in r.body
+    ids = {e.get("id") for e in root.iter() if e.get("id")}
+    assert set(re.findall(r'(?:url\(|href=")#(\w+)', r.body.decode())) <= ids  # every colour and shape it uses is there
 
 
 async def test_receipt_orders_page_and_stock_limit(env):
