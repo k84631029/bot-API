@@ -26,6 +26,7 @@ from datetime import datetime, timedelta
 from decimal import ROUND_UP, Decimal
 
 from .catalog import Catalog, RuntimeSettings, category_key
+from .guard import Decoy
 from .g4s import G4SClient, G4SError, G4SUnavailable, Product
 from .money import CENT, ZERO, InvalidAmount, fmt, parse_user_amount, to_decimal
 from .orders import OrderRejectedBeforeDebit, OrderService, PlayerBlocked, PriceChanged
@@ -182,6 +183,7 @@ class ShopService:
         self.api = api
         self.app = app
         self.checkout_limiter = RateLimiter(6)
+        self.decoy = Decoy(CODE_RESEND_SECONDS, CODES_PER_HOUR, CODE_TTL.total_seconds(), CODE_ATTEMPTS)
         self.showcase = Showcase(repo, runtime)
         self.banners = Banners(repo, runtime)  # the owner's offers and notices on the site
         self._nav: tuple[float, list[dict]] | None = None  # the side menu's games, kept a minute
@@ -324,10 +326,8 @@ class ShopService:
         sent | wait (seconds until a new code may be sent) | no_account |
         banned | limit | unreachable."""
         user = await self.repo.get_user(telegram_id)
-        if user is None:
-            return "no_account", 0
-        if user.banned:
-            return "banned", 0
+        if user is None or user.banned:
+            return self._no_code(telegram_id, "no_account" if user is None else "banned")
         uhash = user.hash
         code = f"{secrets.randbelow(1_000_000):06d}"
         now = utcnow()
@@ -365,9 +365,14 @@ class ShopService:
                               "إذا ما طلبت الدخول تجاهل هذه الرسالة")
         if not ok:
             await self.repo.store.delete(CODES, uhash)
-            return "unreachable", 0
+            return self._no_code(telegram_id, "unreachable")
         await self.repo.log_user(telegram_id, "web_code_sent")
         return "sent", 0
+
+    def _no_code(self, telegram_id: int, why: str) -> tuple[str, int]:
+        """Nothing was sent. Asked again, the answer is what a customer gets: wait, then the hourly limit."""
+        state, seconds = self.decoy.ask(telegram_id)
+        return (why if state == "sent" else state), seconds
 
     @staticmethod
     def _signed_in_markup():
@@ -403,9 +408,10 @@ class ShopService:
             return "ok"
 
         result = await self.repo.store.run_transaction(fn)
+        if result in ("expired", "banned"):  # no code was sent to this ID: a wrong code all the same
+            result = self.decoy.guess(telegram_id)
         errors = {
             "expired": "الكود انتهى أو غير موجود. اطلب كود جديد",
-            "banned": "هذا الحساب موقوف",
             "too_many": "محاولات كثيرة. اطلب كود جديد",
             "wrong": "الكود غير صحيح",
         }

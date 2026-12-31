@@ -7,6 +7,7 @@ from __future__ import annotations
 import hmac
 import logging
 import re
+import time
 from collections import Counter
 from decimal import Decimal
 from urllib.parse import urlparse
@@ -22,8 +23,7 @@ from .repo import normalize_player_id, utcnow
 from .shop_assets import APP_CSS
 from .shop_pages import esc, person_initials, when
 from .stats import ROWS, collect, periods
-from .web import _Limiter
-from .activity import client_ip
+from .guard import Limiter, steady, visitor_key
 
 log = logging.getLogger(__name__)
 
@@ -84,7 +84,7 @@ class _Admin(RequestHandler):
         return bool(source) and urlparse(source).netloc == self.request.host
 
     async def prepare(self) -> None:
-        if not self.limits["pages"].allow(client_ip(self)):
+        if not self.limits["pages"].allow(visitor_key(self)):
             self.set_status(429)
             self.finish("طلبات كثيرة، انتظر دقيقة.")
             return
@@ -159,13 +159,15 @@ class Login(_Admin):
         self.finish(A.login("id", tg_login=self.tg_login))
 
     async def post(self) -> None:
-        if not self.limits["login"].allow(client_ip(self)):
+        if not self.limits["login"].allow(visitor_key(self)):
             return self._login("id", "", "طلبات كثيرة، انتظر دقيقة.")
         raw = self.get_body_argument("tg", "")
         tg_id = parse_tg_id(raw)
         if tg_id is None:
             return self._login("id", "", "اكتب الآيدي أرقام بس.")
+        began = time.monotonic()
         state, seconds = await self.admin.send_code(tg_id)
+        await steady(began)
         if state == "wait":
             return self._login("code", str(tg_id), f"انتظر {seconds} ثانية قبل كود جديد. استخدم الكود اللي وصلك.")
         if state == "limit":
@@ -183,7 +185,7 @@ class LoginVerify(_Admin):
     public = True
 
     async def post(self) -> None:
-        if not self.limits["verify"].allow(client_ip(self)):
+        if not self.limits["verify"].allow(visitor_key(self)):
             self.set_header("Content-Type", "text/html; charset=utf-8")
             return self.finish(A.login("id", "", "محاولات كثيرة، انتظر دقيقة.", self.tg_login))
         tg_id = parse_tg_id(self.get_body_argument("tg", ""))
@@ -192,8 +194,10 @@ class LoginVerify(_Admin):
         if tg_id is None or not re.fullmatch(r"\d{6}", code):
             self.set_header("Content-Type", "text/html; charset=utf-8")
             return self.finish(A.login("code", str(tg_id or ""), "الكود 6 أرقام."))
+        began = time.monotonic()
         token, error = await self.admin.verify_code(tg_id, code)
         if token is None:
+            await steady(began)
             self.set_header("Content-Type", "text/html; charset=utf-8")
             return self.finish(A.login("code", str(tg_id), error))
         self.set_cookie(COOKIE, token, path="/admin", httponly=True, secure=True, samesite="Strict",
@@ -1155,7 +1159,7 @@ class Css(RequestHandler):
 
 def admin_routes(admin: AdminService, with_app_css: bool = False) -> list:
     """with_app_css: also serve /s/app.css (when the store is off, it doesn't)."""
-    limits = {"pages": _Limiter(240), "login": _Limiter(6), "verify": _Limiter(12)}
+    limits = {"pages": Limiter(240), "login": Limiter(6), "verify": Limiter(12)}
     kw = {"admin": admin, "limits": limits}
     routes = [
         (r"/admin/?", Home, kw),

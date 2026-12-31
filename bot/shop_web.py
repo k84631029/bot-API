@@ -9,6 +9,7 @@ from __future__ import annotations
 import json
 import logging
 import re
+import time
 from urllib.parse import quote, urlencode, urlparse
 
 from tornado.web import RequestHandler
@@ -23,13 +24,14 @@ from .redeem import NeedBalance, RedeemError
 from .repo import utcnow
 from .shop import PLAYER_ID, PLAYER_ID_LABEL, ShopError, ShopService, device_of, parse_code, parse_tg_id
 from .shop_assets import APP_CSS, APP_JS, PHONE3D_JS
-from .web import _Limiter
 from .activity import client_ip
+from .guard import Limiter, steady, visitor_key
 from .tglogin import safe_next
 
 log = logging.getLogger(__name__)
 
 COOKIE = "trs"
+EVERYTHING = 300  # requests a minute from one visitor, counted before anything is read for them
 CSP = ("default-src 'self'; img-src 'self' https: data:; "
        "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; "
        "script-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; "
@@ -105,6 +107,8 @@ class _Shop(RequestHandler):
         self.set_header("Strict-Transport-Security", "max-age=31536000")
 
     async def prepare(self) -> None:
+        if self.limited("all", as_json=self.request.method == "POST"):
+            return
         try:
             self.user = await self.shop.session_user(self.get_cookie(COOKIE))
         except Exception:
@@ -163,7 +167,7 @@ class _Shop(RequestHandler):
         self.finish(json.dumps(data, ensure_ascii=False, default=str))
 
     def limited(self, key: str, as_json: bool = False) -> bool:
-        if self.limits[key].allow(client_ip(self)):
+        if self.limits[key].allow(visitor_key(self)):
             return False
         if as_json:
             self.json({"error": "طلبات كثيرة، انتظر دقيقة"}, 429)
@@ -775,7 +779,9 @@ class LoginStartApi(_Api):
         tg_id = parse_tg_id(data.get("telegram_id"))
         if tg_id is None:
             return self.json({"error": "اكتب ايدي تيليجرام أرقام فقط"}, 400)
+        began = time.monotonic()
         state, seconds = await self.shop.send_code(tg_id)
+        await steady(began)
         # No account, a banned one or a bot it can't reach get the same answer as a code sent,
         # so the page never tells who is a customer; the code step says what to do if none came.
         errors = {
@@ -1007,10 +1013,10 @@ class RedeemStateApi(_RedeemApi):
 
 
 def shop_routes(shop: ShopService) -> list:
-    limits = {"pages": _Limiter(120), "quote": _Limiter(60), "login": _Limiter(6),
-              "verify": _Limiter(12), "checkout": _Limiter(10),
-              "check": _Limiter(20), "xfer": _Limiter(20), "names": _Limiter(20),
-              "redeem": _Limiter(40), "rate": _Limiter(20)}
+    limits = {"all": Limiter(EVERYTHING), "pages": Limiter(120), "quote": Limiter(60), "login": Limiter(6),
+              "verify": Limiter(12), "checkout": Limiter(10),
+              "check": Limiter(20), "xfer": Limiter(20), "names": Limiter(20),
+              "redeem": Limiter(40), "rate": Limiter(20)}
     kw = {"shop": shop, "limits": limits}
     tid = r"([0-9a-f]{32})"
     return [

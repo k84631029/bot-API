@@ -9,12 +9,11 @@ from tornado.web import RequestHandler
 
 from . import admin_pages as A
 from . import shop_pages as P
-from .activity import client_ip
 from .admin_web import COOKIE as ADMIN_COOKIE
 from .shop import device_of
 from .shop_web import COOKIE as SHOP_COOKIE
 from .tglogin import TelegramLogin, TelegramLoginError, claim_button, read_button, safe_next
-from .web import _Limiter
+from .guard import Limiter, visitor_key
 
 log = logging.getLogger(__name__)
 
@@ -63,7 +62,7 @@ class _Auth(RequestHandler):
 class Start(_Auth):
     async def get(self) -> None:
         purpose = "admin" if self.get_query_argument("to", "") == "admin" else "shop"
-        if not self.limits["start"].allow(client_ip(self)):
+        if not self.limits["start"].allow(visitor_key(self)):
             return self.fail(purpose, "طلبات كثيرة، انتظر دقيقة", 429)
         if (purpose == "admin" and self.admin is None) or (purpose == "shop" and self.shop is None):
             return self.fail(purpose, "الدخول غير متاح", 404)
@@ -75,7 +74,7 @@ class Start(_Auth):
 
 class Callback(_Auth):
     async def get(self) -> None:
-        if not self.limits["finish"].allow(client_ip(self)):
+        if not self.limits["finish"].allow(visitor_key(self)):
             return self.fail("shop", "طلبات كثيرة، انتظر دقيقة", 429)
         cookie_state = self.get_cookie(STATE_COOKIE, "")
         self.clear_cookie(STATE_COOKIE, path=STATE_PATH)
@@ -119,7 +118,7 @@ class Button(_Auth):
     async def get(self, where: str) -> None:
         purpose = "admin" if where == "admin" else "shop"
         landing = "/wallet" if where == "wallet" else "/"
-        if not self.limits["finish"].allow(client_ip(self)):
+        if not self.limits["finish"].allow(visitor_key(self)):
             return self.fail(purpose, "طلبات كثيرة، انتظر دقيقة", 429)
         service = self.admin if purpose == "admin" else self.shop
         if service is None:
@@ -171,7 +170,7 @@ class Switch(_Auth):
     """«ادخل باسم …» on the question page: sign out of the account here, into the link's."""
 
     async def post(self) -> None:
-        if not self.limits["finish"].allow(client_ip(self)):
+        if not self.limits["finish"].allow(visitor_key(self)):
             return self.fail("shop", "طلبات كثيرة، انتظر دقيقة", 429)
         if self.shop is None:
             return self.fail("shop", "الدخول غير متاح", 404)
@@ -199,7 +198,7 @@ def tglogin_routes(login: TelegramLogin | None, shop=None, admin=None, bot_token
     """login: the OpenID Connect sign-in (needs TG_LOGIN_* settings);
     bot_token + repo: the sign-in buttons inside the bot (always on)."""
     kw = {"login": login, "shop": shop, "admin": admin, "bot_token": bot_token, "repo": repo,
-          "limits": {"start": _Limiter(20), "finish": _Limiter(20)}}
+          "limits": {"start": Limiter(20), "finish": Limiter(20)}}
     routes = []
     if bot_token and repo is not None:
         routes.append((r"/auth/tg/(shop|wallet|admin)/?", Button, kw))

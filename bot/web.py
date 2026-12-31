@@ -15,22 +15,21 @@ import hmac
 import json
 import logging
 import signal
-import time
 from dataclasses import dataclass, field
 
 from telegram import Update
 from telegram.ext import Application
 from tornado.httpserver import HTTPServer
-from tornado.web import Application as WebApp, RequestHandler
+from tornado.web import RequestHandler
 
 from . import activity, pages
+from .guard import IDLE_SECONDS, OWNER_BODY, GuardedApp, Limiter, visitor_key
 from .icon import TAB_ICON
 from .payments import NOTICE_PATH, PaymentService
 from .repo import TOPUP_ID_RE, utcnow
 from .security import webhook_path
 
 log = logging.getLogger(__name__)
-MAX_BODY = 9 * 1024 * 1024  # the owner's picture uploads (8 MB); other endpoints check their own size
 HTML = "text/html; charset=utf-8"
 
 
@@ -132,25 +131,6 @@ async def state(payments: PaymentService, topup_id: str) -> Response:
                     "application/json")
 
 
-# -- a small per-address limit for the public pages ------------------------------------
-class _Limiter:
-    def __init__(self, per_minute: int):
-        self.per_minute = per_minute
-        self.hits: dict[str, list[float]] = {}
-
-    def allow(self, key: str) -> bool:
-        now = time.monotonic()
-        recent = [t for t in self.hits.get(key, []) if now - t < 60]
-        if len(self.hits) > 5000:
-            self.hits.clear()
-        if len(recent) >= self.per_minute:
-            self.hits[key] = recent
-            return False
-        recent.append(now)
-        self.hits[key] = recent
-        return True
-
-
 # -- tornado handlers -------------------------------------------------------------------
 class _Base(RequestHandler):
     def initialize(self, ctx: dict) -> None:
@@ -175,7 +155,7 @@ class _Base(RequestHandler):
         self.write(resp.body)
 
     def limited(self, per_minute_key: str = "pages") -> bool:
-        if self.ctx["limits"][per_minute_key].allow(activity.client_ip(self)):
+        if self.ctx["limits"][per_minute_key].allow(visitor_key(self)):
             return False
         self.send(Response(429, pages.message_page(icon="time", title="طلبات كثيرة",
                                                     text="انتظر دقيقة وحاول مرة ثانية.",
@@ -303,12 +283,12 @@ class Favicon(_Base):
 
 
 def make_web_app(app: Application, payments: PaymentService, telegram_path: str,
-                 secret: str, shop=None, admin=None, tglogin=None) -> WebApp:
+                 secret: str, shop=None, admin=None, tglogin=None) -> GuardedApp:
     """shop: the web store (bot.shop.ShopService) when WEB_STORE is on; admin:
     the owner web panel (bot.admin.AdminService). If either cannot load, the bot
     and the payment pages keep working without it."""
     ctx = {"app": app, "payments": payments, "secret": secret,
-           "limits": {"pages": _Limiter(60), "pay": _Limiter(10)}}
+           "limits": {"pages": Limiter(60), "pay": Limiter(10)}}
     tid = r"([0-9a-f]{32})"
     routes = [
         (rf"/{telegram_path}/?", TelegramHook, {"ctx": ctx}),
@@ -361,7 +341,8 @@ def make_web_app(app: Application, payments: PaymentService, telegram_path: str,
         routes = [r for r in routes if r[1] is not PolicyPage]
     else:
         routes.append((r"/", Health, {"ctx": ctx}))
-    return WebApp(panel_routes + login_routes + routes + store_routes, log_function=activity.web)
+    return GuardedApp(panel_routes + login_routes + routes + store_routes, admin=admin,
+                      notice_paths=(f"/{telegram_path}", NOTICE_PATH), log_function=activity.web)
 
 
 async def serve(app: Application, payments: PaymentService, *, port: int, base_url: str,
@@ -381,7 +362,7 @@ async def serve(app: Application, payments: PaymentService, *, port: int, base_u
     if app.post_init:
         await app.post_init(app)
     server = HTTPServer(make_web_app(app, payments, path, secret, shop, admin, tglogin), xheaders=True,
-                        max_body_size=MAX_BODY)
+                        max_body_size=OWNER_BODY, idle_connection_timeout=IDLE_SECONDS)
     server.listen(port, "0.0.0.0")
     log.info("Web server (Telegram + payment pages) on port %s", port)
     try:

@@ -16,6 +16,7 @@ LOGO_SIZE = (900, 300)  # the store's logo: wide, about 44px tall in the header,
 BANNER_SIZE = (1600, 800)  # the home page's offers: 2:1, sharp across a wide screen
 MAX_PIXELS = 40_000_000
 QUALITY = 82
+FORMATS = ("PNG", "JPEG", "WEBP")  # the only readers Pillow may use: the rest are never reached
 
 
 class BadImage(ValueError):
@@ -31,13 +32,13 @@ def compress(data: bytes, max_size: tuple[int, int] = MAX_SIZE, trim: bool = Fal
     try:
         with warnings.catch_warnings():  # we refuse big pictures ourselves, just below
             warnings.simplefilter("ignore", Image.DecompressionBombWarning)
-            with Image.open(io.BytesIO(data)) as probe:
-                if probe.format not in ("PNG", "JPEG", "WEBP"):
+            with Image.open(io.BytesIO(data), formats=FORMATS) as probe:
+                if probe.format not in FORMATS:
                     raise BadImage("الصورة لازم تكون PNG أو JPG أو WebP.")
                 width, height = probe.size
         if width * height > MAX_PIXELS or not width or not height:
             raise BadImage("أبعاد الصورة كبيرة جداً.")
-        with Image.open(io.BytesIO(data)) as image:
+        with Image.open(io.BytesIO(data), formats=FORMATS) as image:
             image.seek(0)  # an animated picture: its first frame
             image = ImageOps.exif_transpose(image)
             image = image.convert("RGBA" if "A" in image.getbands() or "transparency" in image.info else "RGB")

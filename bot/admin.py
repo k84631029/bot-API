@@ -10,18 +10,21 @@ from __future__ import annotations
 
 import asyncio
 import base64
+import hashlib
 import hmac
 import html
 import io
 import logging
 import re
 import secrets
+import time
 from dataclasses import dataclass
 from datetime import timedelta
 from decimal import Decimal
 
 from telegram import InlineKeyboardButton, InlineKeyboardMarkup
 
+from .guard import Decoy
 from .money import fmt
 from .repo import InsufficientFunds, Repo, UserNotFound, utcnow
 from .banners import Banners
@@ -35,6 +38,7 @@ CODE_TTL = timedelta(minutes=5)
 CODE_ATTEMPTS = 5
 CODE_RESEND_SECONDS = 60
 CODES_PER_HOUR = 6
+LIVE_SECONDS = 3600  # how long after a page of the panel a picture may still be sent
 BANNER_BYTES = 650_000  # a banner's WebP; base64 of it stays well inside one Firestore document
 SESSION_TTL = timedelta(hours=12)
 ACTION_TTL = timedelta(minutes=10)
@@ -60,7 +64,7 @@ def parse_tg_id(raw) -> int | None:
 def _size_of(data: bytes) -> tuple[int, int]:
     from PIL import Image as PILImage
 
-    with PILImage.open(io.BytesIO(data)) as image:
+    with PILImage.open(io.BytesIO(data), formats=("WEBP",)) as image:
         return image.size
 
 
@@ -93,6 +97,8 @@ class AdminService:
         self.payments = payments
         self.forget_user = lambda tg_id: None  # set by main: drop the bot's ban cache
         self._images: dict[str, tuple[str, bytes, str]] = {}
+        self._live: dict[str, float] = {}  # sign-ins seen lately, for is_live
+        self.decoy = Decoy(CODE_RESEND_SECONDS, CODES_PER_HOUR, CODE_TTL.total_seconds(), CODE_ATTEMPTS)
 
     def money(self, amount) -> str:
         return fmt(amount, self.settings.currency_symbol)
@@ -117,10 +123,10 @@ class AdminService:
         return self.repo.crypto.tag(kind, value)
 
     async def send_code(self, telegram_id: int) -> tuple[str, int]:
-        """(state, seconds): sent | wait | limit | unreachable. A non-owner ID gets
-        "sent" too and nothing is sent, so the page never tells who the owners are."""
+        """(state, seconds): sent | wait | limit | unreachable. A non-owner ID gets the same
+        answers and nothing is sent, so the page never tells who the owners are."""
         if not self.is_owner(telegram_id):
-            return "sent", 0
+            return self.decoy.ask(telegram_id)
         key = self._tag("admincode-id", str(telegram_id))
         code = f"{secrets.randbelow(1_000_000):06d}"
         now = utcnow()
@@ -156,8 +162,11 @@ class AdminService:
 
     async def verify_code(self, telegram_id: int, code: str) -> tuple[str | None, str]:
         """(session token, "") or (None, Arabic error)."""
+        errors = {"expired": "الكود انتهى. اطلب كود جديد.",
+                  "locked": "محاولات كثيرة. اطلب كود جديد.", "too_many": "محاولات كثيرة. اطلب كود جديد.",
+                  "wrong": "الكود غير صحيح."}
         if not self.is_owner(telegram_id):
-            return None, "الكود غير صحيح."
+            return None, errors[self.decoy.guess(telegram_id)]
         key = self._tag("admincode-id", str(telegram_id))
         token = secrets.token_urlsafe(32)
         now = utcnow()
@@ -178,9 +187,7 @@ class AdminService:
 
         state = await self.repo.store.run_transaction(fn)
         if state != "ok":
-            return None, {"expired": "الكود انتهى. اطلب كود جديد.",
-                          "locked": "محاولات كثيرة. اطلب كود جديد.",
-                          "wrong": "الكود غير صحيح."}[state]
+            return None, errors[state]
         await self._signed_in(telegram_id, "login")
         return token, ""
 
@@ -213,14 +220,24 @@ class AdminService:
         owner_id = int(doc.get("owner_id", 0))
         if not self.is_owner(owner_id):
             return None
+        self._live = {k: t for k, t in self._live.items() if t > time.monotonic()}
+        self._live[hashlib.sha256(token.encode()).hexdigest()] = time.monotonic() + LIVE_SECONDS
         return Session(owner_id, doc.get("csrf", ""))
+
+    def is_live(self, token: str) -> bool:
+        """Whether this sign-in opened a page of the panel in the last hour (known without asking the
+        database): only then may a request bring a picture's worth of data (guard.GuardedApp)."""
+        until = self._live.get(hashlib.sha256((token or "").encode()).hexdigest())
+        return until is not None and until > time.monotonic()
 
     async def logout(self, token: str | None) -> None:
         if token and len(token) <= 100:
+            self._live.pop(hashlib.sha256(token.encode()).hexdigest(), None)
             await self.repo.store.delete(SESSIONS, self._tag("adminsession", token))
 
     async def logout_all(self) -> int:
         """Every web panel session ends (from the bot, if a sign-in wasn't you)."""
+        self._live.clear()
         rows = await self.repo.store.query(SESSIONS, limit=1000)
         for key, _ in rows:
             await self.repo.store.delete(SESSIONS, key)
