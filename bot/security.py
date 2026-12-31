@@ -39,6 +39,12 @@ def generate_key() -> str:
     return _b64encode(os.urandom(32))
 
 
+def webhook_path(secret: str) -> str:
+    """The address Telegram's updates arrive at: a code made from WEBHOOK_SECRET, never the secret
+    itself. Addresses pass through logs and proxies; the secret comes only in Telegram's header."""
+    return "tg/" + hmac.new(secret.encode(), b"telegram webhook address", hashlib.sha256).hexdigest()[:40]
+
+
 class Crypto:
     def __init__(self, encryption_keys: str, hmac_key: str):
         """encryption_keys: "v2:<b64>,v1:<b64>" — first entry is the active key."""
@@ -52,7 +58,7 @@ class Crypto:
                 raise ValueError("Each ENCRYPTION_KEYS entry must look like 'v1:<base64 key>'")
             version, b64 = entry.split(":", 1)
             if not version.isalnum():
-                raise ValueError(f"Invalid key version {version!r}")
+                raise ValueError("A key version in ENCRYPTION_KEYS may contain only letters and digits")
             raw = _b64decode(b64)
             if len(raw) != 32:
                 raise ValueError(f"Key {version} must be 32 bytes (got {len(raw)})")

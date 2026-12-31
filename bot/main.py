@@ -32,8 +32,9 @@ from .names import NameBook
 from .own import OwnCatalog
 from .payments import PaymentService
 from .ratelimit import RateLimiter
+from .redact import FORMAT, protect_log
 from .repo import Repo
-from .security import Crypto
+from .security import Crypto, webhook_path
 from .store import FirestoreStore, Store
 
 log = logging.getLogger("bot")
@@ -252,10 +253,11 @@ def build_app(settings: Settings, store: Store | None = None, api: G4SClient | N
 
 
 def main() -> None:
-    logging.basicConfig(format="%(asctime)s %(levelname)s %(name)s: %(message)s", level=logging.INFO)
+    logging.basicConfig(format=FORMAT, level=logging.INFO)
+    protect_log()
     # httpx logs full request URLs at INFO, which include the bot token.
     logging.getLogger("httpx").setLevel(logging.WARNING)
-    # Access logs would print the webhook path, which contains the secret.
+    # Access logs would print the webhook's address and sign-in links.
     logging.getLogger("tornado.access").setLevel(logging.WARNING)
     # The scheduler logs two lines per job run (every minute); job errors are still logged.
     logging.getLogger("apscheduler").setLevel(logging.WARNING)
@@ -276,7 +278,7 @@ def main() -> None:
                           shop=app.bot_data.get("shop"), admin=app.bot_data.get("admin"),
                           tglogin=app.bot_data.get("tglogin")))
     elif settings.use_webhook:
-        path = f"tg/{settings.webhook_secret}"
+        path = webhook_path(settings.webhook_secret)
         log.info("Starting webhook on port %s", settings.port)
         app.run_webhook(
             listen="0.0.0.0",

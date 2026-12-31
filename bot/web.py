@@ -26,6 +26,7 @@ from tornado.web import Application as WebApp, RequestHandler
 from . import activity, pages
 from .payments import NOTICE_PATH, PaymentService
 from .repo import TOPUP_ID_RE, utcnow
+from .security import webhook_path
 
 log = logging.getLogger(__name__)
 MAX_BODY = 9 * 1024 * 1024  # the owner's picture uploads (8 MB); other endpoints check their own size
@@ -365,7 +366,7 @@ async def serve(app: Application, payments: PaymentService, *, port: int, base_u
                 tglogin=None) -> None:
     """Run the bot with this server until SIGTERM / SIGINT (what run_webhook does,
     plus the payment paths)."""
-    path = f"tg/{secret}"
+    path = webhook_path(secret)
     stop = asyncio.Event()
     loop = asyncio.get_running_loop()
     for sig in (signal.SIGINT, signal.SIGTERM):

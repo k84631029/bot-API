@@ -1,12 +1,13 @@
 """Settings loaded from environment variables.
 
 Secrets (tokens, keys, owner IDs) live only in the environment, never in the
-database or the repository.
+database or the repository. A key is declared with _secret(): it is left out when
+Settings is printed, and hidden from the log (bot/redact.py).
 """
 from __future__ import annotations
 
 import os
-from dataclasses import dataclass
+from dataclasses import dataclass, field, fields
 from decimal import Decimal, InvalidOperation
 
 
@@ -25,16 +26,16 @@ def _decimal(name: str, default: str) -> Decimal:
     raw = os.environ.get(name, default).strip()
     try:
         return Decimal(raw)
-    except InvalidOperation as exc:
-        raise ConfigError(f"{name} must be a number, got {raw!r}") from exc
+    except InvalidOperation:  # the value stays out of the error: a key may be pasted in the wrong box
+        raise ConfigError(f"{name} must be a number") from None
 
 
 def _int(name: str, default: int) -> int:
     raw = os.environ.get(name, str(default)).strip()
     try:
         return int(raw)
-    except ValueError as exc:
-        raise ConfigError(f"{name} must be an integer, got {raw!r}") from exc
+    except ValueError:
+        raise ConfigError(f"{name} must be an integer") from None
 
 
 def _decimal_list(name: str, default: str) -> list[Decimal]:
@@ -45,8 +46,8 @@ def _decimal_list(name: str, default: str) -> list[Decimal]:
             continue
         try:
             out.append(Decimal(part))
-        except InvalidOperation as exc:
-            raise ConfigError(f"{name} must be numbers separated by commas") from exc
+        except InvalidOperation:
+            raise ConfigError(f"{name} must be numbers separated by commas") from None
     return out[:6]
 
 
@@ -56,32 +57,37 @@ def _owner_ids(raw: str) -> frozenset[int]:
         if not part:
             continue
         if not part.lstrip("-").isdigit():
-            raise ConfigError(f"OWNER_IDS contains a non-numeric value: {part!r}")
+            raise ConfigError("OWNER_IDS must be Telegram user IDs (numbers) separated by commas")
         ids.add(int(part))
     if not ids:
         raise ConfigError("OWNER_IDS must contain at least one Telegram user ID")
     return frozenset(ids)
 
 
+def _secret(**kw):
+    """A key's field. Its name is the variable's name in small letters."""
+    return field(repr=False, **kw)
+
+
 @dataclass(frozen=True)
 class Settings:
-    bot_token: str
-    g4s_api_token: str
+    bot_token: str = _secret()
+    g4s_api_token: str = _secret()
     owner_ids: frozenset[int]
-    encryption_keys: str
-    hmac_key: str
+    encryption_keys: str = _secret()
+    hmac_key: str = _secret()
 
     g4s_base_url: str = "https://api.game4station.com"
     # Optional HTTP(S) proxy with a static IP, used only for game4station calls
     # (for IP allow-listing, error 123).
-    g4s_proxy_url: str | None = None
+    g4s_proxy_url: str | None = _secret(default=None)
 
     webhook_base_url: str | None = None
-    webhook_secret: str | None = None
+    webhook_secret: str | None = _secret(default=None)
     port: int = 8080
 
     google_project_id: str | None = None
-    firebase_credentials_json: str | None = None
+    firebase_credentials_json: str | None = _secret(default=None)
 
     default_margin_percent: Decimal = Decimal("10")
     currency_symbol: str = "$"
@@ -89,7 +95,7 @@ class Settings:
     log_retention_days: int = 180
     support_contact: str = ""
     support_whatsapp: str = ""   # SUPPORT_WHATSAPP: the store's WhatsApp number, for «الدعم» on the website
-    spark_api_key: str = ""      # SPARK_API_KEY: «شحن أكواد UC» through Spark (api.pubgredeemerbot.com); off without it
+    spark_api_key: str = _secret(default="")  # SPARK_API_KEY: «شحن أكواد UC» through Spark (api.pubgredeemerbot.com); off without it
 
     # Anti-spam: per-user limits.
     actions_per_minute: int = 30
@@ -106,8 +112,8 @@ class Settings:
     # Online wallet top-up through EdfaPay (off unless the key, the webhook
     # secret and a public URL are all set). The wallet is in riyals and the
     # shop pays the gateway fee, so the customer pays exactly what they get.
-    edfapay_api_key: str | None = None
-    edfapay_webhook_secret: str | None = None
+    edfapay_api_key: str | None = _secret(default=None)
+    edfapay_webhook_secret: str | None = _secret(default=None)
     edfapay_base_url: str = "https://app-api.edfapay.com"
     # Defaults; the owner can change the limits from the panel.
     topup_min: Decimal = Decimal("10")
@@ -125,18 +131,21 @@ class Settings:
     # Log In With Telegram (BotFather > Bot Settings > Web Login > OpenID Connect).
     # Both set: the store and the owner panel get a "دخول عبر تيليجرام" button.
     tg_login_client_id: str = ""
-    tg_login_client_secret: str = ""
+    tg_login_client_secret: str = _secret(default="")
     # my.telegram.org > API development tools. Lets owner commands take a @username
     # of someone who never opened the bot (/ban @name). Optional.
     tg_api_id: int = 0
-    tg_api_hash: str = ""
+    tg_api_hash: str = _secret(default="")
     # The owner's own account signed in on the server (needs the two above):
     # "/pu <player ID> <UC>" in any chat charges at once from the owner's wallet.
-    tg_user_session: str = ""
+    tg_user_session: str = _secret(default="")
 
     @property
     def use_webhook(self) -> bool:
         return bool(self.webhook_base_url)
+
+
+SECRET_VARS = tuple(f.name.upper() for f in fields(Settings) if not f.repr)
 
 
 def _whole_number(name: str) -> int:
