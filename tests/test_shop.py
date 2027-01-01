@@ -215,8 +215,8 @@ async def test_pages_render(env):
         P.product(ctx, info, cat, env.shop.money), P.cart(ctx, True, "10"), P.login(ctx, "/cart"),
         P.orders(ctx, [], env.shop.money, _params_of, _flatten),
         P.account(ctx, user, env.shop.money), P.waiting(ctx, "a" * 32),
-        P.wallet(ctx, user, env.shop.money, [Decimal("20"), Decimal("50")], Decimal("10"), Decimal("150"), True),
-        P.wallet(ctx, user, env.shop.money, [], Decimal("10"), Decimal("150"), False),
+        P.wallet(ctx, user, env.shop.money, Decimal("10"), Decimal("150"), True),
+        P.wallet(ctx, user, env.shop.money, Decimal("10"), Decimal("150"), False),
         P.home({"store": "S", "bot_username": "", "user": None}, [], env.shop.money),
     ]
     for body in pages:

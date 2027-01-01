@@ -9,6 +9,7 @@ from __future__ import annotations
 import json
 import logging
 import re
+import secrets
 import time
 from urllib.parse import quote, urlencode, urlparse
 
@@ -25,7 +26,8 @@ from .repo import utcnow
 from .shop import PLAYER_ID, PLAYER_ID_LABEL, ShopError, ShopService, device_of, parse_code, parse_tg_id
 from .shop_assets import APP_CSS, APP_JS, PHONE3D_JS
 from .activity import client_ip
-from .guard import Limiter, steady, visitor_key
+from .guard import PROOF_PATH, Limiter, steady, visitor_key
+from .manualpay import ManualError
 from .tglogin import safe_next
 
 log = logging.getLogger(__name__)
@@ -632,12 +634,38 @@ class WalletPage(_Shop):
         payments = self.shop.payments
         enabled = await payments.enabled()
         low, high = await payments.limits()
-        presets = [p for p in self.shop.settings.topup_presets if low <= p <= high]
         tid = self.get_query_argument("failed", "")[:40]
         failed = await self.shop.failed_payment(tid, self.user) if tid else None
         if failed is not None and failed["items"]:
             failed = None  # a cart's payment: shown on the cart
-        self.html(P.wallet(self.ctx(), self.user, self.shop.money, presets, low, high, enabled, failed))
+        manual = self.shop.manual
+        self.html(P.wallet(self.ctx(), self.user, self.shop.money, low, high, enabled, await manual.open_ways(),
+                           await manual.waiting(self.user.hash), failed))
+
+
+class ManualPage(_Shop):
+    """/wallet/barq and /wallet/stc: where to transfer, and the form that tells the owner."""
+    async def get(self, key: str) -> None:
+        if self.limited("pages") or self.need_login():
+            return
+        way = next((w for w in await self.shop.manual.open_ways() if w.key == key), None)
+        if way is None:  # turned off meanwhile
+            return self.redirect("/wallet")
+        self.shop.manual.arm(self.get_cookie(COOKIE))  # from now this sign-in may send a picture
+        self.html(P.manual_page(self.ctx(), way, secrets.token_hex(16)))
+
+
+class ManualStatus(_Shop):
+    """A transfer this customer sent, and what became of it."""
+    async def get(self, rid: str) -> None:
+        if self.limited("pages") or self.need_login():
+            return
+        request = await self.shop.manual.get(rid, self.user.hash)
+        if request is None:
+            return self.redirect("/wallet")
+        if request.status == "pending":
+            self.set_header("Refresh", "20")
+        self.html(P.manual_status(self.ctx(), request, self.shop.money))
 
 
 class TopupReceiptPage(_Shop):
@@ -857,6 +885,28 @@ class TopupApi(_Api):
             self.json({"error": str(exc)}, 400)
 
 
+class ManualApi(_Api):
+    """A customer's transfer, with its picture (the one call that isn't JSON; its size: guard.PROOF_BODY)."""
+    async def post(self) -> None:
+        if self.limited("manual", as_json=True):
+            return
+        if self.request.headers.get("X-Requested-With") != "tr":
+            return self.json({"error": "طلب غير مسموح"}, 403)
+        if self.user is None:
+            return self.json({"error": "سجّل دخول أول"}, 401)
+        if await self.shop.runtime.maintenance() and not self.shop.is_owner(self.user.telegram_id):
+            return self.json({"error": "المتجر تحت الصيانة حالياً، نرجع قريب"}, 400)
+        files = self.request.files.get("proof") or []
+        try:
+            request = await self.shop.manual.submit(
+                self.user, self.get_body_argument("rid", ""), self.get_body_argument("way", ""),
+                self.get_body_argument("amount", ""), self.get_body_argument("sender", ""),
+                files[0]["body"] if files else b"")
+        except ManualError as exc:
+            return self.json({"error": str(exc)}, 400)
+        self.json({"url": f"/wallet/transfer/{request.id}"})
+
+
 class SessionsApi(_Api):
     async def post(self) -> None:
         if self.limited("quote", as_json=True):
@@ -1016,7 +1066,7 @@ def shop_routes(shop: ShopService) -> list:
     limits = {"all": Limiter(EVERYTHING), "pages": Limiter(120), "quote": Limiter(60), "login": Limiter(6),
               "verify": Limiter(12), "checkout": Limiter(10),
               "check": Limiter(20), "xfer": Limiter(20), "names": Limiter(20),
-              "redeem": Limiter(40), "rate": Limiter(20)}
+              "redeem": Limiter(40), "rate": Limiter(20), "manual": Limiter(6)}
     kw = {"shop": shop, "limits": limits}
     tid = r"([0-9a-f]{32})"
     return [
@@ -1049,6 +1099,9 @@ def shop_routes(shop: ShopService) -> list:
         (r"/api/redeem/state", RedeemStateApi, kw),
         (r"/statement/([A-Za-z0-9_-]{1,80})", MovementPage, kw),
         (r"/wallet/?", WalletPage, kw),
+        (r"/wallet/(barq|stc)/?", ManualPage, kw),
+        (r"/wallet/transfer/([0-9a-f]{32})/?", ManualStatus, kw),
+        (PROOF_PATH, ManualApi, kw),
         (r"/receipt/([0-9a-f-]{36})", ReceiptPage, kw),
         (r"/order/([0-9a-f-]{36})", OrderPage, kw),
         (r"/order/([0-9a-f-]{36})/rate", RateOrder, kw),

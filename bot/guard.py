@@ -13,31 +13,40 @@ from .activity import client_ip
 
 VISITOR_BODY = 100 * 1024       # forms and the JSON calls (those stop at 64 KB themselves)
 NOTICE_BODY = 512 * 1024        # Telegram's updates and EdfaPay's notices
+PROOF_BODY = 1600 * 1024        # a customer's picture of a transfer (the page makes it smaller first)
 OWNER_BODY = 9 * 1024 * 1024    # pictures from the owner panel (8 MB), only with a live sign-in
-VISITOR_SECONDS, OWNER_SECONDS = 20, 180  # to send it all
+PROOF_PATH = "/api/wallet/manual"
+VISITOR_SECONDS, PROOF_SECONDS, OWNER_SECONDS = 20, 60, 180  # to send it all
 STEADY_SECONDS = 0.7            # how long asking for a code takes, sent or not
 IDLE_SECONDS = 150              # an open connection with nothing on it (longer than Render's proxy keeps one)
+
+
+def _cookie(header: str, name: str) -> str:
+    try:
+        found = SimpleCookie(header).get(name)
+    except CookieError:
+        return ""
+    return found.value if found is not None else ""
 
 
 class GuardedApp(Application):
     """Decides from a request's first lines, before its body is read, how big and slow it may be.
     A bigger or slower one is dropped, so a few visitors can't fill the memory."""
 
-    def __init__(self, handlers, admin=None, notice_paths: tuple[str, ...] = (), **settings):
+    def __init__(self, handlers, admin=None, notice_paths: tuple[str, ...] = (), may_upload=None, **settings):
+        """may_upload(store sign-in) -> whether it may send a picture to PROOF_PATH."""
         self._admin = admin
+        self._may_upload = may_upload
         self._notice_paths = notice_paths
         super().__init__(handlers, **settings)
 
     def body_limit(self, path: str, cookies: str) -> tuple[int, int]:
         """(bytes, seconds) for a request."""
         path = path.partition("?")[0]
-        if path.startswith("/admin/") and self._admin is not None:
-            try:
-                token = SimpleCookie(cookies).get("tra")
-            except CookieError:
-                token = None
-            if token is not None and self._admin.is_live(token.value):
-                return OWNER_BODY, OWNER_SECONDS
+        if path.startswith("/admin/") and self._admin is not None and self._admin.is_live(_cookie(cookies, "tra")):
+            return OWNER_BODY, OWNER_SECONDS
+        if path == PROOF_PATH and self._may_upload is not None and self._may_upload(_cookie(cookies, "trs")):
+            return PROOF_BODY, PROOF_SECONDS
         if path.rstrip("/") in self._notice_paths:
             return NOTICE_BODY, VISITOR_SECONDS
         return VISITOR_BODY, VISITOR_SECONDS

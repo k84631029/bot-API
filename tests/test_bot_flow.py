@@ -58,6 +58,10 @@ class FakeTelegram(BaseRequest):
         elif name in {"sendMessage", "editMessageText", "editMessageReplyMarkup"}:
             result = {"message_id": next(self._ids), "date": 0, "text": params.get("text", ""),
                       "chat": {"id": params.get("chat_id", 0), "type": "private"}}
+        elif name == "sendPhoto":
+            result = {"message_id": next(self._ids), "date": 0, "caption": params.get("caption", ""),
+                      "chat": {"id": params.get("chat_id", 0), "type": "private"},
+                      "photo": [{"file_id": "proof-1", "file_unique_id": "q", "width": 90, "height": 160}]}
         else:
             result = True
         return 200, json.dumps({"ok": True, "result": result}).encode()

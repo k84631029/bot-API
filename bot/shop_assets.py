@@ -1666,14 +1666,71 @@ h1,h2,.page__title,.head h2,.step__t{font-family:var(--f-head);font-weight:700}
 .qa small{color:var(--muted);font-size:12.5px;line-height:18px}
 @media (hover:hover){.qa:hover{border-color:var(--line-2)}}
 .acct .menu:first-child{margin-top:24px}
-/* the wallet top-up: three amounts to a row, each a small ticket */
-.narrow .packs.packs--amounts{grid-template-columns:repeat(3,minmax(0,1fr))!important;gap:10px}
-.packs--amounts .pack{padding:12px 12px 12px;justify-items:start}
-.packs--amounts .pack::before,.packs--amounts .pack::after{display:none}
-.packs--amounts .pack__coin{width:26px;height:26px;margin-bottom:8px}
-.packs--amounts .pack__coin .ic{width:15px;height:15px}
-.packs--amounts .pack__amt{font-size:17px;line-height:24px;white-space:nowrap}
-.packs--amounts .pack__check{top:8px;width:22px;height:22px}
+/* the wallet top-up: two transfers side by side, the card under them, then its amount */
+.ways{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.ways--one{grid-template-columns:1fr}
+.way{padding:16px;cursor:pointer}
+.way input{position:absolute;opacity:0;pointer-events:none}
+.way:has(input:focus-visible){outline:3px solid var(--primary-tint);outline-offset:2px}
+.way:not(.way--wide){display:grid;justify-items:start;gap:12px}
+.way>b,.way .opt__t b{font:600 17px/24px var(--f-text);color:var(--ink)}
+.way--wide{grid-column:1/-1}
+.way__ok{display:grid;place-items:center;flex:none;width:24px;height:24px;border-radius:50%;border:1.5px solid var(--line-2)}
+.way:not(.way--wide) .way__ok{position:absolute;inset-inline-end:14px;top:14px}
+.way .way__ok .ic{width:14px;height:14px;color:var(--on-primary);opacity:0}
+.way:has(input:checked) .way__ok{background:var(--primary);border-color:var(--primary)}
+.way:has(input:checked) .way__ok .ic{opacity:1}
+.way__off{flex:none;padding:3px 10px;border-radius:99px;background:var(--sunk);color:var(--ink-2);font:600 12px/18px var(--f-text);white-space:nowrap}
+.way__amt{margin-top:16px}
+[data-topup] .btn,[data-manual] .btn{margin-top:18px}
+.amt{position:relative;display:block}
+.field .amt input{text-align:right;font-size:20px;font-weight:600;padding-left:56px}
+.field .amt input::placeholder{font-size:16px;font-weight:500}
+.amt i{position:absolute;left:16px;top:50%;transform:translateY(-50%);font:500 15px/20px var(--f-text);color:var(--ink-2);pointer-events:none}
+.mwait{display:flex;align-items:center;gap:12px;margin-top:14px;padding:12px 14px;border:1px solid var(--line-2);border-radius:16px;background:var(--surface);color:var(--ink)}
+.mwait .opt__ic{color:var(--primary)}
+.mwait>.ic{width:18px;height:18px;color:var(--muted)}
+/* a transfer: the account, then the form, then how it is going */
+.mpay{border:1px solid var(--line-2);border-radius:20px;background:var(--surface);overflow:hidden}
+.mpay small{display:block;color:var(--muted);font:500 13px/20px var(--f-text)}
+.mpay b{font:600 17px/26px var(--f-text);color:var(--ink)}
+.mpay__top{display:grid;gap:4px;padding:18px;background:radial-gradient(120% 130% at 100% 0,color-mix(in srgb,var(--primary) 30%,transparent),transparent 62%)}
+.mpay__top>span{color:var(--ink-2);font:500 14px/22px var(--f-text)}
+.mpay__num{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.mpay__num b{min-width:0;font:600 27px/38px var(--f-head);font-variant-numeric:tabular-nums lining-nums;overflow-wrap:anywhere}
+.mpay__num.is-long b{font-size:18px;line-height:28px}
+.mpay__row{padding:13px 18px;border-top:1px dashed var(--line-2)}
+.mpay--two{display:grid;grid-template-columns:1fr 1fr;margin:14px 0 18px;padding:14px 18px}
+.mpay--two>div:last-child{text-align:end}
+.mpay--two~.btn+.btn{margin-top:10px}
+.page__title .nw{white-space:nowrap}
+.mpay__tip{display:flex;gap:8px;margin-top:12px;color:var(--ink-2);font-size:13.5px;line-height:21px}
+.mpay__tip .ic{flex:none;width:17px;height:17px;margin-top:2px;color:var(--primary)}
+.up{display:flex;align-items:center;gap:14px;margin:14px 0;padding:12px 14px;border:1.5px dashed #6A5645;border-radius:16px;background:var(--surface);cursor:pointer}
+.up:hover,.up:focus-within{border-color:var(--primary)}
+.up__pic{display:grid;place-items:center;flex:none;width:56px;height:70px;border-radius:10px;background:var(--sunk);color:var(--primary);overflow:hidden}
+.up__pic .ic{width:26px;height:26px}
+.up__pic img{width:100%;height:100%;object-fit:cover;object-position:top}
+.up>i{flex:none;font:600 14px/20px var(--f-text);color:var(--primary)}
+.mstate{display:grid;justify-items:center;gap:6px;padding:14px 0 4px;text-align:center}
+.mstate__ic{display:grid;place-items:center;width:74px;height:74px;margin-bottom:14px;border-radius:50%;background:var(--lit);color:var(--primary);box-shadow:0 0 0 8px var(--primary-tint)}
+.mstate__ic .ic{width:34px;height:34px}
+.mstate h1{margin:0;font:600 25px/34px var(--f-head);color:var(--ink)}
+.mstate p{max-width:34ch;margin:0;color:var(--ink-2);font-size:15px;line-height:24px}
+.mstate.is-no .mstate__ic{color:var(--bad);box-shadow:0 0 0 8px color-mix(in srgb,var(--bad) 14%,transparent)}
+.msteps{display:grid;margin:24px 0 0;padding:18px;list-style:none;border:1px solid var(--line-2);border-radius:20px;background:var(--surface)}
+.msteps li{position:relative;display:grid;grid-template-columns:28px minmax(0,1fr) auto;gap:12px;padding-bottom:20px;color:var(--muted)}
+.msteps li:last-child{padding-bottom:0}
+.msteps li:not(:last-child)::before{content:"";position:absolute;inset-inline-start:13px;top:28px;bottom:0;width:2px;background:var(--line-2)}
+.msteps li.is-ok:not(:last-child)::before{background:var(--primary)}
+.msteps i{display:grid;place-items:center;width:28px;height:28px;border-radius:50%;border:2px solid var(--line-2);background:var(--surface)}
+.msteps i .ic{width:15px;height:15px}
+.msteps b{font:600 15px/28px var(--f-text)}
+.msteps small{font:500 13px/28px var(--f-text)}
+.msteps .is-ok i{border-color:var(--primary);background:var(--primary);color:var(--on-primary)}
+.msteps .is-now i{border-color:var(--primary);color:var(--primary);box-shadow:0 0 0 4px var(--primary-tint)}
+.msteps .is-no i{border-color:var(--bad);color:var(--bad)}
+.msteps :is(.is-ok,.is-now,.is-no) b{color:var(--ink)}
 @media (min-width:960px){
   .acct{max-width:1000px}
   .acct__grid{display:grid;grid-template-columns:minmax(0,1.05fr) minmax(0,1fr);gap:40px;align-items:start}
@@ -2013,21 +2070,26 @@ APP_JS = r"""
       try { document.execCommand("copy"); done(); } catch (e3) {} t.remove(); }
   });
 
-  // wallet top-up: a preset or a typed amount, then the payment page
+  // wallet top-up: a transfer (its own page), or the card with an amount written here
   var topup = document.querySelector("[data-topup]");
   if (topup) {
-    var custom = topup.querySelector("[name=custom]"), terr = topup.querySelector("[data-error]");
-    custom.addEventListener("input", function () {
-      if (custom.value.trim()) topup.querySelectorAll("[name=amount]").forEach(function (r) { r.checked = false; });
-    });
-    topup.querySelectorAll("[name=amount]").forEach(function (r) {
-      r.addEventListener("change", function () { custom.value = ""; terr.textContent = ""; });
-    });
+    var tamt = topup.querySelector("[name=amount]"), terr = topup.querySelector("[data-error]");
+    var way = function () { return (topup.querySelector("[name=way]:checked") || {}).value; };
+    var showWay = function () {
+      var card = way() === "card";
+      topup.querySelector("[data-amt]").hidden = !card;
+      topup.querySelector("[data-go]").textContent = card ? "متابعة للدفع" : "متابعة";
+      terr.textContent = "";
+    };
+    topup.querySelectorAll("[name=way]").forEach(function (r) { r.addEventListener("change", showWay); });
+    window.addEventListener("pageshow", showWay);  // back from the next page: the browser kept the choice
+    topup.addEventListener("input", function () { terr.textContent = ""; });
     topup.addEventListener("submit", function (e) {
       e.preventDefault();
-      var picked = topup.querySelector("[name=amount]:checked");
-      var amount = custom.value.trim() || (picked ? picked.value : "");
-      if (!amount) { terr.textContent = "اختر مبلغ أو اكتبه"; return; }
+      if (!way()) { terr.textContent = "اختر طريقة الشحن"; return; }
+      if (way() !== "card") { location.href = "/wallet/" + way(); return; }
+      var amount = tamt.value.trim();
+      if (!amount) { terr.textContent = "اكتب المبلغ"; tamt.focus(); return; }
       var btn = topup.querySelector("[type=submit]");
       btn.disabled = true; terr.textContent = "";
       api("/api/topup", { amount: amount }).then(function (d) {
@@ -2036,6 +2098,73 @@ APP_JS = r"""
       });
     });
   }
+
+  // a transfer to the owner: the picture is made smaller here, then it all goes together
+  var manual = document.querySelector("[data-manual]");
+  if (manual) (function () {
+    var file = manual.querySelector("[name=proof]"), merr = manual.querySelector("[data-error]");
+    var mbtn = manual.querySelector("[type=submit]"), mgo = manual.querySelector("[data-go]");
+    var pic = manual.querySelector("[data-up-pic]"), utext = manual.querySelector("[data-up-text]");
+    var proof = null, ugo = manual.querySelector("[data-up-go]");
+    function smaller(f) {
+      return new Promise(function (ok, no) {
+        var reader = new FileReader();
+        reader.onerror = no;
+        reader.onload = function () {
+          var im = new Image();
+          im.onerror = no;
+          im.onload = function () {
+            var k = Math.min(1, 1400 / im.naturalWidth, 2200 / im.naturalHeight), c = document.createElement("canvas");
+            c.width = Math.max(1, Math.round(im.naturalWidth * k)); c.height = Math.max(1, Math.round(im.naturalHeight * k));
+            var g = c.getContext("2d");
+            g.fillStyle = "#fff"; g.fillRect(0, 0, c.width, c.height); g.drawImage(im, 0, 0, c.width, c.height);
+            c.toBlob(function (b) { if (b) ok({ blob: b, url: c.toDataURL("image/jpeg", 0.5) }); else no(); }, "image/jpeg", 0.82);
+          };
+          im.src = reader.result;
+        };
+        reader.readAsDataURL(f);
+      });
+    }
+    file.addEventListener("change", function () {
+      var f = file.files && file.files[0];
+      if (!f) return;
+      merr.textContent = ""; proof = null; utext.textContent = "نجهّز الصورة…";
+      smaller(f).then(function (r) {
+        proof = r.blob; pic.textContent = "";
+        var im = new Image(); im.alt = ""; im.src = r.url; pic.appendChild(im);
+        utext.textContent = "الصورة جاهزة"; ugo.textContent = "تغيير";
+      }).catch(function () {
+        utext.textContent = "اضغط واختر الصورة من جوالك"; ugo.textContent = "اختيار";
+        merr.textContent = "ما قدرنا نقرأ الصورة. جرّب صورة ثانية (PNG أو JPG)";
+      });
+    });
+    function send() {
+      var d = new FormData();
+      d.append("rid", manual.dataset.rid); d.append("way", manual.dataset.way);
+      d.append("amount", manual.elements.amount.value.trim()); d.append("sender", manual.elements.sender.value.trim());
+      d.append("proof", proof, "proof.jpg");
+      return fetch("/api/wallet/manual", { method: "POST", credentials: "same-origin", cache: "no-store",
+        headers: { "X-Requested-With": "tr" }, body: d })
+        .then(function (r) { return r.json().catch(function () { return { retry: true }; }); }, function () { return { retry: true }; });
+    }
+    manual.addEventListener("input", function () { merr.textContent = ""; });
+    manual.addEventListener("submit", function (e) {
+      e.preventDefault();
+      var miss = !manual.elements.amount.value.trim() ? ["اكتب المبلغ اللي حوّلته", manual.elements.amount]
+        : !proof ? ["ارفع صورة التحويل", file]
+        : manual.elements.sender.value.trim().length < 2 ? ["اكتب الاسم اللي حوّلت منه", manual.elements.sender] : null;
+      if (miss) { merr.textContent = miss[0]; miss[1].focus(); return; }
+      mbtn.disabled = true; merr.textContent = ""; mgo.textContent = "جاري الإرسال…";
+      send().then(function (d) {  // a server that just restarted forgot this page was open: open it again, once
+        if (!d.retry) return d;
+        return fetch(location.href, { credentials: "same-origin", cache: "no-store" }).then(send, function () { return d; });
+      }).then(function (d) {
+        if (d.url) { location.replace(d.url); return; }
+        mbtn.disabled = false; mgo.textContent = "أرسلت التحويل";
+        merr.textContent = d.error || "ما انرسل. تأكد من اتصالك وحاول مرة ثانية";
+      });
+    });
+  })();
 
   // search on home / games
   document.querySelectorAll("[data-search-input]").forEach(function (input) {

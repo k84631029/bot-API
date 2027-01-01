@@ -38,19 +38,6 @@ def _int(name: str, default: int) -> int:
         raise ConfigError(f"{name} must be an integer") from None
 
 
-def _decimal_list(name: str, default: str) -> list[Decimal]:
-    out = []
-    for part in os.environ.get(name, default).split(","):
-        part = part.strip()
-        if not part:
-            continue
-        try:
-            out.append(Decimal(part))
-        except InvalidOperation:
-            raise ConfigError(f"{name} must be numbers separated by commas") from None
-    return out[:6]
-
-
 def _owner_ids(raw: str) -> frozenset[int]:
     ids = set()
     for part in raw.replace(" ", "").split(","):
@@ -118,7 +105,6 @@ class Settings:
     # Defaults; the owner can change the limits from the panel.
     topup_min: Decimal = Decimal("10")
     topup_max: Decimal = Decimal("150")
-    topup_presets: tuple[Decimal, ...] = (Decimal("20"), Decimal("50"), Decimal("100"))
     topup_minutes: int = 30
     # EdfaPay needs an email for every payment. "me@gmail.com" becomes
     # me+<telegram id>@gmail.com; empty = an address on the bot's own host
@@ -169,7 +155,6 @@ def load_settings() -> Settings:
     topup_min, topup_max = _decimal("TOPUP_MIN", "10"), _decimal("TOPUP_MAX", "150")
     if not Decimal("0") < topup_min <= topup_max:
         raise ConfigError("TOPUP_MIN must be above 0 and not above TOPUP_MAX")
-    presets = tuple(_decimal_list("TOPUP_AMOUNTS", "20,50,100"))
     edfa_env = os.environ.get("EDFAPAY_ENV", "production").strip().lower()
     edfa_url = os.environ.get("EDFAPAY_BASE_URL", "").strip() or (
         "https://demo-api.edfapay.com" if edfa_env == "sandbox" else "https://app-api.edfapay.com")
@@ -210,7 +195,6 @@ def load_settings() -> Settings:
         edfapay_base_url=edfa_url.rstrip("/"),
         topup_min=topup_min,
         topup_max=topup_max,
-        topup_presets=tuple(p for p in presets if p > 0),
         topup_minutes=max(5, _int("TOPUP_MINUTES", 30)),
         topup_email=os.environ.get("TOPUP_EMAIL", "").strip(),
         web_store=os.environ.get("WEB_STORE", "1").strip().lower() not in ("0", "false", "no", "off"),

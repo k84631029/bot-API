@@ -777,13 +777,21 @@ def _clear_pay(context: ContextTypes.DEFAULT_TYPE) -> None:
 async def _topup_screen(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     s = svc(context)
     url = site_link(context, "wallet")
-    if not (url and s.payments and await s.payments.enabled()):
+    card = bool(s.payments) and await s.payments.enabled()
+    shop = context.application.bot_data.get("shop")
+    ways = await shop.manual.open_ways() if shop else []
+    if not (url and (card or ways)):
         await _show(update, _manual_topup_text(update, s, online=False), home_markup())
         return
     balance = await _balance(s, update.effective_user.id)
-    await _show(update, "➕ <b>شحن الرصيد</b>\n\n"
-                        "💳 الشحن بالبطاقة من الموقع: مدى · Apple Pay · فيزا · ماستركارد\n"
-                        "اضغط الزر وتدخل الموقع بحسابك مباشرة، والرصيد ينضاف لمحفظتك هنا تلقائياً.\n\n"
+    lines = ""
+    if card:
+        lines += ("💳 الشحن بالبطاقة من الموقع: مدى · Apple Pay · فيزا · ماستركارد\n"
+                  "اضغط الزر وتدخل الموقع بحسابك مباشرة، والرصيد ينضاف لمحفظتك هنا تلقائياً.\n\n")
+    if ways:
+        lines += (f"🏦 التحويل عن طريق {' أو '.join(w.title for w in ways)} من الموقع: تحوّل وترفع صورة التحويل، "
+                  "ونضيف الرصيد بعد ما نتأكد.\n\n")
+    await _show(update, "➕ <b>شحن الرصيد</b>\n\n" + lines +
                         f"رصيدك: {s.money(balance)}",
                 home_markup([site_button("💳 اشحن من الموقع", url)],
                             [InlineKeyboardButton("🏦 طرق دفع أخرى", callback_data="y:m")]))

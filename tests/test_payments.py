@@ -479,7 +479,7 @@ async def test_wallet_page_and_bot_button_sign_in(p):
         assert r.code == 302 and r.headers["Location"] == "/wallet"
         session = cookie_of(r, "trs")
         page = (await get("/wallet", session)).body.decode()
-        assert "شحن الرصيد" in page and 'value="20"' in page and "data-topup" in page
+        assert "شحن الرصيد" in page and 'value="card" checked' in page and "data-topup" in page
         r = await client.fetch(url + "/api/topup", method="POST", body=json.dumps({"amount": "30"}),
                                headers={"Cookie": session, "Content-Type": "application/json",
                                         "X-Requested-With": "tr"}, raise_error=False)

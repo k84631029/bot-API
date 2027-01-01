@@ -73,7 +73,7 @@ def test_the_environment_is_read_in_one_place():
     assert readers == {"config.py", "redact.py"}, "read new variables in bot/config.py, so their keys stay hidden"
 
 
-@pytest.mark.parametrize("box", ["OWNER_IDS", "PORT", "TOPUP_MIN", "TOPUP_AMOUNTS"])
+@pytest.mark.parametrize("box", ["OWNER_IDS", "PORT", "TOPUP_MIN", "TOPUP_MAX"])
 def test_a_key_pasted_in_the_wrong_box_is_not_repeated(monkeypatch, box):
     for name, value in {**FAKE, "OWNER_IDS": "1", box: "pasted-by-mistake"}.items():
         monkeypatch.setenv(name, value)

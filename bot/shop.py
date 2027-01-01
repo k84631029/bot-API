@@ -27,6 +27,7 @@ from decimal import ROUND_UP, Decimal
 
 from .catalog import Catalog, RuntimeSettings, category_key
 from .guard import Decoy
+from .manualpay import ManualTopups
 from .g4s import G4SClient, G4SError, G4SUnavailable, Product
 from .money import CENT, ZERO, InvalidAmount, fmt, parse_user_amount, to_decimal
 from .orders import OrderRejectedBeforeDebit, OrderService, PlayerBlocked, PriceChanged
@@ -186,6 +187,7 @@ class ShopService:
         self.decoy = Decoy(CODE_RESEND_SECONDS, CODES_PER_HOUR, CODE_TTL.total_seconds(), CODE_ATTEMPTS)
         self.showcase = Showcase(repo, runtime)
         self.banners = Banners(repo, runtime)  # the owner's offers and notices on the site
+        self.manual = ManualTopups(settings, repo, runtime, app, self.money)  # برق and STC Bank (manualpay.py)
         self._nav: tuple[float, list[dict]] | None = None  # the side menu's games, kept a minute
         self._faces: dict[str, tuple[float, str]] = {}  # user hash -> (when, the kept photo's id or ""), 10 minutes
         self.names = names or NameBook(repo, api)  # player names, kept 24 hours (names.py)

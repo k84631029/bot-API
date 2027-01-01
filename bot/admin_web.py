@@ -564,6 +564,7 @@ class Payments(_Admin):
                         + A.field("high", "أعلى مبلغ للفاتورة", value=_n(high), inputmode="decimal", ltr=True),
                         "حفظ الحدود")
         body = (A.panel("", A.switch("/admin/payments", self.csrf, on, "الدفع الإلكتروني"))
+                + await self._manual(now)
                 + A.panel("حدود الفاتورة (ر.س)", limits)
                 + A.panel("آخر الفواتير", A.table(["التاريخ", "العميل", "المبلغ", "الحالة"], rows, "ما فيه فواتير.")))
         self.page("الدفع الإلكتروني", body)
@@ -574,6 +575,48 @@ class Payments(_Admin):
         self.s.runtime.invalidate()
         await self.log("payments", "on" if on else "off")
         self.back("/admin/payments", "on" if on else "off")
+
+
+    async def _manual(self, now) -> str:
+        """برق and STC Bank: the owner's account for each, and the transfers waiting for an answer."""
+        shop = self.admin.app.bot_data.get("shop")
+        if shop is None:
+            return ""
+        out = ""
+        for way in (await shop.manual.ways()).values():
+            state = ('<span class="state state--on">🟢 شغّال</span>' if way.on
+                     else '<span class="state state--off">🔴 متوقف</span>')
+            fields = (f'<input type="hidden" name="way" value="{way.key}">'
+                      + A.field("number", "رقم الجوال أو الآيبان", value=way.number, placeholder="05xxxxxxxx", ltr=True)
+                      + A.field("holder", f"اسم صاحب الحساب في {way.title}", value=way.holder)
+                      + f'<label style="display:flex;align-items:center;gap:8px;margin:4px 0 14px"><input type="checkbox" name="on" value="1"{" checked" if way.on else ""}> '
+                        'يظهر للعملاء في صفحة شحن الرصيد</label>')
+            out += A.panel(f"التحويل عن طريق {way.title}", f"<p>{state}</p>"
+                           + A.form("/admin/payments/ways", self.csrf, fields, "حفظ"))
+        rows = []
+        for r in await shop.manual.waiting():
+            user = await self.s.repo.get_user_by_hash(r.user_hash)
+            rows.append([esc(when(r.created_at)), _who(user), f'<span class="n">{_n(r.amount)}</span>', esc(r.title), esc(r.sender),
+                         A.post("/admin/payments/resend", self.csrf, "أرسلها لي في البوت", fields={"id": r.id})])
+        return out + A.panel(f"تحويلات تنتظر قرارك ({len(rows)})",
+                             '<p class="hint-box">القبول والرفض من رسالة البوت. اقبل بعد ما تشوف المبلغ في حسابك.</p>'
+                             + A.table(["التاريخ", "العميل", "المبلغ", "الطريقة", "اسم المحوّل", ""], rows, "ما فيه تحويلات معلّقة."))
+
+
+class ManualWays(_Admin):
+    async def post(self) -> None:
+        shop, key, on = self.admin.app.bot_data.get("shop"), self.arg("way"), self.arg("on") == "1"
+        if shop is None or not await shop.manual.save_way(key, on, self.arg("number"), self.arg("holder")):
+            return self.back("/admin/payments", "way_bad")
+        await self.log("manual_way", f"{key} {'on' if on else 'off'}")  # never the number
+        self.back("/admin/payments")
+
+
+class ManualResend(_Admin):
+    async def post(self) -> None:
+        shop = self.admin.app.bot_data.get("shop")
+        sent = shop is not None and await shop.manual.send_again(self.arg("id"), self.owner_id)
+        self.back("/admin/payments", "resent" if sent else "notfound")
 
 
 class PaymentLimits(_Admin):
@@ -1179,6 +1222,8 @@ def admin_routes(admin: AdminService, with_app_css: bool = False) -> list:
         (r"/admin/transfers/decide", TransferDecide, kw),
         (r"/admin/blocked", Blocked, kw),
         (r"/admin/payments", Payments, kw),
+        (r"/admin/payments/ways", ManualWays, kw),
+        (r"/admin/payments/resend", ManualResend, kw),
         (r"/admin/payments/limits", PaymentLimits, kw),
         (r"/admin/products/?", Products, kw),
         (rf"/admin/products/{CAT}", ProductsCategory, kw),

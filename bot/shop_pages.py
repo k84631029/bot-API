@@ -2407,41 +2407,116 @@ def movement(ctx: dict, m: dict, money) -> str:
     return shell(ctx, "تفاصيل الحركة", body, "account")
 
 
-def wallet(ctx: dict, user, money, presets: list, low, high, enabled: bool, failed: dict | None = None) -> str:
-    """Top up the wallet with a card (the bot sends customers here)."""
-    if not enabled:
-        form = ('<p class="muted">الدفع الإلكتروني متوقف حالياً. تقدر تشحن بطرق الدفع الأخرى '
+WAY_ICONS = {"barq": "bolt", "stc": "wallet"}
+
+
+def _way(value: str, ic: str, name: str, on: bool, note: str = "", off: bool = False) -> str:
+    """A way to top up, as a tile; the card's is as wide as the two above it."""
+    wide = value == "card"
+    label = f'<span class="opt__t"><b>{esc(name)}</b><small>{esc(note)}</small></span>' if wide else f"<b>{esc(name)}</b>"
+    end = '<span class="way__off">متوقف مؤقتاً</span>' if off else f'<span class="way__ok" aria-hidden="true">{icon("check")}</span>'
+    return (f'<label class="opt way{" way--wide" if wide else ""}">{FX_BEAM}<input type="radio" name="way" value="{value}"'
+            f'{" checked" if on else ""}{" disabled" if off else ""}><span class="opt__ic">{icon(ic)}</span>{label}{end}</label>')
+
+
+def wallet(ctx: dict, user, money, low, high, enabled: bool, ways: list = (), waiting: list = (),
+           failed: dict | None = None) -> str:
+    """Top up the wallet (the bot sends customers here): by a transfer to the owner (ways: manualpay.Way),
+    or with a card, whose amount is written here. waiting: this customer's transfers still to be checked."""
+    if not enabled and not ways:
+        form = ('<p class="muted">شحن الرصيد من الموقع متوقف حالياً. تقدر تشحن بطرق الدفع الأخرى '
                 'من «➕ شحن الرصيد» في البوت</p>')
     else:
-        packs = "".join(
-            f'<label class="pack">{FX_BEAM}{FX_SPOT}<input type="radio" name="amount" value="{esc(p)}"{" checked" if i == 0 else ""}>'
-            f'<span class="pack__coin" aria-hidden="true">{icon("wallet")}</span>'
-            f'<span class="pack__amt" dir="rtl">{esc(money(p))}</span>'
-            f'<span class="pack__check" aria-hidden="true">{icon("check")}</span></label>'
-            for i, p in enumerate(presets))
+        card = enabled and (not ways or failed is not None)  # what is picked first
+        tiles = "".join(_way(w.key, WAY_ICONS.get(w.key, "wallet"), w.title, not card and i == 0) for i, w in enumerate(ways))
+        tiles += _way("card", "card", "بطاقة", card, "مدى، Apple Pay، فيزا، ماستركارد", off=not enabled)
         form = f"""
   <form class="sec" data-topup novalidate>
-    {_head("اختر المبلغ")}
-    {f'<div class="packs packs--amounts" role="radiogroup" aria-label="المبالغ">{packs}</div>' if packs else ""}
-    <label class="field" style="margin-top:14px"><span>أو اكتب مبلغ (من <bdi dir="rtl">{esc(money(low))}</bdi> إلى <bdi dir="rtl">{esc(money(high))}</bdi>)</span>
-      <input name="custom" inputmode="decimal" autocomplete="off" placeholder="مثال: 75" dir="ltr"></label>
+    {_head("طريقة الشحن")}
+    <div class="ways{" ways--one" if len(ways) == 1 else ""}" role="radiogroup" aria-label="طريقة الشحن">{tiles}</div>
+    <label class="field way__amt" data-amt{"" if card else " hidden"}><span>اكتب المبلغ</span>
+      <span class="amt"><input name="amount" inputmode="decimal" autocomplete="off" placeholder="مثال: 75" dir="ltr"><i>ر.س</i></span>
+      <small>من <bdi dir="rtl">{esc(money(low))}</bdi> إلى <bdi dir="rtl">{esc(money(high))}</bdi></small></label>
     <p class="form-error" data-error role="alert"></p>
-    <button class="btn btn--primary btn--block btn--shimmer" type="submit" style="margin-top:14px">{SHIMMER}{icon("card")}متابعة للدفع</button>
-    <ul class="checkout__pms" role="list" aria-label="طرق الدفع" style="margin-top:12px">{"".join(f'<li title="{esc(n)}"><span class="bt__pm is-{k}">{svg}</span><span class="sr">{n}</span></li>' for n, k, svg in PAY_METHODS if k != "wallet")}</ul>
+    <button class="btn btn--primary btn--block btn--shimmer" type="submit">{SHIMMER}<span data-go>{"متابعة للدفع" if card else "متابعة"}</span></button>
   </form>"""
+    checking = "".join(
+        f'<a class="mwait" href="/wallet/transfer/{esc(r.id)}"><span class="opt__ic">{icon("hourglass")}</span>'
+        f'<span class="opt__t"><b>نراجع تحويلك</b><small><bdi dir="rtl">{esc(money(r.amount))}</bdi> عن طريق {esc(r.title)}</small></span>'
+        f'{icon("chevron", "flip")}</a>' for r in waiting)
     body = f"""
 <div class="wrap page narrow rise">
   <h1 class="page__title">شحن الرصيد</h1>
-  {_failed_box(failed, money, "تقدر تحاول بنفس المبلغ أو تختار مبلغ ثاني")}
+  {_failed_box(failed, money, "تقدر تحاول مرة ثانية أو تختار طريقة ثانية")}
   <div class="wallet-card">{FX_DOTS}
     <span class="wallet-card__label">{icon("wallet")}رصيدك الحالي</span>
     <b class="bal">{esc(money(user.balance))}</b>
     <span class="wallet-card__who">تشحن حساب: <b dir="auto">{esc(user.first_name or user.telegram_id)}</b> · <bdi dir="ltr">{esc(user.telegram_id)}</bdi></span>
     <small>ينضاف لنفس محفظتك في البوت، وتشتري فيه من البوت أو الموقع</small>
   </div>
-  {form}
+  {checking}{form}
 </div>"""
     return shell(ctx, "شحن الرصيد", body, "account", foot="")
+
+
+def manual_page(ctx: dict, way, request_id: str) -> str:
+    """Where to transfer, then what the customer sends back: the amount, a picture and the sender's name."""
+    kind = "رقم الآيبان" if way.iban else f"رقم الجوال في {way.title}"
+    body = f"""
+<div class="wrap page narrow rise">
+  <div class="page__bar">{_back("/wallet", "رجوع لشحن الرصيد")}<h1 class="page__title">حوّل عن طريق <span class="nw">{esc(way.title)}</span></h1></div>
+  <div class="mpay">
+    <div class="mpay__top"><span>{esc(kind)}</span>
+      <div class="mpay__num{" is-long" if way.iban else ""}"><b><bdi dir="ltr">{esc(way.shown)}</bdi></b>{_copy(way.number)}</div></div>
+    <div class="mpay__row"><small>اسم صاحب الحساب</small><b dir="auto">{esc(way.holder)}</b></div>
+  </div>
+  <form class="sec" data-manual data-way="{esc(way.key)}" data-rid="{esc(request_id)}" novalidate>
+    {_head("بعد ما تحوّل")}
+    <label class="field"><span>المبلغ اللي حوّلته</span>
+      <span class="amt"><input name="amount" inputmode="decimal" autocomplete="off" placeholder="مثال: 50" dir="ltr"><i>ر.س</i></span></label>
+    <label class="up"><input class="sr" type="file" name="proof" accept="image/png,image/jpeg,image/webp">
+      <span class="up__pic" data-up-pic>{icon("receipt")}</span>
+      <span class="opt__t"><b>صورة التحويل</b><small data-up-text>اضغط واختر الصورة من جوالك</small></span><i data-up-go>اختيار</i></label>
+    <label class="field"><span>الاسم اللي حوّلت منه</span>
+      <input name="sender" maxlength="60" autocomplete="name" placeholder="مثل ما هو مكتوب في {esc(way.title)}"></label>
+    <p class="form-error" data-error role="alert"></p>
+    <button class="btn btn--primary btn--block btn--shimmer" type="submit">{SHIMMER}{icon("send")}<span data-go>أرسلت التحويل</span></button>
+    <p class="mpay__tip">{icon("clock")}<span>نراجع التحويل ونضيف الرصيد، ويوصلك إشعار في تيليجرام</span></p>
+  </form>
+</div>"""
+    return shell(ctx, f"التحويل عن طريق {way.title}", body, "account", foot="")
+
+
+def manual_status(ctx: dict, request, money) -> str:
+    """A transfer the customer sent: received, being checked, then added (or not)."""
+    done, no = request.status == "approved", request.status == "rejected"
+    ic, title, text = (
+        ("check", "انضاف رصيدك", "تقدر تشتري فيه الحين من الموقع أو البوت") if done else
+        ("x", "ما قدرنا نأكد تحويلك", "ما انضاف رصيد. لو حوّلت فعلاً، تواصل مع الدعم وأرسل لهم إثبات التحويل") if no else
+        ("hourglass", "نراجع تحويلك", "تقدر تسكّر الصفحة. أول ما ينضاف الرصيد يوصلك إشعار في تيليجرام"))
+
+    def step(state: str, mark: str, label: str, at=None) -> str:
+        clock = f"<small>{_clock(at)}</small>" if at else ""
+        return f'<li class="{state}"><i>{icon(mark) if mark else ""}</i><b>{label}</b>{clock}</li>'
+
+    steps = step("is-ok", "check", "وصلنا طلبك", request.created_at)
+    if done:
+        steps += step("is-ok", "check", "تأكدنا من وصول المبلغ") + step("is-ok", "check", "انضاف الرصيد لمحفظتك", request.decided_at)
+    elif no:
+        steps += step("is-no", "x", "ما وصلنا المبلغ", request.decided_at)
+    else:
+        steps += step("is-now", "clock", "نتأكد من وصول المبلغ") + step("", "", "ينضاف الرصيد لمحفظتك")
+    support = ctx.get("whatsapp") or ctx.get("support") or "/support"
+    body = f"""
+<div class="wrap page narrow rise">
+  <div class="mstate{" is-no" if no else ""}"><span class="mstate__ic">{icon(ic)}</span><h1>{title}</h1><p>{text}</p></div>
+  <ol class="msteps" role="list">{steps}</ol>
+  <div class="mpay mpay--two"><div><small>المبلغ</small><b dir="rtl">{esc(money(request.amount))}</b></div>
+    <div><small>الطريقة</small><b>{esc(request.title)}</b></div></div>
+  <a class="btn btn--primary btn--block" href="/games">{icon("apps")}تصفّح الألعاب</a>
+  <a class="btn btn--block" href="{esc(support)}" rel="noopener">{icon("headset")}تواصل مع الدعم</a>
+</div>"""
+    return shell(ctx, title, body, "account", foot="")
 
 
 def waiting(ctx: dict, topup_id: str) -> str:

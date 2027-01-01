@@ -23,8 +23,10 @@ class BadImage(ValueError):
     pass
 
 
-def compress(data: bytes, max_size: tuple[int, int] = MAX_SIZE, trim: bool = False, quality: int = QUALITY) -> bytes:
-    """WebP bytes, or BadImage with the reason in Arabic. trim: cut the see-through margins."""
+def compress(data: bytes, max_size: tuple[int, int] = MAX_SIZE, trim: bool = False, quality: int = QUALITY,
+             kind: str = "WEBP") -> bytes:
+    """WebP bytes (or kind="JPEG", for Telegram), or BadImage with the reason in Arabic. trim: cut the
+    see-through margins."""
     from PIL import Image, ImageOps, UnidentifiedImageError
 
     if len(data) > UPLOAD_MAX:
@@ -48,7 +50,10 @@ def compress(data: bytes, max_size: tuple[int, int] = MAX_SIZE, trim: bool = Fal
                     image = image.crop(box)
             image.thumbnail(max_size, Image.Resampling.LANCZOS)
             out = io.BytesIO()
-            image.save(out, "WEBP", quality=quality, method=6)  # no exif/icc passed on: stripped
+            if kind == "JPEG":
+                image.convert("RGB").save(out, "JPEG", quality=quality)
+            else:
+                image.save(out, "WEBP", quality=quality, method=6)  # no exif/icc passed on: stripped
             return out.getvalue()
     except BadImage:
         raise

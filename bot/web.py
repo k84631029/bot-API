@@ -342,7 +342,8 @@ def make_web_app(app: Application, payments: PaymentService, telegram_path: str,
     else:
         routes.append((r"/", Health, {"ctx": ctx}))
     return GuardedApp(panel_routes + login_routes + routes + store_routes, admin=admin,
-                      notice_paths=(f"/{telegram_path}", NOTICE_PATH), log_function=activity.web)
+                      notice_paths=(f"/{telegram_path}", NOTICE_PATH),
+                      may_upload=shop.manual.may_upload if store_routes else None, log_function=activity.web)
 
 
 async def serve(app: Application, payments: PaymentService, *, port: int, base_url: str,
