@@ -7,6 +7,7 @@ import io
 import json
 import logging
 import re
+import time
 from decimal import Decimal
 
 import pytest
@@ -166,6 +167,40 @@ async def test_sent_twice_is_one_request(shop):
     assert (await send(site, me))[0] == 200 and len(photos(site)) == 1
 
 
+@pytest.mark.parametrize(("kind", "size"), [("PNG", (6300, 6300)), ("JPEG", (3000, 2000)), ("WEBP", (6300, 700))])
+async def test_a_small_file_of_a_huge_picture_is_never_opened(shop, monkeypatch, kind, size):
+    """125 KB can open into 460 MB, more than the server has."""
+    site, me = shop
+    await site.get("/wallet/barq", me)
+    proof = picture("red", size, kind)
+    monkeypatch.setattr(Image.Image, "convert", lambda *a, **kw: pytest.fail("opened"))
+    code, d = await send(site, me, proof=proof)
+    assert code == 400 and "أبعاد الصورة كبيرة" in d["error"] and not photos(site)
+
+
+async def test_pictures_are_opened_one_at_a_time(shop, monkeypatch):
+    site, me = shop
+    cookies = [me]
+    for who in (444444441, 444444442, 444444443):
+        await site.h.text(who, "/start")
+        cookies.append(await _signed_in(site, who))
+    inside, most, real = [0], [0], manualpay.compress
+
+    def slow(*a, **kw):
+        inside[0] += 1
+        most[0] = max(most[0], inside[0])
+        time.sleep(0.05)
+        inside[0] -= 1
+        return real(*a, **kw)
+
+    monkeypatch.setattr(manualpay, "compress", slow)
+    answers = await asyncio.gather(*[send(site, c, rid=f"{i}" * 32, proof=picture(size=(90 + i, 190)))
+                                     for i, c in enumerate(cookies)])
+    assert [code for code, _ in answers] == [200] * 4 and most == [1]
+    largest = picture(size=manualpay.PROOF_SIZE)  # what the page sends at most
+    assert (await send(site, me, rid="e" * 32, proof=largest))[0] == 200
+
+
 async def test_the_same_picture_again_is_pointed_out(shop):
     site, me = shop
     await send(site, me)
@@ -266,31 +301,75 @@ def test_the_open_pages_it_remembers_are_bounded(monkeypatch):
 
 
 # -- the owner panel and the bot ---------------------------------------------------------------------
-async def test_the_owner_writes_the_account_and_turns_it_on(env, caplog):  # noqa: F811
+@pytest.fixture
+async def panel(env):  # noqa: F811
+    """(site, the owner signed in to the panel, a filled-in form for STC Bank)."""
     from tests.test_admin import Site
 
     site, _ = env
+    p = Site(site.h)
+    await p.login()
+    yield site, p, {"csrf": await p.csrf("/admin/payments"), "way": "stc", "number": NUMBER, "holder": HOLDER, "on": "1"}
+    p.close()
+
+
+def asked(site) -> tuple[str, dict]:
+    """The last message to the owner, and its buttons by their first word."""
+    last = [p for n, p in site.h.tg.calls if n == "sendMessage" and p.get("chat_id") == OWNER][-1]
+    rows = (last.get("reply_markup") or {}).get("inline_keyboard", [])
+    return last["text"], {b["text"].split()[0]: b["callback_data"] for row in rows for b in row if "callback_data" in b}
+
+
+async def test_the_owner_writes_the_account_and_turns_it_on(panel, caplog):
+    site, owner, form = panel
     caplog.set_level(logging.INFO)
-    panel = Site(site.h)
-    try:
-        await panel.login()
-        form = {"csrf": await panel.csrf("/admin/payments"), "way": "stc", "number": "0512345678", "holder": HOLDER, "on": "1"}
-        assert (await panel.post("/admin/payments/ways", {**form, "number": "123"})).headers["Location"].endswith("way_bad")
-        assert (await panel.post("/admin/payments/ways", {**form, "holder": ""})).headers["Location"].endswith("way_bad")
-        assert not await manual(site).open_ways()
-        assert (await panel.post("/admin/payments/ways", form)).code == 302
-        assert [(w.key, w.number, w.holder) for w in await manual(site).open_ways()] == [("stc", NUMBER, HOLDER)]
-        await send(site, await _signed_in(site), way="stc")
-        page = (await panel.get("/admin/payments")).body.decode()
-        assert SENDER in page and "تنتظر قرارك (1)" in page
-        await panel.post("/admin/payments/resend", {"csrf": form["csrf"], "id": RID})
-        assert len(photos(site)) == 2 and photos(site)[1]["photo"] == "proof-1"
-        del form["on"]
-        await panel.post("/admin/payments/ways", form)
-        assert not await manual(site).open_ways() and (await manual(site).ways())["stc"].number == NUMBER  # off, not forgotten
-        assert NUMBER not in caplog.text
-    finally:
-        panel.close()
+    for wrong in ({"number": "123"}, {"holder": ""}, {"way": "card"}):
+        assert (await owner.post("/admin/payments/ways", {**form, **wrong})).headers["Location"].endswith("way_bad")
+    r = await owner.post("/admin/payments/ways", form)
+    assert r.headers["Location"].startswith("/admin/act/") and not await manual(site).open_ways()  # not before the bot
+    text, buttons = asked(site)
+    assert "051 234 5678" in text and HOLDER in text and "STC Bank" in text and buttons["🚪"] == "a:wl"
+    status = (await owner.get(r.headers["Location"])).body.decode()
+    stored = json.dumps(site.h.store.data, default=str, ensure_ascii=False)
+    assert "بانتظار تأكيدك" in status and "051 234" not in status and NUMBER not in stored and "051 234" not in stored
+    await site.h.press(OWNER, buttons["✅"])
+    assert [(w.key, w.number, w.holder) for w in await manual(site).open_ways()] == [("stc", NUMBER, HOLDER)]
+    assert (await owner.post("/admin/payments/ways", form)).headers["Location"] == "/admin/payments?m=saved"  # nothing new
+    await send(site, await _signed_in(site), way="stc")
+    page = (await owner.get("/admin/payments")).body.decode()
+    assert SENDER in page and "تنتظر قرارك (1)" in page
+    await owner.post("/admin/payments/resend", {"csrf": form["csrf"], "id": RID})
+    assert len(photos(site)) == 2 and photos(site)[1]["photo"] == "proof-1"
+    del form["on"]
+    await owner.post("/admin/payments/ways", form)  # hiding it is at once
+    assert not await manual(site).open_ways() and (await manual(site).ways())["stc"].number == NUMBER  # off, not forgotten
+    assert NUMBER not in caplog.text and "051 234" not in caplog.text and HOLDER not in caplog.text
+
+
+async def test_a_stranger_in_the_panel_cannot_move_the_money(panel):
+    site, owner, form = panel
+    await manual(site).save_way("stc", True, NUMBER, HOLDER)
+
+    async def account():
+        w = (await manual(site).ways())["stc"]
+        return w.number, w.holder, w.on
+
+    mine = (NUMBER, HOLDER, True)
+    for change in ({"number": "0599999999"}, {"holder": "حرامي"}, {"number": "0599999999", "on": "0"}):
+        await owner.post("/admin/payments/ways", {**form, **change})
+        text, buttons = asked(site)
+        assert await account() == mine and "بدل: 051 234 5678" in text  # the owner sees both
+        await site.h.press(CUSTOMER, buttons["✅"])  # not the owner
+        assert await account() == mine
+        await site.h.press(OWNER, buttons["❌"])
+        await site.h.press(OWNER, buttons["✅"])  # refused is refused
+        assert await account() == mine
+    await owner.post("/admin/payments/ways", {**form, "number": "0599999999"})
+    _, buttons = asked(site)
+    for doc in site.h.store.data["admin_actions"].values():
+        doc["expires_at"] = doc["created_at"]
+    await site.h.press(OWNER, buttons["✅"])  # too late
+    assert await account() == mine
 
 
 async def test_the_bot_sends_to_the_site_even_with_the_card_stopped(shop):

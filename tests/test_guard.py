@@ -4,14 +4,18 @@ import asyncio
 import io
 import json
 import re
+from datetime import timedelta
 from pathlib import Path
 
 import pytest
 from PIL import Image
 
+from bot import admin as admin_module
 from bot import guard
+from bot import shop as shop_module
 from bot.guard import OWNER_BODY, VISITOR_BODY, Decoy, Limiter, visitor_key
 from bot.images import BadImage, compress
+from bot.repo import utcnow
 from bot.shop_web import EVERYTHING
 from tests.test_admin import CUSTOMER, OWNER, site  # noqa: F401  (site: fixture)
 from tests.test_tglogin import _login_buttons_on, env, tapped  # noqa: F401  (fixtures)
@@ -191,7 +195,79 @@ def test_the_hourly_limit_is_the_same_without_an_account(monkeypatch):
     assert decoy.guess(1) == "expired"
 
 
+async def test_fifteen_codes_a_day_for_an_account_or_none(env, monkeypatch):  # noqa: F811
+    """Six an hour, all day, would be 720 guesses a day; and an ID with no account answers the same."""
+    site, _ = env
+    h = site.h
+    now, clock = [utcnow()], [1000.0]
+    await h.text(CUSTOMER, "/start")
+    monkeypatch.setattr(guard.time, "monotonic", lambda: clock[0])
+    for where in (shop_module, admin_module):
+        monkeypatch.setattr(where, "utcnow", lambda: now[0])
+    shop, admin = h.app.bot_data["shop"], h.app.bot_data["admin"]
+
+    def later(seconds):
+        now[0] += timedelta(seconds=seconds)
+        clock[0] += seconds
+
+    async def a_day(ask, telegram_id):
+        states = []
+        for _ in range(20):
+            states.append((await ask(telegram_id))[0])
+            later(601)
+        later(86400)
+        return states + [(await ask(telegram_id))[0]]
+
+    sent = ["sent"] * guard.CODES_PER_DAY + ["day"] * 5 + ["sent"]
+    assert await a_day(shop.send_code, CUSTOMER) == sent and await a_day(admin.send_code, OWNER) == sent
+    assert await a_day(admin.send_code, CUSTOMER) == sent  # not an owner: nothing sent, the same answers
+    assert await a_day(shop.send_code, STRANGER) == ["no_account"] * 15 + ["day"] * 5 + ["no_account"]
+
+
+async def test_past_the_days_codes_the_bots_button_still_signs_in(env, monkeypatch):  # noqa: F811
+    site, _ = env
+    await site.h.text(CUSTOMER, "/start")
+    monkeypatch.setattr(shop_module, "CODES_PER_DAY", 0)
+    r = await site.client.fetch(site.url + "/api/login/start", method="POST", body=json.dumps({"telegram_id": str(CUSTOMER)}),
+                                headers={"X-Requested-With": "tr", "Content-Type": "application/json"}, raise_error=False)
+    assert r.code == 400 and "حد الأكواد اليوم" in json.loads(r.body)["error"]
+    assert "trs=" in (await site.get("/auth/tg/shop?" + tapped(CUSTOMER))).headers["Set-Cookie"]
+
+
 # -- pictures ------------------------------------------------------------------------------
+async def test_made_up_picture_addresses_cost_no_database_reads(site, monkeypatch):  # noqa: F811
+    admin, store = site.h.app.bot_data["admin"], site.h.store
+    raw = io.BytesIO()
+    Image.new("RGB", (60, 80), "red").save(raw, "PNG")
+    kept = "0123456789"
+    await admin.save_image(kept, raw.getvalue())
+    await admin.save_pack_image(18, raw.getvalue())
+    await admin.save_logo(raw.getvalue())
+    bid = await admin.banners.save({"kind": "offer", "title": "عرض", "on": True})
+    await admin.save_banner_image(bid, raw.getvalue())
+    for key in (kept, "p18", "logo", bid):
+        r = await site.get(f"/img/{key}")
+        assert r.code == 200 and r.headers["Content-Type"] == "image/webp", key
+    reads, real = [], store.get
+
+    async def counted(coll, key):
+        reads.append(coll)
+        return await real(coll, key)
+
+    monkeypatch.setattr(store, "get", counted)
+    for i in range(40):
+        for path in (f"/img/{i:010x}", f"/img/p{i + 100}", f"/img/b{i:08x}"):
+            assert (await site.get(path)).code == 404
+    assert "web_images" not in reads and len(reads) <= 1  # the settings, once
+    await admin.delete_image(kept)
+    assert (await site.get(f"/img/{kept}")).code == 404
+
+
+async def test_pictures_have_a_limit_too(site, monkeypatch):  # noqa: F811
+    monkeypatch.setattr(Limiter, "allow", lambda self, key: self.per_minute != 600)
+    assert (await site.get("/img/logo")).code == 429
+
+
 @pytest.mark.parametrize("kind", ["GIF", "TIFF", "BMP", "PPM"])
 def test_only_three_picture_kinds_are_ever_opened(kind):
     raw = io.BytesIO()

@@ -3,7 +3,8 @@
 The customer transfers, then sends from the website how much, from whose account, and a picture of
 the transfer. Nothing is added by itself: every owner gets the picture in the bot with «قبول» and
 «رفض», and only «قبول» adds the amount, once, however often it is pressed. A way shows on the site
-only after the owner wrote its number and turned it on (owner panel → الدفع الإلكتروني).
+only after the owner wrote its number and turned it on (owner panel → الدفع الإلكتروني) and confirmed
+it in the bot: whoever gets into the panel can't point the customers' money at another account.
 
 The picture is made small, goes to the owner in Telegram and is not kept here; the account numbers,
 the amounts and the senders' names are kept encrypted, and none of them is logged.
@@ -35,6 +36,7 @@ FIELD = "manual_ways"                     # in the settings document
 LOW, HIGH = Decimal(1), Decimal(5000)  # the owner sees the amount before it counts
 MAX_OPEN = 2                              # requests of one customer waiting at a time
 PROOF_SIZE = (1400, 2200)                 # a phone's screenshot, readable
+PROOF_PIXELS = 4_000_000                  # the page sends PROOF_SIZE at most; a small file can claim far more
 ARM_SECONDS, ARMED_MOST = 3600, 5_000
 REQUEST_ID = re.compile(r"[0-9a-f]{32}")
 _DIGITS = str.maketrans("٠١٢٣٤٥٦٧٨٩", "0123456789")
@@ -93,6 +95,7 @@ class ManualTopups:
     def __init__(self, settings, repo, runtime, app, money):
         self.settings, self.repo, self.runtime, self.app, self.money = settings, repo, runtime, app, money
         self._busy: set[str] = set()  # customers with a request on its way to the owner
+        self._opening = asyncio.Lock()  # one picture in memory at a time, whoever sent it
         self._armed: dict[str, float] = {}  # sign-ins with the transfer page open, for may_upload
 
     # -- the ways (owner) --------------------------------------------------------------
@@ -110,16 +113,25 @@ class ManualTopups:
         """What the customers see."""
         return [w for w in (await self.ways()).values() if w.on]
 
-    async def save_way(self, key: str, on: bool, number: str | None = None, holder: str | None = None) -> bool:
-        """False: unknown way, a number that isn't one, or turned on without a number."""
-        if key not in WAYS:
+    @staticmethod
+    def typed(key: str, on: bool, number: str, holder: str) -> Way | None:
+        """What the owner typed as a Way, or None: an unknown way, no name, or a number that isn't one."""
+        number, holder = clean_number(number), " ".join(str(holder or "").split())[:60]
+        return Way(key, WAYS[key], on, number, holder) if key in WAYS and number and holder else None
+
+    def sealed(self, way: Way) -> dict:
+        """A Way for apply_way, its account encrypted (it waits in the database for the owner's answer)."""
+        account = json.dumps({"number": way.number, "holder": way.holder}, ensure_ascii=False)
+        return {"way": way.key, "on": way.on, "account_enc": self.repo._enc(SETTINGS, FIELD, way.key, account)}
+
+    async def save_way(self, key: str, on: bool, number: str, holder: str) -> bool:
+        way = self.typed(key, on, number, holder)
+        return way is not None and await self.apply_way(self.sealed(way))
+
+    async def apply_way(self, params: dict) -> bool:
+        key, on, account = params.get("way"), bool(params.get("on")), params.get("account_enc")
+        if key not in WAYS or not account:
             return False
-        now = (await self.ways())[key]
-        number = now.number if number is None else clean_number(number)
-        holder = now.holder if holder is None else " ".join(str(holder).split())[:60]
-        if not number or not holder:
-            return False
-        account = self.repo._enc(SETTINGS, FIELD, key, json.dumps({"number": number, "holder": holder}, ensure_ascii=False))
 
         async def fn(tx):
             doc = await tx.get(SETTINGS, "global") or {}
@@ -203,7 +215,8 @@ class ManualTopups:
         if len(await self.waiting(user.hash)) >= MAX_OPEN:
             raise ManualError("عندك تحويلات قيد المراجعة، انتظر لين نراجعها")
         try:
-            jpeg = await asyncio.to_thread(compress, picture, PROOF_SIZE, kind="JPEG")
+            async with self._opening:
+                jpeg = await asyncio.to_thread(compress, picture, PROOF_SIZE, kind="JPEG", max_pixels=PROOF_PIXELS)
         except BadImage as exc:
             raise ManualError(str(exc)) from None
         mark = self.repo.crypto.tag("transfer-proof", hashlib.sha256(picture).hexdigest())

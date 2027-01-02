@@ -26,7 +26,7 @@ from datetime import datetime, timedelta
 from decimal import ROUND_UP, Decimal
 
 from .catalog import Catalog, RuntimeSettings, category_key
-from .guard import Decoy
+from .guard import CODES_PER_DAY, Decoy
 from .manualpay import ManualTopups
 from .g4s import G4SClient, G4SError, G4SUnavailable, Product
 from .money import CENT, ZERO, InvalidAmount, fmt, parse_user_amount, to_decimal
@@ -184,7 +184,7 @@ class ShopService:
         self.api = api
         self.app = app
         self.checkout_limiter = RateLimiter(6)
-        self.decoy = Decoy(CODE_RESEND_SECONDS, CODES_PER_HOUR, CODE_TTL.total_seconds(), CODE_ATTEMPTS)
+        self.decoy = Decoy(CODE_RESEND_SECONDS, CODES_PER_HOUR, CODE_TTL.total_seconds(), CODE_ATTEMPTS, CODES_PER_DAY)
         self.showcase = Showcase(repo, runtime)
         self.banners = Banners(repo, runtime)  # the owner's offers and notices on the site
         self.manual = ManualTopups(settings, repo, runtime, app, self.money)  # برق and STC Bank (manualpay.py)
@@ -327,7 +327,7 @@ class ShopService:
     async def send_code(self, telegram_id: int) -> tuple[str, int]:
         """Send a sign-in code through the bot. Returns (state, seconds):
         sent | wait (seconds until a new code may be sent) | no_account |
-        banned | limit | unreachable."""
+        banned | limit | day | unreachable."""
         user = await self.repo.get_user(telegram_id)
         if user is None or user.banned:
             return self._no_code(telegram_id, "no_account" if user is None else "banned")
@@ -344,6 +344,11 @@ class ShopService:
             count = int(doc.get("hour_count", 0))
             if not hour_start or now - hour_start > timedelta(hours=1):
                 hour_start, count = now, 0
+            day_start, today = doc.get("day_start"), int(doc.get("day_count", 0))
+            if not day_start or now - day_start > timedelta(days=1):
+                day_start, today = now, 0
+            if today >= CODES_PER_DAY:
+                return "day", 0
             if count >= CODES_PER_HOUR:
                 return "limit", 0
             tx.set(CODES, uhash, {
@@ -354,6 +359,8 @@ class ShopService:
                 "sent_at": now,
                 "hour_start": hour_start,
                 "hour_count": count + 1,
+                "day_start": day_start,
+                "day_count": today + 1,
             })
             return "sent", 0
 
@@ -373,7 +380,7 @@ class ShopService:
         return "sent", 0
 
     def _no_code(self, telegram_id: int, why: str) -> tuple[str, int]:
-        """Nothing was sent. Asked again, the answer is what a customer gets: wait, then the hourly limit."""
+        """Nothing was sent. Asked again, the answer is what a customer gets: wait, then the limits."""
         state, seconds = self.decoy.ask(telegram_id)
         return (why if state == "sent" else state), seconds
 

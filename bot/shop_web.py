@@ -815,6 +815,7 @@ class LoginStartApi(_Api):
         errors = {
             "wait": f"انتظر {seconds} ثانية قبل طلب كود جديد",
             "limit": "طلبت أكواد كثيرة. حاول بعد ساعة",
+            "day": "وصلت حد الأكواد اليوم. ادخل من زر الموقع في البوت، أو حاول بكرة",
         }
         if state in errors:
             return self.json({"error": errors[state]}, 400)

@@ -542,8 +542,10 @@ class Repo:
         return [self._order(i, d) for i, d in rows]
 
     # -- logs ----------------------------------------------------------------
-    async def log_user(self, telegram_id: int, action: str, details: str = "") -> None:
-        activity.act(telegram_id, action, details)
+    async def log_user(self, telegram_id: int, action: str, details: str = "", shown: str | None = None) -> None:
+        """Kept encrypted, and a line in the server log. shown: what that line says instead of the
+        details when they hold something private (a player's ID, a name, a note)."""
+        activity.act(telegram_id, action, details if shown is None else shown)
         log_id = new_id()
         now = utcnow()
         await self.store.set(LOGS, log_id, {
@@ -554,8 +556,8 @@ class Repo:
             "expire_at": now + self.retention,  # Firestore TTL deletes it after this
         })
 
-    async def log_owner(self, owner_id: int, action: str, details: str = "") -> None:
-        activity.owner(owner_id, action, details)
+    async def log_owner(self, owner_id: int, action: str, details: str = "", shown: str | None = None) -> None:
+        activity.owner(owner_id, action, details if shown is None else shown)  # shown: see log_user
         log_id = new_id()
         await self.store.set(OWNER_LOGS, log_id, {
             "owner_hash": self.user_hash(owner_id),

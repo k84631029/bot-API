@@ -17,6 +17,7 @@ PROOF_BODY = 1600 * 1024        # a customer's picture of a transfer (the page m
 OWNER_BODY = 9 * 1024 * 1024    # pictures from the owner panel (8 MB), only with a live sign-in
 PROOF_PATH = "/api/wallet/manual"
 VISITOR_SECONDS, PROOF_SECONDS, OWNER_SECONDS = 20, 60, 180  # to send it all
+CODES_PER_DAY = 15              # sign-in codes for one account: guessing them stays hopeless for years
 STEADY_SECONDS = 0.7            # how long asking for a code takes, sent or not
 IDLE_SECONDS = 150              # an open connection with nothing on it (longer than Render's proxy keeps one)
 
@@ -113,28 +114,33 @@ class Limiter:
 
 class Decoy:
     """Sign-in codes that are never sent. An ID with no account (or that the bot can't reach) gets
-    here the answers a real one gets: wait a minute, the hourly limit, a wrong code, too many tries.
+    here the answers a real one gets: wait a minute, the hour's and the day's limit, a wrong code, too many tries.
     Otherwise asking twice would tell who is a customer, and who the owner is."""
     MOST = 10_000
 
-    def __init__(self, resend: int, per_hour: int, ttl: float, attempts: int):
-        self.resend, self.per_hour, self.ttl, self.attempts = resend, per_hour, ttl, attempts
+    def __init__(self, resend: int, per_hour: int, ttl: float, attempts: int, per_day: int = CODES_PER_DAY):
+        self.resend, self.per_hour, self.ttl, self.attempts, self.per_day = resend, per_hour, ttl, attempts, per_day
         self._asked: dict[int, dict] = {}
 
     def ask(self, telegram_id: int) -> tuple[str, int]:
-        """("sent", 0), ("wait", seconds) or ("limit", 0)."""
+        """("sent", 0), ("wait", seconds), ("day", 0) or ("limit", 0)."""
         now = time.monotonic()
         doc = self._asked.get(telegram_id)
         if doc is not None and now - doc["sent"] < self.resend:
             return "wait", self.resend - int(now - doc["sent"])
-        if doc is None or now - doc["hour"] > 3600:
-            doc = {"hour": now, "count": 0}
+        doc = dict(doc or {"hour": now, "count": 0, "day": now, "today": 0})
+        if now - doc["hour"] > 3600:
+            doc.update(hour=now, count=0)
+        if now - doc["day"] > 86400:
+            doc.update(day=now, today=0)
+        if doc["today"] >= self.per_day:
+            return "day", 0
         if doc["count"] >= self.per_hour:
             return "limit", 0
         self._asked.pop(telegram_id, None)  # the newest last, so the oldest makes room
         if len(self._asked) >= self.MOST:
             del self._asked[next(iter(self._asked))]
-        self._asked[telegram_id] = {"hour": doc["hour"], "count": doc["count"] + 1, "sent": now, "tries": 0}
+        self._asked[telegram_id] = {**doc, "count": doc["count"] + 1, "today": doc["today"] + 1, "sent": now, "tries": 0}
         return "sent", 0
 
     def guess(self, telegram_id: int) -> str:

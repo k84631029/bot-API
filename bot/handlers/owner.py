@@ -93,8 +93,8 @@ async def _target(context, raw: str) -> tuple[int | None, str]:
     return found, ""
 
 
-async def _audit(context, update: Update, action: str, details: str) -> None:
-    await svc(context).repo.log_owner(update.effective_user.id, action, details)
+async def _audit(context, update: Update, action: str, details: str, shown: str | None = None) -> None:
+    await svc(context).repo.log_owner(update.effective_user.id, action, details, shown)
 
 
 def _web_panel_url(context) -> str:
@@ -272,7 +272,7 @@ async def _apply_adjust(update: Update, context: ContextTypes.DEFAULT_TYPE, tg_i
     except InsufficientFunds as exc:
         await reply(update, f"رصيد العميل ما يكفي للخصم ({s.money(exc.balance)}).")
         return
-    await _audit(context, update, cmd, f"{tg_id} {amount} {note}")
+    await _audit(context, update, cmd, f"{tg_id} {amount} {note}", shown=f"{tg_id} {amount}")
     await reply(update, f"✅ تم. رصيد العميل {tg_id} الجديد: {s.money(new_balance)}")
     verb = "إضافة" if sign > 0 else "خصم"
     try:
@@ -1228,7 +1228,7 @@ async def _block(update: Update, context: ContextTypes.DEFAULT_TYPE, player_id: 
     s = svc(context)
     created = await s.repo.block_player(player_id, update.effective_user.id)
     if created:
-        await _audit(context, update, "player_block", player_id)
+        await _audit(context, update, "player_block", player_id, shown="")
         await reply(update, f"✅ تم حظر الآيدي <code>{esc(player_id)}</code>.\n"
                             "أي طلب عليه ينرفض قبل الخصم، ويوصلك تنبيه.")
     else:
@@ -1269,7 +1269,7 @@ async def _btn_unblock(update: Update, context: ContextTypes.DEFAULT_TYPE, tag: 
     s = svc(context)
     value = await s.repo.unblock_player(tag)
     if value is not None:
-        await _audit(context, update, "player_unblock", value)
+        await _audit(context, update, "player_unblock", value, shown="")
     await _blocked_list(update, context, edit=True)
 
 
@@ -1443,7 +1443,7 @@ async def _btn_decide(update: Update, context: ContextTypes.DEFAULT_TYPE, transf
     receiver_name = receiver.first_name if receiver and receiver.first_name else "?"
     amount = s.money(transfer.amount)
     await _audit(context, update, "transfer_approve" if approve else "transfer_reject",
-                 f"{_who(sender)} -> {_who(receiver)} {transfer.amount}")
+                 f"{_who(sender)} -> {_who(receiver)} {transfer.amount}", shown=f"{transfer_id} {transfer.amount}")
     home = InlineKeyboardMarkup([[InlineKeyboardButton("🏠 القائمة", callback_data="m:home")]])
     if approve:
         messages = [

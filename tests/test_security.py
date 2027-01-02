@@ -5,11 +5,12 @@ import re
 import uuid
 from decimal import Decimal
 from pathlib import Path
-from urllib.parse import parse_qs, urlparse
+from urllib.parse import parse_qs, urlencode, urlparse
 
 from bot.shop import RECEIPTS
 from bot.shop_assets import APP_JS
 from bot.tglogin import STATES, safe_next
+from tests.test_bot_flow import OWNER
 from tests.test_tglogin import (  # noqa: F401  (env, _login_buttons_on: fixtures)
     CUSTOMER, _login_buttons_on, code_product, cookie_of, env, tapped)
 
@@ -254,6 +255,69 @@ async def test_an_invoice_fills_in_details_only_for_its_own_customer(env):  # no
         page = (await site.get(path, cookie)).body.decode()
         assert "سارة" not in page and "501234567" not in page and "sara@example.com" not in page
         assert "إتمام الدفع" in page  # they can still pay it, typing their own details
+
+
+async def test_a_friend_who_pays_keeps_their_details_to_themselves(env):  # noqa: F811
+    site, _ = env
+    h = site.h
+    await h.text(CUSTOMER, "/start")
+    await h.text(THIEF, "/start")
+    me, friend = await _signed_in(site, CUSTOMER), await _signed_in(site, THIEF)
+
+    async def pays(cookie, name, phone):
+        url = (await h.app.bot_data["shop"].wallet_topup(await h.svc.repo.get_user(CUSTOMER), "20"))["url"]
+        form = {"name": name, "cc": "SA", "phone": phone, "email": "a@example.com", "agree_terms": "1", "agree_refund": "1"}
+        r = await site.client.fetch(site.url + "/p/" + url.rsplit("/", 1)[1] + "/pay", method="POST", body=urlencode(form),
+                                    headers={"Cookie": cookie}, follow_redirects=False, raise_error=False)
+        assert r.code == 303
+
+    for cookie in ("", friend):  # the link sent to someone: signed out, or in their own account
+        await pays(cookie, "Friend Person", "0509998877")
+    assert await h.svc.repo.get_payer(CUSTOMER) == ("", "", "") == await h.svc.repo.get_payer(THIEF)
+    await pays(me, "Sara Ali", "0501234567")
+    await pays(friend, "Friend Person", "0509998877")
+    assert (await h.svc.repo.get_payer(CUSTOMER))[:2] == ("Sara Ali", "+966501234567")  # theirs, still
+
+
+async def test_private_details_stay_out_of_the_server_log(env, caplog):  # noqa: F811
+    """Player IDs, names, balances and notes: kept encrypted for the owner's log, not written to Render's."""
+    import logging
+
+    from tests.test_admin import Site as Panel
+
+    site, _ = env
+    h, repo = site.h, site.h.svc.repo
+    caplog.set_level(logging.INFO)
+    await h.text(CUSTOMER, "/start")
+    await repo.ensure_user(CUSTOMER, "نورة", "noura")
+    await repo.set_products_visible([18], True)
+    h.svc.runtime.invalidate()
+    await repo.adjust_balance(CUSTOMER, Decimal("77.25"), "owner_credit")
+    await h.press(OWNER, "a:ba")
+    await h.text(OWNER, "5998877665")
+    await h.press(CUSTOMER, "p:18")
+    await h.text(CUSTOMER, "5998877665")
+    assert "محظور" in h.tg.last_text(OWNER) and "5998877665" in h.tg.last_text(OWNER)  # the owner is told
+    await h.text(OWNER, f"/credit {CUSTOMER} 5 حوالة من أم خالد")
+    panel = Panel(h)
+    try:
+        await panel.login()
+        csrf = await panel.csrf("/admin/blocked")
+        await panel.post("/admin/blocked", {"csrf": csrf, "player": "5776655443"})
+        [tag] = [t for t, value, _ in await repo.blocked_players() if value == "5776655443"]
+        await panel.post("/admin/blocked", {"csrf": csrf, "remove": tag})
+        await panel.post("/admin/credit", {"csrf": csrf, "tg": str(CUSTOMER), "amount": "6", "note": "حوالة من أم سعد"})
+        [action] = h.store.data["admin_actions"]
+        await h.press(OWNER, f"a:wk:{action}")
+    finally:
+        panel.close()
+    text = "\n".join(r.getMessage() for r in caplog.records)
+    for private in ("5998877665", "5776655443", "نورة", "82.25", "أم خالد", "أم سعد"):
+        assert private not in text, private
+    assert f"web_credit {CUSTOMER} 6" in text and f"credit {CUSTOMER} 5" in text  # enough to follow what happened
+    assert "blocked_player_attempt" in text and "player_block" in text
+    kept = " ".join(d for _, _, _, d in await repo.owner_logs(limit=50))
+    assert all(x in kept for x in ("5998877665", "5776655443", "أم خالد", "أم سعد"))  # the owner's own log
 
 
 async def test_a_refused_bot_link_says_why_in_the_log(env, caplog):  # noqa: F811

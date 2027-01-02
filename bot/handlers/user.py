@@ -580,7 +580,7 @@ async def _player_blocked(update: Update, context: ContextTypes.DEFAULT_TYPE, pl
     s = svc(context)
     tg_id = update.effective_user.id
     await reply(update, PLAYER_BLOCKED_TEXT, reply_markup=home_markup())
-    await s.repo.log_user(tg_id, "blocked_player_attempt", f"{player_id} {product_name}")
+    await s.repo.log_user(tg_id, "blocked_player_attempt", f"{player_id} {product_name}", shown=product_name)
     await s.orders.alert_owner(
         "⚠️ عميل حاول يشحن لآيدي محظور\n"
         f"العميل: {tg_id}\nالآيدي: {player_id}\nالمنتج: {product_name}")

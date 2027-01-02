@@ -94,8 +94,9 @@ class PaymentService:
             return None
 
     async def checkout(self, topup_id: str, name_raw: str, phone_raw: str, agreed: bool,
-                       country: str = "SA", email_raw: str = "") -> tuple[str, str]:
-        """The invoice form was sent. Returns ("redirect", EdfaPay URL) or
+                       country: str = "SA", email_raw: str = "", viewer: str = "") -> tuple[str, str]:
+        """The invoice form was sent. viewer: the customer signed in there (a user hash): only the
+        invoice's own customer's details are kept for next time, not a friend's who pays. Returns ("redirect", EdfaPay URL) or
         ("error", message) or (state, "") for paid / expired / missing invoices."""
         topup = await self.repo.get_topup(topup_id)
         if topup is None or self.gateway is None:
@@ -118,7 +119,8 @@ class PaymentService:
             if reason == "too_many":
                 return "error", "محاولات كثيرة على هذه الفاتورة. ارجع للبوت وسوّ فاتورة جديدة."
             return reason, ""
-        await self.repo.set_payer_by_hash(topup.user_hash, name, phone, email)
+        if viewer and viewer == topup.user_hash:
+            await self.repo.set_payer_by_hash(topup.user_hash, name, phone, email)
         base = self.settings.webhook_base_url
         try:
             url = await self.gateway.initiate(

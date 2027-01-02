@@ -135,12 +135,12 @@ class _Admin(RequestHandler):
     def arg(self, name: str, limit: int = 200) -> str:
         return (self.get_body_argument(name, "") or "").strip()[:limit]
 
-    async def log(self, action: str, details: str) -> None:
-        await self.admin.log(self.owner_id, action, details)
+    async def log(self, action: str, details: str, shown: str | None = None) -> None:
+        await self.admin.log(self.owner_id, action, details, shown)
 
-    async def ask(self, kind: str, params: dict, summary: str) -> None:
+    async def ask(self, kind: str, params: dict, summary: str, private: str = "") -> None:
         """Send the action to the bot for confirmation and show its status page."""
-        action_id = await self.admin.request(self.owner_id, kind, params, summary)
+        action_id = await self.admin.request(self.owner_id, kind, params, summary, private)
         self.redirect(f"/admin/act/{action_id}")
 
     @property
@@ -172,6 +172,8 @@ class Login(_Admin):
             return self._login("code", str(tg_id), f"انتظر {seconds} ثانية قبل كود جديد. استخدم الكود اللي وصلك.")
         if state == "limit":
             return self._login("id", "", "طلبت أكواد كثيرة. حاول بعد ساعة.")
+        if state == "day":
+            return self._login("id", "", "وصلت حد الأكواد اليوم. ادخل من زر اللوحة في البوت، أو حاول بكرة.")
         if state == "unreachable":
             return self._login("id", "", "ما قدرنا نرسل لك. افتح البوت واضغط /start.")
         self._login("code", str(tg_id))
@@ -536,14 +538,14 @@ class Blocked(_Admin):
                 return self.back("/admin/blocked", "bad")
             value = await self.s.repo.unblock_player(tag)
             if value is not None:
-                await self.log("player_unblock", value)
+                await self.log("player_unblock", value, shown="")
             return self.back("/admin/blocked", "unblocked")
         player = self.arg("player", 121)
         if not player or len(player) > 120 or "\n" in player:
             return self.back("/admin/blocked", "bad")
         created = await self.s.repo.block_player(player, self.owner_id)
         if created:
-            await self.log("player_block", player)
+            await self.log("player_block", player, shown="")
         self.back("/admin/blocked", "blocked" if created else "exists")
 
 
@@ -590,7 +592,8 @@ class Payments(_Admin):
                       + A.field("number", "رقم الجوال أو الآيبان", value=way.number, placeholder="05xxxxxxxx", ltr=True)
                       + A.field("holder", f"اسم صاحب الحساب في {way.title}", value=way.holder)
                       + f'<label style="display:flex;align-items:center;gap:8px;margin:4px 0 14px"><input type="checkbox" name="on" value="1"{" checked" if way.on else ""}> '
-                        'يظهر للعملاء في صفحة شحن الرصيد</label>')
+                        'يظهر للعملاء في صفحة شحن الرصيد</label>'
+                        '<p class="hint-box">بعد الحفظ يوصلك زر تأكيد في البوت، وما يتغيّر الحساب ولا يظهر قبله. الإيقاف يصير على طول.</p>')
             out += A.panel(f"التحويل عن طريق {way.title}", f"<p>{state}</p>"
                            + A.form("/admin/payments/ways", self.csrf, fields, "حفظ"))
         rows = []
@@ -604,12 +607,29 @@ class Payments(_Admin):
 
 
 class ManualWays(_Admin):
+    """Where customers send their money: a new number or name, or showing it, counts only after
+    «تنفيذ» in the bot. Hiding one is at once."""
+
     async def post(self) -> None:
-        shop, key, on = self.admin.app.bot_data.get("shop"), self.arg("way"), self.arg("on") == "1"
-        if shop is None or not await shop.manual.save_way(key, on, self.arg("number"), self.arg("holder")):
+        shop = self.admin.app.bot_data.get("shop")
+        key, on = self.arg("way"), self.arg("on") == "1"
+        new = shop.manual.typed(key, on, self.arg("number"), self.arg("holder")) if shop else None
+        if new is None:
             return self.back("/admin/payments", "way_bad")
-        await self.log("manual_way", f"{key} {'on' if on else 'off'}")  # never the number
-        self.back("/admin/payments")
+        now = (await shop.manual.ways())[key]
+        same = (new.number, new.holder) == (now.number, now.holder)
+        if same and on == now.on:
+            return self.back("/admin/payments")
+        params = shop.manual.sealed(new)
+        if same and not on:
+            await shop.manual.apply_way(params)
+            await self.log("way", f"{key} off")
+            return self.back("/admin/payments", "off")
+        summary = f"{new.title}: {'يظهر للعملاء' if on else 'ما يظهر للعملاء'}" + ("" if same else "\nالحساب: جديد")
+        private = f"الرقم: {new.shown}\nالاسم: {new.holder}"  # in the bot only: never kept in clear or logged
+        if now.number and not same:
+            private += f"\n\nبدل: {now.shown}\n{now.holder}"
+        await self.ask("way", params, summary, private)
 
 
 class ManualResend(_Admin):
@@ -959,7 +979,7 @@ class OrderPage(_Admin):
                 return self.back(f"/admin/order?q={uuid}", "bad")
             created = await self.s.repo.block_player(player, self.owner_id)
             if created:
-                await self.log("player_block", player)
+                await self.log("player_block", player, shown=uuid)
             return self.back(f"/admin/order?q={uuid}", "blocked" if created else "exists")
         if order.is_final:
             return self.back(f"/admin/order?q={uuid}", "bad")
@@ -1171,10 +1191,13 @@ class Logo(_Admin):
 class Image(RequestHandler):
     """Public: the game images the store pages show."""
 
-    def initialize(self, admin: AdminService) -> None:
-        self.admin = admin
+    def initialize(self, admin: AdminService, limit: Limiter) -> None:
+        self.admin, self.limit = admin, limit
 
     async def get(self, key: str) -> None:
+        if not self.limit.allow(visitor_key(self)):
+            self.set_status(429)
+            return self.finish()
         found = await self.admin.image(key)
         if found is None:
             self.set_status(404)
@@ -1204,6 +1227,7 @@ def admin_routes(admin: AdminService, with_app_css: bool = False) -> list:
     """with_app_css: also serve /s/app.css (when the store is off, it doesn't)."""
     limits = {"pages": Limiter(240), "login": Limiter(6), "verify": Limiter(12)}
     kw = {"admin": admin, "limits": limits}
+    pictures = {"admin": admin, "limit": Limiter(600)}  # a page shows dozens, and a phone network shares addresses
     routes = [
         (r"/admin/?", Home, kw),
         (r"/admin/login/?", Login, kw),
@@ -1240,10 +1264,10 @@ def admin_routes(admin: AdminService, with_app_css: bool = False) -> list:
         (r"/admin/store/image", StoreImage, kw),
         (r"/admin/pack-images", PackImages, kw),
         (r"/admin/logo", Logo, kw),
-        (rf"/img/{CAT}", Image, {"admin": admin}),
-        (r"/img/(p\d{1,12})", Image, {"admin": admin}),
-        (r"/img/(logo)", Image, {"admin": admin}),
-        (r"/img/(b[0-9a-f]{8})", Image, {"admin": admin}),  # the home page's offers (admin_banners)
+        (rf"/img/{CAT}", Image, pictures),
+        (r"/img/(p\d{1,12})", Image, pictures),
+        (r"/img/(logo)", Image, pictures),
+        (r"/img/(b[0-9a-f]{8})", Image, pictures),  # the home page's offers (admin_banners)
         (r"/s/admin\.css", Css, {"body": A.ADMIN_CSS}),
     ]
     from .admin_showcase import showcase_routes

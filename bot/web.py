@@ -80,13 +80,13 @@ async def invoice(payments: PaymentService, topup_id: str, error: str = "", form
         agreed=bool(form.get("agreed")), lines=shown))
 
 
-async def pay(payments: PaymentService, topup_id: str, form: dict) -> Response:
+async def pay(payments: PaymentService, topup_id: str, form: dict, viewer: str = "") -> Response:
     if not TOPUP_ID_RE.match(topup_id):
         return _not_found()
     agreed = form.get("agree_terms") == "1" and form.get("agree_refund") == "1"
     typed = {k: form.get(k, "")[:200] for k in ("name", "cc", "phone", "email")}
     state, detail = await payments.checkout(topup_id, typed["name"], typed["phone"], agreed,
-                                            country=typed["cc"], email_raw=typed["email"])
+                                            country=typed["cc"], email_raw=typed["email"], viewer=viewer)
     if state == "redirect":
         return Response(303, location=detail)
     if state == "error":
@@ -144,6 +144,18 @@ class _Base(RequestHandler):
         self.set_header("Content-Security-Policy", pages.PAGE_CSP)
         self.set_header("Strict-Transport-Security", "max-age=31536000")
 
+    async def viewer(self) -> str:
+        """Who is signed in to the website in this browser (their user hash), or ""."""
+        shop = self.ctx.get("shop")
+        if shop is None:
+            return ""
+        try:
+            user = await shop.session_user(self.get_cookie("trs"))
+        except Exception:
+            log.exception("Session lookup failed on a payment page")
+            return ""
+        return user.hash if user is not None else ""
+
     def send(self, resp: Response) -> None:
         self.set_status(resp.status)
         for key, value in resp.headers.items():
@@ -192,18 +204,6 @@ class InvoicePage(_Base):
         if not self.limited():
             self.send(await invoice(self.ctx["payments"], topup_id, viewer=await self.viewer()))
 
-    async def viewer(self) -> str:
-        """Who is signed in to the website in this browser (their user hash), or ""."""
-        shop = self.ctx.get("shop")
-        if shop is None:
-            return ""
-        try:
-            user = await shop.session_user(self.get_cookie("trs"))
-        except Exception:
-            log.exception("Session lookup failed on the invoice page")
-            return ""
-        return user.hash if user is not None else ""
-
 
 class PayJs(_Base):
     """The payment pages' script (pages.PAY_JS)."""
@@ -223,7 +223,7 @@ class PayForm(_Base):
             return
         form = {k: self.get_body_argument(k, "")
                 for k in ("name", "cc", "phone", "email", "agree_terms", "agree_refund")}
-        self.send(await pay(self.ctx["payments"], topup_id, form))
+        self.send(await pay(self.ctx["payments"], topup_id, form, viewer=await self.viewer()))
 
 
 class DonePage(_Base):

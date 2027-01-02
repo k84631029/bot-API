@@ -155,7 +155,7 @@ async def test_invoice_page_payment_and_notice_credit_once(p):
     assert unagreed.status == 400 and "وافق على الشروط" in unagreed.body
     assert p.edfa.bodies == []
 
-    go = await web.pay(p.pay, tid, VALID_FORM)
+    go = await web.pay(p.pay, tid, VALID_FORM, viewer=p.svc.repo.user_hash(CUSTOMER))
     assert go.status == 303 and go.location == PAY_URL
     sent = p.edfa.bodies[-1]
     assert sent["orderId"] == f"{tid}-1"
@@ -199,7 +199,7 @@ async def test_invoice_page_payment_and_notice_credit_once(p):
     assert "محمد الرشيد" not in stranger and "0501234567" not in stranger and "Mohammed" not in stranger
 
     # Other countries: their own code and length; the 0 written at home is dropped.
-    await web.pay(p.pay, tid2, {**VALID_FORM, "cc": "EG", "phone": "01012345678"})
+    await web.pay(p.pay, tid2, {**VALID_FORM, "cc": "EG", "phone": "01012345678"}, viewer=p.svc.repo.user_hash(CUSTOMER))
     assert p.edfa.bodies[-1]["customerDetails"]["phone"] == "+201012345678"
     tid3 = await open_invoice(p, "20")
     page3 = await web.invoice(p.pay, tid3, viewer=p.pay.repo.user_hash(CUSTOMER))

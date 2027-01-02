@@ -2,8 +2,8 @@
 
 Only an owner can sign in, with a code the bot sends to their Telegram. A
 session lasts 12 hours and carries a CSRF token for every form. Money and ban
-actions (credit, debit, ban, unban, refund, transfer decisions) never run from
-the website directly: the page asks, the bot sends the owner ✅ / ❌ buttons,
+actions (credit, debit, ban, unban, refund, transfer decisions, the account
+customers transfer to) never run from the website directly: the page asks, the bot sends the owner ✅ / ❌ buttons,
 and the action runs only after the tap, once, before it expires.
 """
 from __future__ import annotations
@@ -24,7 +24,7 @@ from decimal import Decimal
 
 from telegram import InlineKeyboardButton, InlineKeyboardMarkup
 
-from .guard import Decoy
+from .guard import CODES_PER_DAY, Decoy
 from .money import fmt
 from .repo import InsufficientFunds, Repo, UserNotFound, utcnow
 from .banners import Banners
@@ -49,7 +49,8 @@ _IMAGE_TYPES = ((b"\x89PNG\r\n\x1a\n", "image/png"), (b"\xff\xd8\xff", "image/jp
 # What each confirmed action is called in the bot message and the owner log.
 KINDS = {"credit": "شحن رصيد", "debit": "خصم من الرصيد", "ban": "حظر عميل", "unban": "فك حظر عميل",
          "refund": "استرجاع مبلغ طلب", "transfer_approve": "الموافقة على تحويل",
-         "transfer_reject": "رفض تحويل"}
+         "transfer_reject": "رفض تحويل", "way": "تغيير حساب التحويل"}
+LOGGED = ("tg_id", "uuid", "id", "way", "amount")  # of an action's details, all the server log gets
 
 
 def _esc(value) -> str:
@@ -98,7 +99,7 @@ class AdminService:
         self.forget_user = lambda tg_id: None  # set by main: drop the bot's ban cache
         self._images: dict[str, tuple[str, bytes, str]] = {}
         self._live: dict[str, float] = {}  # sign-ins seen lately, for is_live
-        self.decoy = Decoy(CODE_RESEND_SECONDS, CODES_PER_HOUR, CODE_TTL.total_seconds(), CODE_ATTEMPTS)
+        self.decoy = Decoy(CODE_RESEND_SECONDS, CODES_PER_HOUR, CODE_TTL.total_seconds(), CODE_ATTEMPTS, CODES_PER_DAY)
 
     def money(self, amount) -> str:
         return fmt(amount, self.settings.currency_symbol)
@@ -115,8 +116,9 @@ class AdminService:
             log.info("Could not message %s from the web panel: %s", chat_id, exc)
             return False
 
-    async def log(self, owner_id: int, action: str, details: str) -> None:
-        await self.repo.log_owner(owner_id, f"web_{action}", details)
+    async def log(self, owner_id: int, action: str, details: str, shown: str | None = None) -> None:
+        """shown: what the server log gets when the details hold something private."""
+        await self.repo.log_owner(owner_id, f"web_{action}", details, shown)
 
     # -- sign in ----------------------------------------------------------------------------
     def _tag(self, kind: str, value: str) -> str:
@@ -139,12 +141,17 @@ class AdminService:
             hour_start, count = doc.get("hour_start"), int(doc.get("hour_count", 0))
             if not hour_start or (now - hour_start) > timedelta(hours=1):
                 hour_start, count = now, 0
+            day_start, today = doc.get("day_start"), int(doc.get("day_count", 0))
+            if not day_start or (now - day_start) > timedelta(days=1):
+                day_start, today = now, 0
+            if today >= CODES_PER_DAY:
+                return "day", 0
             if count >= CODES_PER_HOUR:
                 return "limit", 0
             tx.set(CODES, key, {"code_tag": self._tag("admincode", f"{key}:{code}"),
                                 "expires_at": now + CODE_TTL, "expire_at": now + timedelta(days=1),
                                 "attempts": 0, "sent_at": now, "hour_start": hour_start,
-                                "hour_count": count + 1})
+                                "hour_count": count + 1, "day_start": day_start, "day_count": today + 1})
             return "sent", 0
 
         state, seconds = await self.repo.store.run_transaction(fn)
@@ -244,19 +251,22 @@ class AdminService:
         return len(rows)
 
     # -- actions confirmed in the bot -------------------------------------------------------
-    async def request(self, owner_id: int, kind: str, params: dict, summary: str) -> str:
-        """Save the action and send the owner ✅ / ❌ buttons in the bot."""
+    async def request(self, owner_id: int, kind: str, params: dict, summary: str, private: str = "") -> str:
+        """Save the action and send the owner ✅ / ❌ buttons in the bot. private: more lines for that
+        message only (an account's number), not kept with the action."""
         action_id = secrets.token_hex(16)
         now = utcnow()
         await self.repo.store.set(ACTIONS, action_id, {
             "owner_id": owner_id, "kind": kind, "params": params, "summary": summary,
             "status": "pending", "created_at": now, "expires_at": now + ACTION_TTL,
             "expire_at": now + timedelta(days=2)})
-        markup = InlineKeyboardMarkup([[
-            InlineKeyboardButton("✅ تنفيذ", callback_data=f"a:wk:{action_id}"),
-            InlineKeyboardButton("❌ إلغاء", callback_data=f"a:wx:{action_id}")]])
-        sent = await self._send(owner_id, f"🌐 <b>طلب من لوحة الموقع: {KINDS[kind]}</b>\n\n{_esc(summary)}\n\n"
-                                          "ينفذ بس لما تضغط «✅ تنفيذ» خلال 10 دقائق.", markup)
+        rows = [[InlineKeyboardButton("✅ تنفيذ", callback_data=f"a:wk:{action_id}"),
+                 InlineKeyboardButton("❌ إلغاء", callback_data=f"a:wx:{action_id}")]]
+        text = _esc(f"{summary}\n{private}".strip())
+        if kind == "way":  # a stranger in the panel would change this first
+            rows.append([InlineKeyboardButton("🚪 مو أنا، أنهِ كل جلسات الموقع", callback_data="a:wl")])
+        sent = await self._send(owner_id, f"🌐 <b>طلب من لوحة الموقع: {KINDS[kind]}</b>\n\n{text}\n\n"
+                                          "ينفذ بس لما تضغط «✅ تنفيذ» خلال 10 دقائق.", InlineKeyboardMarkup(rows))
         if not sent:
             await self.repo.store.merge(ACTIONS, action_id, {"status": "failed",
                                                              "result": "ما قدرنا نرسل التأكيد للبوت."})
@@ -304,7 +314,9 @@ class AdminService:
         await self.repo.store.merge(ACTIONS, action_id, {"status": "done" if ok else "failed",
                                                          "result": result, "decided_at": utcnow()})
         if ok:
-            await self.log(owner_id, doc["kind"], doc.get("summary", "")[:300])
+            params = doc.get("params") or {}
+            await self.log(owner_id, doc["kind"], doc.get("summary", "")[:300],
+                           shown=" ".join(str(params[k]) for k in LOGGED if k in params))
         return ("✅ " if ok else "⚠️ ") + result
 
     async def _run(self, kind: str, p: dict, owner_id: int) -> tuple[bool, str]:
@@ -317,6 +329,11 @@ class AdminService:
             return await self._refund(p["uuid"])
         if kind in ("transfer_approve", "transfer_reject"):
             return await self._decide_transfer(p["id"], kind == "transfer_approve", owner_id)
+        if kind == "way":
+            shop = self.app.bot_data.get("shop")
+            if shop is None or not await shop.manual.apply_way(p):
+                return False, "ما تغيّر شي. جرّب من اللوحة مرة ثانية."
+            return True, "تم، والعملاء يشوفونه الحين." if p.get("on") else "تم الحفظ، وما يظهر للعملاء."
         return False, "نوع غير معروف."
 
     async def _adjust(self, tg_id: int, amount: Decimal, sign: int, note: str,
@@ -477,10 +494,23 @@ class AdminService:
         await self.repo.store.run_transaction(fn)
         self.runtime.invalidate()
 
+    async def _has_image(self, key: str) -> bool:
+        raw = await self.runtime.raw()
+        if key == "logo":
+            return bool(raw.get("store_logo"))
+        if key in (raw.get("category_images") or {}):
+            return True
+        if key[1:] in (raw.get("product_images") or {}) and key[0] == "p":
+            return True
+        return any(b["id"] == key and b["img"] for b in await self.banners.all())
+
     async def image(self, cat_key: str) -> tuple[str, bytes, str] | None:
-        """(content type, bytes, version), kept in memory after the first read."""
+        """(content type, bytes, version), kept in memory after the first read. Only a picture the
+        settings (also in memory) know of is looked up: made-up addresses cost no database reads."""
         if cat_key in self._images:
             return self._images[cat_key]
+        if not await self._has_image(cat_key):
+            return None
         doc = await self.repo.store.get(IMAGES, cat_key)
         if not doc:
             return None

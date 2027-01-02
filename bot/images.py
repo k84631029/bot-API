@@ -14,7 +14,7 @@ UPLOAD_MAX = 8 * 1024 * 1024
 MAX_SIZE = (600, 800)  # the cards are 3:4; this is sharp on any screen
 LOGO_SIZE = (900, 300)  # the store's logo: wide, about 44px tall in the header, sharp at 3x
 BANNER_SIZE = (1600, 800)  # the home page's offers: 2:1, sharp across a wide screen
-MAX_PIXELS = 40_000_000
+MAX_PIXELS = 40_000_000  # the owner's; a customer's picture has its own, lower one (manualpay.PROOF_PIXELS)
 QUALITY = 82
 FORMATS = ("PNG", "JPEG", "WEBP")  # the only readers Pillow may use: the rest are never reached
 
@@ -24,9 +24,9 @@ class BadImage(ValueError):
 
 
 def compress(data: bytes, max_size: tuple[int, int] = MAX_SIZE, trim: bool = False, quality: int = QUALITY,
-             kind: str = "WEBP") -> bytes:
+             kind: str = "WEBP", max_pixels: int = MAX_PIXELS) -> bytes:
     """WebP bytes (or kind="JPEG", for Telegram), or BadImage with the reason in Arabic. trim: cut the
-    see-through margins."""
+    see-through margins. max_pixels: opening takes memory by the dimensions, not by the file's size."""
     from PIL import Image, ImageOps, UnidentifiedImageError
 
     if len(data) > UPLOAD_MAX:
@@ -38,7 +38,7 @@ def compress(data: bytes, max_size: tuple[int, int] = MAX_SIZE, trim: bool = Fal
                 if probe.format not in FORMATS:
                     raise BadImage("الصورة لازم تكون PNG أو JPG أو WebP.")
                 width, height = probe.size
-        if width * height > MAX_PIXELS or not width or not height:
+        if width * height > max_pixels or not width or not height:
             raise BadImage("أبعاد الصورة كبيرة جداً.")
         with Image.open(io.BytesIO(data), formats=FORMATS) as image:
             image.seek(0)  # an animated picture: its first frame
